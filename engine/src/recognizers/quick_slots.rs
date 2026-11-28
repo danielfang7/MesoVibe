@@ -14,9 +14,9 @@
 //! text, an icon's light pixels or a translucent tooltip never count as a digit.
 //!
 //! Only the game's picture sizes the panel's place was checked at are read: at that size, or
-//! stretched by the game to fill a larger game area (its 1366x768 picture fills 1920x1080), whose
-//! bottom rows are undone first. A Mac in Full Screen scales the picture its own way, which wasn't
-//! checked, so it isn't read. Nothing is learned or saved.
+//! stretched by the game to fill a larger game area (its 1366x768 picture fills 1920x1080, and
+//! 1228x768 fills 1920x1200), whose bottom rows are undone first. A Mac in Full Screen scales the
+//! picture its own way, which wasn't checked, so it isn't read. Nothing is learned or saved.
 
 use serde::Serialize;
 
@@ -53,8 +53,8 @@ const MAX_DIGIT_WIDTH: u32 = 8;
 const ICON_X: (u32, u32) = (7, 28);
 const ICON_Y: (u32, u32) = (20, 5);
 /// The game's picture sizes the panel's place was checked at, as drawn or stretched to fill a larger
-/// game area.
-const SIZES: [(u32, u32); 2] = [(1280, 720), (1366, 768)];
+/// game area: 1228x768 is what the game stretches to fill 1920x1200.
+const SIZES: [(u32, u32); 3] = [(1280, 720), (1366, 768), (1228, 768)];
 /// Game rows the reader needs, counted up from the game area's bottom: the panel's top border,
 /// with room for the HUD to sit a row higher.
 pub const ROWS: u32 = PANEL_UP + 2;
@@ -129,10 +129,7 @@ impl QuickSlotReader {
         let area = (frame.width() / scale, frame.height() / scale);
         let source = frame.source();
         let stretched = area.1 > source;
-        let picture = match stretched {
-            true => (unstretch::picture_width(area.0, area.1, source), source),
-            false => area,
-        };
+        let picture = unstretch::picture_size(area.0, area.1, source);
         self.unsupported = !SIZES.contains(&picture) || (stretched && scale > 1);
         let slots = if self.unsupported {
             None
@@ -725,25 +722,34 @@ mod tests {
         sent
     }
 
-    // At 1920x1080 the game stretches its 1366x768 picture; the slots read from that picture, with
-    // the same counts, and an icon keeps its key when its count changes. Fails if the stretch is
-    // refused, a count reads another way, or a count change gives the icon a new key (undoing the
-    // stretch nudges the pixels just above the count, so the potion would never pair with its use).
+    // At 1920x1080 the game stretches its 1366x768 picture, and at 1920x1200 a 1228x768 one; the
+    // slots read from that picture, with the same counts, and an icon keeps its key when its count
+    // changes. Fails if the stretch is refused, a count reads another way, or a count change gives
+    // the icon a new key (undoing the stretch nudges the pixels just above the count, so the
+    // potion would never pair with its use).
     #[test]
     fn a_stretched_game_area_reads_the_slots_of_its_own_picture() {
-        let before = game(1366, 768, &slots(item(LEMON, 274), item(MEAT, 377)));
-        let (at_1x, sent) = (settled(&before), settled_stretched(&before, 1920, 1080));
-        assert_eq!(sent.len(), SLOTS);
-        for i in 0..SLOTS {
-            assert_eq!(sent[i].1.count, at_1x[i].1.count, "slot {i}'s count");
-        }
-        assert_ne!(sent[0].1.icon, sent[6].1.icon, "another item, another key");
-        // Whether a count nudges the icon depends on its digits, so try a few.
-        for n in [273, 9, 88, 1000] {
-            let after = game(1366, 768, &slots(item(LEMON, n), item(MEAT, 377)));
-            let next = settled_stretched(&after, 1920, 1080);
-            assert_ne!(next[0].1.count, sent[0].1.count, "the count changed to {n}");
-            assert_eq!(next[0].1.icon, sent[0].1.icon, "the same item at {n}");
+        for (picture, height) in [(1366, 1080), (1228, 1200)] {
+            let before = game(picture, 768, &slots(item(LEMON, 274), item(MEAT, 377)));
+            let (at_1x, sent) = (settled(&before), settled_stretched(&before, 1920, height));
+            assert_eq!(sent.len(), SLOTS);
+            for i in 0..SLOTS {
+                assert_eq!(
+                    sent[i].1.count, at_1x[i].1.count,
+                    "slot {i}'s count at {height}"
+                );
+            }
+            assert_ne!(sent[0].1.icon, sent[6].1.icon, "another item, another key");
+            // Whether a count nudges the icon depends on its digits, so try a few.
+            for n in [273, 9, 88, 1000] {
+                let after = game(picture, 768, &slots(item(LEMON, n), item(MEAT, 377)));
+                let next = settled_stretched(&after, 1920, height);
+                assert_ne!(next[0].1.count, sent[0].1.count, "the count changed to {n}");
+                assert_eq!(
+                    next[0].1.icon, sent[0].1.icon,
+                    "the same item at {n}, {height}"
+                );
+            }
         }
     }
 

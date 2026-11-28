@@ -78,9 +78,11 @@
 //! a few pixels between most frames. A sweep across the grid shows a new item in each frame, so it
 //! still shows nothing.
 //!
-//! **Sizes.** Only game areas of 1280x720 and 1366x768 drawn at the game's own pixel size are
-//! read, the sizes the meso total reads whole frames at. A Retina Mac's frame is read one pixel
-//! from each block, where the HUD reader found the blocks start.
+//! **Sizes.** Only the game's pictures of 1280x720, 1366x768 and 1228x768 are read, the sizes the
+//! meso total reads whole frames at: as drawn, or stretched by the game to fill a larger game area
+//! and undone whole first ([`unstretch::whole`]). The box reported is then in the picture's
+//! pixels, as the price label expects. A Retina Mac's frame is read one pixel from each block,
+//! where the HUD reader found the blocks start; one that's also stretched isn't read.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
@@ -91,9 +93,11 @@ use super::pixels::Pixels;
 use crate::frame::Frame;
 use crate::game_data;
 use crate::glyph::{Glyph, Rect};
+use crate::unstretch;
 
-/// The game sizes tooltips are read at.
-const SIZES: [(u32, u32); 2] = [(1280, 720), (1366, 768)];
+/// The game's picture sizes tooltips are read at, as drawn or stretched to fill a larger game
+/// area (1366x768 fills 1920x1080, 1228x768 fills 1920x1200).
+const SIZES: [(u32, u32); 3] = [(1280, 720), (1366, 768), (1228, 768)];
 /// Game rows at the bottom of the frame where its pixel blocks are found, as the meso reader does.
 const HUD_ROWS: u32 = 40;
 
@@ -432,8 +436,18 @@ impl TooltipReader {
     pub fn observe(&mut self, frame: &Frame, blocks: Option<(u32, u32)>) -> TooltipReading {
         let scale = frame.scale();
         let area = (frame.width() / scale, frame.height() / scale);
-        let pixels = Pixels::of(*frame, blocks, HUD_ROWS)
-            .filter(|px| px.top == 0 && SIZES.contains(&area) && area.1 <= frame.source());
+        let stretched = area.1 > frame.source();
+        let size = unstretch::picture_size(area.0, area.1, frame.source());
+        let readable = SIZES.contains(&size) && !(stretched && scale > 1);
+        // A picture the game stretched is read undone, unless the runner undid it already.
+        let undone = match readable && stretched {
+            true => unstretch::whole(frame),
+            false => None,
+        };
+        let frame = undone.as_ref().map_or(*frame, |p| p.frame());
+        let pixels = Pixels::of(frame, blocks, HUD_ROWS).filter(|px| {
+            px.top == 0 && readable && frame.height() / frame.scale() <= frame.source()
+        });
         let Some(px) = pixels else {
             self.last = None;
             return TooltipReading::default();
@@ -2014,6 +2028,19 @@ mod tests {
             )
             .unwrap()
         }
+
+        /// The canvas as the game shows it when it stretches its picture to fill a `width` x
+        /// `height` game area, as BGRA.
+        fn stretched(&self, width: u32, height: u32) -> Vec<u8> {
+            let rgb: Vec<[u8; 3]> = self
+                .bgra
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|p| [p[2], p[1], p[0]])
+                .collect();
+            unstretch::stretch(&rgb, self.width, width, height, 0)
+        }
     }
 
     /// Names with many repeated letters, which teach the reader the font from the item list.
@@ -2487,6 +2514,32 @@ mod tests {
             let drawn = canvas.tooltip(400, 150, 288, 113, "Mithril Ingot", false);
             let read = TooltipReader::new().observe(&canvas.frame(), None);
             assert_eq!(read.tooltip.map(|t| t.rect), Some(drawn), "{shade:?}");
+        }
+    }
+
+    // At 1920x1080 the game stretches its 1366x768 picture, and at 1920x1200 a 1228x768 one: the
+    // box is found in the picture's pixels, to the pixel (the price label is placed from it), and
+    // its name read. Fails if the stretch is refused, or undoing it moves an edge or spoils a
+    // letter.
+    #[test]
+    fn a_stretched_game_area_reads_the_tooltip_of_its_picture() {
+        let mut reader = taught();
+        for (picture, height) in [(1366, 1080), (1228, 1200)] {
+            for (x0, y0, width, tall) in [
+                (300, 200, 288, 113),
+                (40, 400, 236, 206),
+                (picture - 320, 768 - 140, 310, 130),
+            ] {
+                let mut canvas = Canvas::new(picture, 768);
+                let drawn = canvas.tooltip(x0, y0, width, tall, "Mithril Ingot", width == 236);
+                let bgra = canvas.stretched(1920, height);
+                let frame = Frame::new(1920, height, 1920 * 4, &bgra).unwrap();
+                let _ = reader.observe(&frame, None);
+                let read = reader.observe(&frame, None).tooltip.unwrap();
+                assert_eq!(read.rect, drawn, "{height} at {x0},{y0}");
+                assert_eq!(read.items, Some(ids_of("Mithril Ingot")), "{height}");
+                assert!(read.confirmed);
+            }
         }
     }
 

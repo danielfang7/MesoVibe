@@ -360,7 +360,9 @@ impl<B: Backend> Runner<B> {
                 rows_needed(area, self.source).max(self.chat.rows_needed(area, self.source));
             let wants = WholeFrameFor {
                 map: self.map.wants_whole_frame(),
-                mesos: self.meso.wants_whole_frame((window.width, area)),
+                mesos: self
+                    .meso
+                    .wants_whole_frame((window.width, area), self.source),
                 tooltip: self.tooltips.is_some() && self.tooltip_in_view,
             };
             let whole = wants.map || wants.mesos || wants.tooltip;
@@ -440,10 +442,20 @@ impl<B: Backend> Runner<B> {
                                         icon_key: read.icon,
                                     },
                                 ));
+                                // A whole frame the game stretched is undone once here, for both
+                                // readers that look all over it; each would undo it itself. (A
+                                // Retina frame that's also stretched isn't read.)
+                                let stretched =
+                                    frame.scale() == 1 && frame.height() > frame.source();
+                                let undone = match whole && stretched {
+                                    true => unstretch::whole(&frame),
+                                    false => None,
+                                };
+                                let full = undone.as_ref().map_or(frame, |p| p.frame());
                                 // A Retina frame's meso box is read where the HUD reader found the
                                 // pixel blocks start, rather than undoing the whole frame.
                                 if let Some(meso) =
-                                    self.meso.observe(&frame, self.exp.block_offset())
+                                    self.meso.observe(&full, self.exp.block_offset())
                                 {
                                     if let Some((total, source)) = meso.send {
                                         tick.events.push(Event::MesoChanged { total, source });
@@ -452,7 +464,7 @@ impl<B: Backend> Runner<B> {
                                 }
                                 // The same whole frame shows any item tooltip, for the label.
                                 if whole && let Some(reader) = self.tooltips.as_mut() {
-                                    let reading = reader.observe(&frame, self.exp.block_offset());
+                                    let reading = reader.observe(&full, self.exp.block_offset());
                                     self.tooltip_in_view = reading.tooltip.is_some();
                                     tick.tooltip = Some(reading);
                                 }
@@ -1585,6 +1597,51 @@ mod tests {
         );
         assert_eq!(runner.meso_state(), MesoState::Reading);
         assert!(runner.meso_reader().knowledge().is_some());
+    }
+
+    /// `picture` as the game shows it when it stretches it to fill a `width` x `height` game area.
+    fn stretched_to(picture: &Canvas, width: u32, height: u32) -> Canvas {
+        let rgb: Vec<[u8; 3]> = picture
+            .bgra
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| [p[2], p[1], p[0]])
+            .collect();
+        Canvas {
+            width,
+            height,
+            bgra: crate::unstretch::stretch(&rgb, picture.width, width, height, 0),
+        }
+    }
+
+    // At 1920x1080 the game stretches its 1366x768 picture: whole frames are read for the meso
+    // total there, undone, and the total reaches plugins as at 1366x768. Fails if no whole frame
+    // is asked for at that size, or one isn't undone before the meso reader looks at it.
+    #[test]
+    fn meso_totals_reach_plugins_from_a_stretched_game_area() {
+        let hud = Hud::new();
+        let window = GameWindow {
+            width: 1920,
+            height: 1080,
+            ..GAME
+        };
+        let mut runner = Runner::new(Fake {
+            window: Some(window),
+            ..Fake::default()
+        });
+        let inventory = MesoWindow::new(Window::Inventory, 5_170_316);
+        let mut sent = Vec::new();
+        for &exp in &GRIND {
+            let picture = scene(&hud, exp, 700, &[&inventory]);
+            runner.backend_mut().canvas = Some(stretched_to(&picture, 1920, 1080));
+            sent.extend(runner.tick().events.into_iter().filter_map(|e| match e {
+                Event::MesoChanged { total, source } => Some((total, source)),
+                _ => None,
+            }));
+        }
+        assert_eq!(sent, [(5_170_316, MesoSource::Inventory)]);
+        assert_eq!(runner.meso_state(), MesoState::Reading);
     }
 
     // At a game size the meso box hasn't been checked at, no whole frame is read for it and

@@ -47,6 +47,27 @@ pub fn picture_width(width: u32, height: u32, source: u32) -> u32 {
     (2 * half_width) as u32
 }
 
+/// The size of the picture the game draws for a game area `width` x `height` (game pixels) when
+/// its picture is `source` lines tall: the area itself up to `source` lines, else the picture the
+/// game stretches to fill it (1366x768 for 1920x1080, 1228x768 for 1920x1200).
+pub fn picture_size(width: u32, height: u32, source: u32) -> (u32, u32) {
+    match height > source {
+        true => (picture_width(width, height, source), source),
+        false => (width, height),
+    }
+}
+
+/// The whole 1x picture behind a stretched frame that holds the whole game area, for the readers
+/// that look all over the picture (the meso total, item tooltips). The frame is taken at scale 1:
+/// a Retina frame's blocks would pass for a stretch. `None` when the frame isn't stretched, holds
+/// only the bottom rows, or the picture can't be recovered.
+pub fn whole(frame: &Frame) -> Option<Picture> {
+    match frame.first_row() {
+        0 => bottom_rows(frame, frame.source()),
+        _ => None,
+    }
+}
+
 /// The game's sizes under 768 lines that Full Screen scales up as they are, so a game area may be
 /// a picture of that size: (width, lines).
 const SMALL_SIZES: [(u32, u32); 2] = [(1280, 720), (800, 600)];
@@ -262,29 +283,17 @@ pub fn bottom_rows(frame: &Frame, rows: u32) -> Option<Picture> {
     let dropped = vertical.unknowns - rows;
 
     // Vertical pass: for each frame column, the 1x rows. `columns[(row * width + x) * 3 + c]`.
-    let mut columns = vec![0f64; rows * width * 3];
-    let mut solved = vec![0f64; vertical.unknowns];
-    for x in 0..width {
-        for c in 0..3 {
-            vertical.solve(|j| f64::from(frame.rgb(x as u32, j as u32)[c]), &mut solved);
-            for (row, value) in solved[dropped..].iter().enumerate() {
-                columns[(row * width + x) * 3 + c] = *value;
-            }
-        }
-    }
+    let columns = vertical_pass(frame, &vertical, 0, width, dropped, rows);
 
     // Horizontal pass: for each 1x row, the 1x columns.
     let mut bgra = vec![255u8; rows * picture_width * 4];
-    let mut solved = vec![0f64; horizontal.unknowns];
-    for row in 0..rows {
-        for c in 0..3 {
-            horizontal.solve(|j| columns[(row * width + j) * 3 + c], &mut solved);
-            for (x, value) in solved.iter().enumerate() {
-                // RGB in, BGRA out.
-                bgra[(row * picture_width + x) * 4 + 2 - c] = value.round().clamp(0.0, 255.0) as u8;
-            }
-        }
-    }
+    horizontal_pass(
+        (&columns, width, 0),
+        rows,
+        &horizontal,
+        0..picture_width,
+        (&mut bgra, picture_width, 0),
+    );
     Some(Picture {
         width: picture_width as u32,
         height: source,
@@ -325,16 +334,7 @@ pub fn bottom_right(frame: &Frame, rows: u32, columns: u32) -> Option<Picture> {
     let span = width - from;
 
     // Vertical pass, for those frame columns only. `band[(row * span + x - from) * 3 + c]`.
-    let mut band = vec![0f64; rows * span * 3];
-    let mut solved = vec![0f64; vertical.unknowns];
-    for x in from..width {
-        for c in 0..3 {
-            vertical.solve(|j| f64::from(frame.rgb(x as u32, j as u32)[c]), &mut solved);
-            for (row, value) in solved[dropped_rows..].iter().enumerate() {
-                band[(row * span + x - from) * 3 + c] = *value;
-            }
-        }
-    }
+    let band = vertical_pass(frame, &vertical, from, span, dropped_rows, rows);
 
     // Horizontal pass, for the band's 1x columns; the guard columns are solved and dropped.
     // Opaque black everywhere first, so the columns left of the band stay black.
@@ -343,16 +343,13 @@ pub fn bottom_right(frame: &Frame, rows: u32, columns: u32) -> Option<Picture> {
         .skip(3)
         .step_by(4)
         .for_each(|alpha| *alpha = 255);
-    let mut solved = vec![0f64; horizontal.unknowns];
-    for row in 0..rows {
-        for c in 0..3 {
-            horizontal.solve(|j| band[(row * span + j - from) * 3 + c], &mut solved);
-            for (k, value) in solved[dropped_columns..].iter().enumerate() {
-                bgra[(row * picture_width + first + k) * 4 + 2 - c] =
-                    value.round().clamp(0.0, 255.0) as u8;
-            }
-        }
-    }
+    horizontal_pass(
+        (&band, span, from),
+        rows,
+        &horizontal,
+        dropped_columns..horizontal.unknowns,
+        (&mut bgra, picture_width, first),
+    );
     Some(Picture {
         width: picture_width as u32,
         height: source,
@@ -380,28 +377,17 @@ pub fn top_left(frame: &Frame, rows: u32, columns: u32) -> Option<Picture> {
     let span = horizontal.taps.last()?.0 + 1;
 
     // Vertical pass, for those frame columns only. `band[(row * span + x) * 3 + c]`.
-    let mut band = vec![0f64; rows * span * 3];
-    let mut solved = vec![0f64; vertical.unknowns];
-    for x in 0..span {
-        for c in 0..3 {
-            vertical.solve(|j| f64::from(frame.rgb(x as u32, j as u32)[c]), &mut solved);
-            for (row, value) in solved[..rows].iter().enumerate() {
-                band[(row * span + x) * 3 + c] = *value;
-            }
-        }
-    }
+    let band = vertical_pass(frame, &vertical, 0, span, 0, rows);
 
     // Horizontal pass, for the corner's 1x columns; the guard columns are solved and dropped.
     let mut bgra = vec![255u8; rows * columns * 4];
-    let mut solved = vec![0f64; horizontal.unknowns];
-    for row in 0..rows {
-        for c in 0..3 {
-            horizontal.solve(|j| band[(row * span + j) * 3 + c], &mut solved);
-            for (x, value) in solved[..columns].iter().enumerate() {
-                bgra[(row * columns + x) * 4 + 2 - c] = value.round().clamp(0.0, 255.0) as u8;
-            }
-        }
-    }
+    horizontal_pass(
+        (&band, span, 0),
+        rows,
+        &horizontal,
+        0..columns,
+        (&mut bgra, columns, 0),
+    );
     Some(Picture {
         width: columns as u32,
         height: rows as u32,
@@ -544,6 +530,84 @@ fn with_1x<T>(
     Ok(read(&picture.frame()))
 }
 
+/// The vertical pass of a recovery: for the frame columns `from..from + span`, the 1x rows
+/// `skip..skip + rows` of what `vertical` solves for, as `out[(row * span + x - from) * 3 + c]`.
+/// Columns are solved a band at a time, all of a band's together and row by row, so the frame is
+/// read in order rather than a column at a time; each value comes out exactly as solving its
+/// column alone gives it.
+fn vertical_pass(
+    frame: &Frame,
+    vertical: &Inverse,
+    from: usize,
+    span: usize,
+    skip: usize,
+    rows: usize,
+) -> Vec<f64> {
+    /// Frame columns solved together: their rows stay in the processor's cache.
+    const BAND: usize = 32;
+    let mut out = vec![0f64; rows * span * 3];
+    let mut solved = vec![0f64; vertical.unknowns * BAND * 3];
+    for start in (0..span).step_by(BAND) {
+        let columns = BAND.min(span - start);
+        let n = columns * 3;
+        let solved = &mut solved[..vertical.unknowns * n];
+        let fill = |j: usize, line: &mut [f64]| {
+            for k in 0..columns {
+                let p = frame.rgb((from + start + k) as u32, j as u32);
+                for c in 0..3 {
+                    line[k * 3 + c] = f64::from(p[c]);
+                }
+            }
+        };
+        vertical.solve_many(n, fill, solved);
+        for row in 0..rows {
+            let at = (row * span + start) * 3;
+            out[at..at + n].copy_from_slice(&solved[(skip + row) * n..(skip + row + 1) * n]);
+        }
+    }
+    out
+}
+
+/// The horizontal pass of a recovery: for each of `rows` rows of `band` (what [`vertical_pass`]
+/// gave: rows `span` frame columns wide, starting at frame column `from`), the 1x columns `keep`
+/// of what `horizontal` solves for, written as BGRA into rows of `bgra` `width` pixels wide from
+/// column `left`. Rows are solved a band at a time, as in [`vertical_pass`], to the same bits as
+/// solving each alone: one row's solve is a chain of steps that each wait on the last, and
+/// solving many side by side keeps the processor busy.
+fn horizontal_pass(
+    (band, span, from): (&[f64], usize, usize),
+    rows: usize,
+    horizontal: &Inverse,
+    keep: std::ops::Range<usize>,
+    (bgra, width, left): (&mut [u8], usize, usize),
+) {
+    /// Rows solved together.
+    const BAND: usize = 32;
+    let mut solved = vec![0f64; horizontal.unknowns * BAND * 3];
+    for start in (0..rows).step_by(BAND) {
+        let count = BAND.min(rows - start);
+        let n = count * 3;
+        let solved = &mut solved[..horizontal.unknowns * n];
+        let fill = |j: usize, line: &mut [f64]| {
+            for r in 0..count {
+                let at = ((start + r) * span + j - from) * 3;
+                line[r * 3..r * 3 + 3].copy_from_slice(&band[at..at + 3]);
+            }
+        };
+        horizontal.solve_many(n, fill, solved);
+        for (k, x) in keep.clone().enumerate() {
+            let values = &solved[x * n..(x + 1) * n];
+            for r in 0..count {
+                let at = ((start + r) * width + left + k) * 4;
+                for c in 0..3 {
+                    // RGB in, BGRA out.
+                    bgra[at + 2 - c] = values[r * 3 + c].round().clamp(0.0, 255.0) as u8;
+                }
+            }
+        }
+    }
+}
+
 /// The least-squares inverse of a one-dimensional bilinear stretch from `source` pixels to
 /// `stretched` pixels, for the source pixels from `first - guard` to the end. Stretched pixel `j`
 /// samples source position `(j + 0.5) * source / stretched - 0.5`, clamped at the edges, which
@@ -630,8 +694,48 @@ impl Inverse {
         })
     }
 
+    /// [`Inverse::solve`] for `n` lines at once: `fill(j, line)` writes stretched pixel `j` of
+    /// each line, and `out` (`unknowns` rows of `n`) gets each line's source pixels, in the same
+    /// steps as solving each line alone, so to the same bits.
+    fn solve_many(&self, n: usize, mut fill: impl FnMut(usize, &mut [f64]), out: &mut [f64]) {
+        out.fill(0.0);
+        let mut line = vec![0f64; n];
+        for &(j, i, w) in &self.taps {
+            fill(j, &mut line);
+            let (head, tail) = out.split_at_mut((i + 1) * n);
+            for (o, v) in head[i * n..].iter_mut().zip(&line) {
+                *o += (1.0 - w) * v;
+            }
+            if w > 0.0 {
+                for (o, v) in tail[..n].iter_mut().zip(&line) {
+                    *o += w * v;
+                }
+            }
+        }
+        for i in 0..self.unknowns {
+            let (head, tail) = out.split_at_mut(i * n);
+            let row = &mut tail[..n];
+            if i > 0 {
+                let shared = self.shared[i - 1];
+                for (o, before) in row.iter_mut().zip(&head[(i - 1) * n..]) {
+                    *o -= shared * before;
+                }
+            }
+            let pivot = self.pivot[i];
+            row.iter_mut().for_each(|o| *o /= pivot);
+        }
+        for i in (0..self.unknowns.saturating_sub(1)).rev() {
+            let (head, tail) = out.split_at_mut((i + 1) * n);
+            let factor = self.factor[i];
+            for (o, after) in head[i * n..].iter_mut().zip(&tail[..n]) {
+                *o -= factor * after;
+            }
+        }
+    }
+
     /// Fills `out` (length `unknowns`) with the source pixels that best explain the stretched
-    /// values `stretched(j)`.
+    /// values `stretched(j)`: one line alone, what [`Inverse::solve_many`] must match.
+    #[cfg(test)]
     fn solve(&self, stretched: impl Fn(usize) -> f64, out: &mut [f64]) {
         out.fill(0.0);
         for &(j, i, w) in &self.taps {
@@ -694,6 +798,35 @@ pub(crate) fn stretch(
 
 #[cfg(test)]
 mod tests {
+
+    // Solving many lines together must give each line exactly what solving it alone gives, so
+    // the faster recovery reads the same pixels as before. Fails if the batched steps drift.
+    #[test]
+    fn solving_lines_together_matches_solving_each_alone() {
+        for (stretched, source, first) in [(1080, 768, 0), (1200, 768, 600), (1920, 1366, 0)] {
+            let inverse = Inverse::new(stretched, source, first, GUARD_ROWS).unwrap();
+            let n = 7;
+            let value = |j: usize, k: usize| ((j * 31 + k * 17 + j * j * k) % 256) as f64;
+            let mut together = vec![0f64; inverse.unknowns * n];
+            let fill = |j: usize, line: &mut [f64]| {
+                for (k, v) in line.iter_mut().enumerate() {
+                    *v = value(j, k);
+                }
+            };
+            inverse.solve_many(n, fill, &mut together);
+            let mut alone = vec![0f64; inverse.unknowns];
+            for k in 0..n {
+                inverse.solve(|j| value(j, k), &mut alone);
+                for (i, a) in alone.iter().enumerate() {
+                    assert_eq!(
+                        together[i * n + k].to_bits(),
+                        a.to_bits(),
+                        "{stretched} {i} {k}"
+                    );
+                }
+            }
+        }
+    }
     use super::*;
 
     #[test]
