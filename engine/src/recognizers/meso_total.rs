@@ -39,10 +39,14 @@
 //!
 //! **Trust.** A total counts once two frames in a row read it the same ([`MesoReading::send`]).
 //!
-//! **Sizes.** Only game areas of 1280x720 and 1366x768 drawn at the game's own pixel size are
-//! read, the sizes checked on recorded captures ([`SIZES`]). Any other size, Full Screen's scaled
-//! pictures included, reports [`MesoState::Unsupported`]. A Retina Mac's frame is read one pixel
-//! from each block, where the HUD reader found the blocks start, rather than undone whole.
+//! **Sizes.** Only the game's pictures of 1280x720, 1366x768 and 1228x768 are read, the sizes
+//! checked on recorded captures ([`SIZES`]): as drawn, or stretched by the game to fill a larger
+//! game area (1366x768 fills 1920x1080, 1228x768 fills 1920x1200), which is undone whole first
+//! ([`unstretch::whole`]). Undone, the box comes back as drawn but for its ink, a level or two off
+//! here and there ([`INK_SPREAD`]); its digits keep their shapes. Any other size reports
+//! [`MesoState::Unsupported`]. A Retina Mac's frame is read one pixel from each block, where the
+//! HUD reader found the blocks start, rather than undone whole; one that's also stretched (a Mac
+//! in Full Screen above 768 lines) scales its own way, which wasn't checked, so it isn't read.
 
 use serde::Serialize;
 
@@ -51,10 +55,12 @@ use super::pixels::Pixels;
 use crate::events::MesoSource;
 use crate::frame::Frame;
 use crate::glyph::{Atlas, Glyph, Rect, segment};
+use crate::unstretch;
 
-/// The game areas the box has been checked at, in game pixels: windowed, drawn at the game's own
-/// pixel size. Others report [`MesoState::Unsupported`] until recorded captures of them pass.
-pub const SIZES: [(u32, u32); 2] = [(1280, 720), (1366, 768)];
+/// The game's picture sizes the box has been checked at, as drawn or stretched to fill a larger
+/// game area: 1228x768 is what the game stretches to fill 1920x1200. Others report
+/// [`MesoState::Unsupported`] until recorded captures of them pass.
+pub const SIZES: [(u32, u32); 3] = [(1280, 720), (1366, 768), (1228, 768)];
 
 /// Frames between whole frames while no meso box is in view: about once a second at the
 /// engine's four frames a second.
@@ -70,6 +76,9 @@ const INSIDE_ROWS: u32 = BOX_ROWS - 2;
 const SCAN_STEP: u32 = INSIDE_ROWS;
 /// The narrowest box worth checking: narrower than any of the windows'.
 const MIN_BOX_WIDTH: u32 = 12;
+/// How far apart a box's ink may be and still be one color: the game draws it in one, and undoing
+/// the game's stretch brings it back a level or two off here and there.
+const INK_SPREAD: u8 = 8;
 /// The widest a comma is; digits are wider.
 const MAX_COMMA_WIDTH: u32 = 2;
 /// The widest a digit is.
@@ -223,7 +232,7 @@ struct Found {
     bottom: u32,
     /// The first dark color inside, if any.
     ink: Option<[u8; 3]>,
-    /// Nothing inside but white and that one color.
+    /// Nothing inside but white and that one color (to within [`INK_SPREAD`]).
     clean: bool,
 }
 
@@ -299,7 +308,7 @@ fn rectangle(px: &Pixels, left: u32, right: u32, y: u32) -> Option<Found> {
             }
             match ink {
                 None => ink = Some(p),
-                Some(q) if q != p => clean = false,
+                Some(q) if !near(q, p, INK_SPREAD) => clean = false,
                 Some(_) => {}
             }
         }
@@ -716,11 +725,14 @@ impl MesoReader {
         Self::default()
     }
 
-    /// Whether the next frame should hold the whole game area, which is `area` game pixels:
+    /// Whether the next frame should hold the whole game area, which is `area` game pixels, its
+    /// picture `source` lines tall:
     /// every frame while a meso box is in view, so a short look at the inventory counts, and
     /// about once a second ([`LOOK_EVERY`]) otherwise. Never at a size it can't read.
-    pub fn wants_whole_frame(&self, area: (u32, u32)) -> bool {
-        SIZES.contains(&area) && !self.unsupported && (self.in_view || self.since + 1 >= LOOK_EVERY)
+    pub fn wants_whole_frame(&self, area: (u32, u32), source: u32) -> bool {
+        SIZES.contains(&unstretch::picture_size(area.0, area.1, source))
+            && !self.unsupported
+            && (self.in_view || self.since + 1 >= LOOK_EVERY)
     }
 
     /// How the total is read: unsupported at a size it can't read, learning while it knows no
@@ -747,16 +759,25 @@ impl MesoReader {
     pub fn observe(&mut self, frame: &Frame, blocks: Option<(u32, u32)>) -> Option<MesoReading> {
         let scale = frame.scale();
         let area = (frame.width() / scale, frame.height() / scale);
-        self.unsupported = !SIZES.contains(&area) || area.1 > frame.source();
+        let stretched = area.1 > frame.source();
+        self.unsupported =
+            !SIZES.contains(&unstretch::picture_size(area.0, area.1, frame.source()))
+                || (stretched && scale > 1);
         if frame.first_row() != 0 {
             self.since = self.since.saturating_add(1);
             return None;
         }
         self.since = 0;
         self.frames += 1;
+        // A picture the game stretched is read undone, unless the runner undid it already.
+        let undone = match stretched && !self.unsupported {
+            true => unstretch::whole(frame),
+            false => None,
+        };
+        let frame = undone.as_ref().map_or(*frame, |p| p.frame());
         // Only a whole frame: the boxes can be anywhere in it.
         let pixels =
-            Pixels::of(*frame, blocks, HUD_ROWS).filter(|px| px.top == 0 && !self.unsupported);
+            Pixels::of(frame, blocks, HUD_ROWS).filter(|px| px.top == 0 && !self.unsupported);
         let reading = match pixels {
             Some(px) => self.look(&px),
             None => {
@@ -1973,15 +1994,23 @@ mod tests {
         );
     }
 
-    // Only the checked sizes are read; any other game area, Full Screen's scaled pictures
-    // included, is unsupported and asks for no whole frames. Fails if another size is read.
+    // Only the checked pictures are read, as drawn or stretched to fill a larger game area; any
+    // other is unsupported and asks for no whole frames. Fails if another size is read.
     #[test]
     fn other_sizes_are_unsupported() {
         let mut reader = taught();
-        assert!(reader.wants_whole_frame((1366, 768)));
-        assert!(reader.wants_whole_frame((1280, 720)));
-        for (w, h) in [(1024, 768), (800, 600), (1512, 850), (1920, 1080)] {
-            assert!(!reader.wants_whole_frame((w, h)), "{w}x{h}");
+        for area in [
+            (1366, 768),
+            (1280, 720),
+            (1920, 1080),
+            (1920, 1200),
+            (2560, 1440),
+        ] {
+            assert!(reader.wants_whole_frame(area, 768), "{area:?}");
+        }
+        // 1024x768 and 800x600 as drawn, and 2560x1080, which stretches a 1820x768 picture.
+        for (w, h) in [(1024, 768), (800, 600), (2560, 1080)] {
+            assert!(!reader.wants_whole_frame((w, h), 768), "{w}x{h}");
             let canvas = game(w, h, &[&inventory(5_170_316).at(300, 300)]);
             assert_eq!(
                 look(&mut reader, &canvas).view,
@@ -1997,11 +2026,69 @@ mod tests {
             reader.observe(&frame, None).map(|r| r.view),
             Some(MesoView::Unsupported)
         );
+        // A Mac in Full Screen above 768 lines scales the picture its own way, which wasn't
+        // checked: a Retina frame that's also stretched isn't read.
+        let row = vec![0u8; 3840 * 4];
+        let retina = Frame::bottom(3840, 2160, 2159, 3840 * 4, &row)
+            .and_then(|f| f.with_scale(2))
+            .unwrap();
+        assert!(reader.observe(&retina, None).is_none());
+        assert_eq!(reader.state(), MesoState::Unsupported);
         assert_eq!(
             look(&mut reader, &canvas).view,
             read(MesoSource::Inventory, 5_170_316)
         );
         assert_eq!(reader.state(), MesoState::Reading);
+    }
+
+    /// `canvas` as the game shows it when it stretches its picture to fill a `width` x `height`
+    /// game area.
+    fn stretched(canvas: &Canvas, width: u32, height: u32) -> Vec<u8> {
+        let rgb: Vec<[u8; 3]> = (0..canvas.height)
+            .flat_map(|y| (0..canvas.width).map(move |x| canvas.get(x, y)))
+            .collect();
+        unstretch::stretch(&rgb, canvas.width, width, height, 0)
+    }
+
+    // At 1920x1080 the game stretches its 1366x768 picture, and at 1920x1200 a 1228x768 one: the
+    // inventory, a shop and storage read there as in the picture, the inventory at its edges too.
+    // Fails if the stretch is refused, or the box undone looks covered or reads another total.
+    #[test]
+    fn a_stretched_game_area_reads_its_pictures_total() {
+        for (picture, height) in [(1366, 1080), (1228, 1200)] {
+            let mut reader = taught();
+            let edge = i64::from(picture) - 183;
+            let windows = [
+                (
+                    inventory(5_170_316).at(300, 400),
+                    MesoSource::Inventory,
+                    5_170_316,
+                ),
+                (
+                    inventory(EVERY_DIGIT).at(edge, 768 - 16),
+                    MesoSource::Inventory,
+                    EVERY_DIGIT,
+                ),
+                (inventory(7).at(22, 225), MesoSource::Inventory, 7),
+                (
+                    MesoWindow::new(Window::Shop, 98_765).at(700, 300),
+                    MesoSource::Shop,
+                    98_765,
+                ),
+                (
+                    MesoWindow::new(Window::Storage, 5_206_000).at(42 + STORAGE_PANES, 225),
+                    MesoSource::Storage,
+                    5_206_000,
+                ),
+            ];
+            for (window, source, total) in windows {
+                let bgra = stretched(&game(picture, 768, &[&window]), 1920, height);
+                let frame = Frame::new(1920, height, 1920 * 4, &bgra).unwrap();
+                let seen = reader.observe(&frame, None).map(|r| r.view);
+                assert_eq!(seen, Some(read(source, total)), "{total} at {height}");
+            }
+            assert_eq!(reader.state(), MesoState::Reading);
+        }
     }
 
     // The shapes named come back from the text kept on the device, and read from the first
@@ -2088,7 +2175,7 @@ mod tests {
         let mut asked = Vec::new();
         for i in 0..12 {
             let canvas = if i < 6 { &closed } else { &open };
-            let wants = reader.wants_whole_frame(area);
+            let wants = reader.wants_whole_frame(area, 768);
             asked.push(wants);
             if wants {
                 assert!(reader.observe(&canvas.frame(), None).is_some());
