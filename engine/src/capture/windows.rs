@@ -6,6 +6,11 @@
 //! HUD strip is about 0.2 MB, where a whole 1920x1080 frame is 8 MB. Windows 11 can hide the
 //! yellow capture border, and Windows 10 always draws it.
 //!
+//! Windows can stop sending frames to a capture for good, for example when the graphics device
+//! resets as the computer wakes from sleep or a display or driver changes. A capture whose device
+//! was lost, or that got no frame for [`RESTART_AFTER`], is started again, so reading resumes
+//! without restarting MesoVibe.
+//!
 //! Window discovery reads only window-manager facts and process names, never the game's memory
 //! or files (see Fair play in README.md). Proven first in the capture tool (tools/capture/windows).
 
@@ -61,6 +66,9 @@ const MIN_UPDATE_INTERVAL: Duration = Duration::from_millis(200);
 const FRESH_WAIT: Duration = Duration::from_millis(100);
 /// How long a new session waits for its first frame before calling capture broken.
 const FIRST_FRAME_WAIT: Duration = Duration::from_secs(2);
+/// How long a capture goes without a frame, while the engine asks for them, before it's started
+/// again. The game draws many times a second, so this long without one means the capture stopped.
+const RESTART_AFTER: Duration = Duration::from_secs(5);
 
 /// Windows.Graphics.Capture of the MapleStory Classic window.
 #[derive(Default)]
@@ -101,13 +109,24 @@ impl Backend for WindowsBackend {
 
     fn grab(&mut self, window: &GameWindow, rows: u32) -> Result<Grab, CaptureError> {
         let hwnd = HWND(window.id as usize as *mut c_void);
-        if self.session.as_ref().is_none_or(|s| s.hwnd != hwnd) {
+        let stopped = self
+            .session
+            .as_ref()
+            .is_some_and(|s| s.hwnd == hwnd && s.stopped());
+        if stopped || self.session.as_ref().is_none_or(|s| s.hwnd != hwnd) {
+            // The same window again keeps its last picture, so until the new capture's first frame
+            // a grab hands that back as not new, rather than failing.
+            let last = match stopped {
+                true => self.session.as_mut().and_then(|s| s.last.take()),
+                false => None,
+            };
             self.session = None;
-            let session = Session::start(hwnd).map_err(|e| {
+            let mut session = Session::start(hwnd).map_err(|e| {
                 CaptureError(format!(
                     "Windows couldn't start capturing the game window: {e}"
                 ))
             })?;
+            session.last = last;
             self.session = Some(session);
         }
         // Where the game area sits in the captured image, which covers the whole window.
@@ -324,6 +343,8 @@ struct Session {
     staging: Option<(ID3D11Texture2D, u32, u32)>,
     /// The last frame's timestamp and grab, for "no new frame" ticks.
     last: Option<(i64, Grab)>,
+    /// Since when grabs have found no frame, while none has come.
+    waiting_since: Option<Instant>,
 }
 
 impl Session {
@@ -379,7 +400,18 @@ impl Session {
             size,
             staging: None,
             last: None,
+            waiting_since: None,
         })
+    }
+
+    /// Whether this capture stopped working: its graphics device was lost, or grabs have found no
+    /// frame for [`RESTART_AFTER`].
+    fn stopped(&self) -> bool {
+        // SAFETY: a read-only query of our own device.
+        let lost = unsafe { self.device.GetDeviceRemovedReason() }.is_err();
+        lost || self
+            .waiting_since
+            .is_some_and(|since| since.elapsed() >= RESTART_AFTER)
     }
 
     /// The bottom `rows` rows of the game area `area` (left, top, width, height in the captured
@@ -405,6 +437,11 @@ impl Session {
                 std::thread::sleep(Duration::from_millis(5));
             }
         }
+        // Any frame counts, even one from mid-resize: the capture still works.
+        self.waiting_since = match frame {
+            Some(_) => None,
+            None => self.waiting_since.or_else(|| Some(Instant::now())),
+        };
         let read = match frame {
             Some(frame) => {
                 let time = frame.SystemRelativeTime().map(|t| t.Duration).unwrap_or(0);
