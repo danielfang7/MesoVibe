@@ -13,7 +13,7 @@ Get the installer from the [latest release](https://github.com/danielfang7/MesoV
 - **macOS** 12.3 or later, Apple silicon: open `MesoVibe.dmg` and drag MesoVibe to Applications.
 - **Windows** 10 (1903) or later: run `MesoVibe-Setup.exe`. It isn't code-signed yet, so Windows may warn first: choose "More info", then "Run anyway".
 
-Every release lists its files' checksums in `SHA256SUMS`.
+Every release lists its files' checksums in `SHA256SUMS`. Step-by-step setup for both, including the Mac's Screen Recording permission, and a guide to each feature are in the [Docs](https://mesovibe.com/docs/).
 
 ## Fair play
 

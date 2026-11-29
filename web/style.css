@@ -595,6 +595,27 @@ h1 {
   color: var(--green);
 }
 
+/* A feature's link to its page in the Docs, under its few lines. */
+.more-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 16px;
+  font-family: var(--font-display);
+  font-weight: 800;
+  text-decoration: none;
+}
+.more-link::after {
+  content: "→";
+  transition: transform 80ms ease-out;
+}
+.more-link:hover {
+  text-decoration: underline;
+}
+.more-link:hover::after {
+  transform: translateX(2px);
+}
+
 /* The two features share rows (subgrid), so their pictures are the same height and the
    headings below them line up, however the text inside a picture wraps. */
 .feature-pair {
