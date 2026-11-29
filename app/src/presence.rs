@@ -180,9 +180,7 @@ impl Presence {
             visible: window
                 .as_ref()
                 .is_some_and(|w| w.is_visible().unwrap_or(false)),
-            focused: window
-                .as_ref()
-                .is_some_and(|w| w.is_focused().unwrap_or(false)),
+            focused: window.as_ref().is_some_and(dock::panel_in_front),
             over: dock::over_game_frame(app).is_some(),
         };
         match self.step(game, panel, resident(app), Instant::now()) {
