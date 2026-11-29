@@ -530,7 +530,7 @@ impl Docker {
             set_over_game(app, None);
             return;
         };
-        let in_front = placement.front || panel.is_focused().unwrap_or(false);
+        let in_front = placement.front || panel_in_front(&panel);
         self.in_front = in_front;
         if !in_front {
             self.hide_label(app);
@@ -637,8 +637,7 @@ impl Docker {
         };
         let _ = hud.set_position(position(target.x, target.y));
         if !self.hud_shown {
-            // Not focusable, so showing it never takes the keyboard from the game.
-            let _ = hud.show();
+            show_overlay(&hud);
             self.hud_shown = true;
         }
     }
@@ -646,7 +645,7 @@ impl Docker {
     fn hide_hud(&mut self, app: &AppHandle) {
         if self.hud_shown {
             if let Some(hud) = app.get_webview_window(HUD) {
-                let _ = hud.hide();
+                hide_overlay(&hud);
             }
             self.hud_shown = false;
         }
@@ -679,7 +678,7 @@ impl Docker {
             self.chat_placed = Some(*target);
         }
         if !self.chat_shown {
-            let _ = chat.show();
+            show_overlay(&chat);
             self.chat_shown = true;
         }
     }
@@ -687,7 +686,7 @@ impl Docker {
     fn hide_chat(&mut self, app: &AppHandle) {
         if self.chat_shown {
             if let Some(chat) = app.get_webview_window(CHAT) {
-                let _ = chat.hide();
+                hide_overlay(&chat);
             }
             self.chat_shown = false;
         }
@@ -734,7 +733,7 @@ impl Docker {
             self.label_placed = Some(place.frame);
         }
         if !self.label_shown {
-            let _ = label.show();
+            show_overlay(&label);
             self.label_shown = true;
         }
     }
@@ -742,7 +741,7 @@ impl Docker {
     pub fn hide_label(&mut self, app: &AppHandle) {
         if self.label_shown {
             if let Some(label) = app.get_webview_window(LABEL) {
-                let _ = label.hide();
+                hide_overlay(&label);
             }
             self.label_shown = false;
         }
@@ -821,6 +820,86 @@ fn above_the_game(window: &WebviewWindow) {
 
 #[cfg(not(target_os = "macos"))]
 fn above_the_game(_window: &WebviewWindow) {}
+
+/// Whether the panel is the window in front, the one the player is using.
+///
+/// On Windows that's the foreground window, as for the game. Tauri's `is_focused` there also wants
+/// the panel itself to hold the keyboard, and the web view inside takes the keyboard as soon as the
+/// panel comes to the front, so it reads false while the player is using the panel.
+#[cfg(windows)]
+pub fn panel_in_front(panel: &WebviewWindow) -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    // SAFETY: a read-only query that takes nothing.
+    let front = unsafe { GetForegroundWindow() };
+    panel.hwnd().is_ok_and(|handle| handle.0 == front)
+}
+
+#[cfg(not(windows))]
+pub fn panel_in_front(panel: &WebviewWindow) -> bool {
+    panel.is_focused().unwrap_or(false)
+}
+
+/// Shows an overlay without activating it, so the window in front stays in front.
+///
+/// On Windows, Tauri's `show` activates the window it shows. Windows doesn't let it while the game
+/// is in front, but once the player clicks the panel from another app, MesoVibe may take the
+/// front, and the overlay took it from the panel: the panel no longer counted as in front, so the
+/// overlay hid, the panel came back to the front, the overlay showed again, and the panel flashed
+/// between active and inactive until the player clicked another app.
+#[cfg(windows)]
+fn show_overlay(window: &WebviewWindow) {
+    set_overlay_shown(window, true);
+}
+
+#[cfg(not(windows))]
+fn show_overlay(window: &WebviewWindow) {
+    let _ = window.show();
+}
+
+#[cfg(windows)]
+fn hide_overlay(window: &WebviewWindow) {
+    set_overlay_shown(window, false);
+}
+
+#[cfg(not(windows))]
+fn hide_overlay(window: &WebviewWindow) {
+    let _ = window.hide();
+}
+
+/// Shows or hides an overlay on Windows. Hidden this way too, never with Tauri's `hide`: Tauri
+/// keeps its own record of whether a window shows, which this doesn't update, so its `hide` would
+/// think the overlay already hidden and do nothing. Run on the main thread, after the moves and
+/// resizes already sent there, so the overlay never shows in its old place first.
+#[cfg(windows)]
+fn set_overlay_shown(window: &WebviewWindow, shown: bool) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        HWND_TOPMOST, SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
+        SetWindowPos, ShowWindow,
+    };
+    let target = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        let Ok(handle) = target.hwnd() else {
+            return;
+        };
+        // SAFETY: our own overlay window, on the thread that owns it.
+        unsafe {
+            if shown {
+                // On top of the other always-on-top windows, where showing it used to put it.
+                SetWindowPos(
+                    handle.0,
+                    HWND_TOPMOST,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                );
+            } else {
+                ShowWindow(handle.0, SW_HIDE);
+            }
+        }
+    });
+}
 
 /// Moves and sizes the panel so its visible frame is `target`, keeping its width.
 pub fn place_panel(panel: &WebviewWindow, target: &Rect) {
