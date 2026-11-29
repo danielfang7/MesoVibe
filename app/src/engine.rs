@@ -13,7 +13,12 @@
 //! The shapes the EXP bar reader confirms (its digits), and the meso total's digits once named,
 //! are kept on this computer (`Store`), and the next time reading starts the readers begin from
 //! them, so they read from the first frame instead of learning again.
+//!
+//! An error (a panic) in one step doesn't stop the thread: the step is dropped, along with the
+//! runner, and reading starts over from the kept shapes. Otherwise one odd frame would end
+//! reading until MesoVibe restarted, with the mini-HUD left frozen over the game.
 
+use std::panic::{self, AssertUnwindSafe};
 use std::sync::Mutex;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -45,6 +50,10 @@ const IDLE_TICK: Duration = Duration::from_secs(2);
 const OFF_WAIT: Duration = Duration::from_millis(500);
 /// How often the "What MesoVibe sees" thumbnail updates while it's open.
 const SNAPSHOT_EVERY: Duration = Duration::from_secs(1);
+/// The wait after a step that hit an error, so one that keeps failing doesn't spin.
+const AFTER_ERROR: Duration = Duration::from_secs(2);
+/// The engine thread's name, by which the panic hook knows an error it recovers from.
+const THREAD: &str = "mesovibe-engine";
 
 #[cfg(target_os = "macos")]
 type Platform = mesovibe_engine::capture::macos::MacBackend;
@@ -75,7 +84,7 @@ impl Engine {
     pub fn start(app: AppHandle, reading: bool) -> Engine {
         let (commands, inbox) = mpsc::channel();
         std::thread::Builder::new()
-            .name("mesovibe-engine".to_string())
+            .name(THREAD.to_string())
             .spawn(move || run(&app, &inbox, reading))
             .expect("start the engine thread");
         Engine {
@@ -90,6 +99,11 @@ impl Engine {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let _ = commands.send(command);
     }
+}
+
+/// Whether a panic on this thread is one the engine recovers from: it's on the engine thread.
+pub fn recovers_here() -> bool {
+    std::thread::current().name() == Some(THREAD)
 }
 
 /// What the panel shows about capture and the EXP bar, every tick.
@@ -206,58 +220,73 @@ fn run(app: &AppHandle, inbox: &Receiver<Command>, mut reading: bool) {
     let mut label = LabelFollower::default();
     loop {
         let started = Instant::now();
-        for command in woke.take().into_iter().chain(inbox.try_iter()) {
-            match command {
-                Command::SetReading(on) => reading = on,
-                Command::Retry => {
-                    if let Some(runner) = runner.as_mut() {
-                        runner.retry();
+        // The panic hook (main.rs) keeps a note of an error here. What a failed step left half
+        // done is dropped below, or put right by the next step.
+        let step = panic::catch_unwind(AssertUnwindSafe(|| {
+            for command in woke.take().into_iter().chain(inbox.try_iter()) {
+                match command {
+                    Command::SetReading(on) => reading = on,
+                    Command::Retry => {
+                        if let Some(runner) = runner.as_mut() {
+                            runner.retry();
+                        }
+                        blocked = None;
                     }
-                    blocked = None;
-                }
-                Command::Watch(on) => {
-                    watching = on;
-                    last_snapshot = None;
-                }
-                Command::TeachTooltip { token, choice } => {
-                    if let Some(runner) = runner.as_mut() {
-                        label.teach(app, runner, token, choice.as_deref());
+                    Command::Watch(on) => {
+                        watching = on;
+                        last_snapshot = None;
+                    }
+                    Command::TeachTooltip { token, choice } => {
+                        if let Some(runner) = runner.as_mut() {
+                            label.teach(app, runner, token, choice.as_deref());
+                        }
                     }
                 }
             }
-        }
-        let wait = if reading {
-            let (state, grabbed) = tick(
-                app,
-                &mut runner,
-                &mut docker,
-                &mut presence,
-                &mut blocked,
-                &mut kept,
-                &mut label,
-            );
-            let due = last_snapshot.is_none_or(|t| t.elapsed() >= SNAPSHOT_EVERY);
-            if watching && grabbed && due {
-                // Only the bottom strip, never a whole frame read for the map's name or the meso
-                // total; a tick that read one leaves the picture as it was. While a meso box stays
-                // in view every tick reads a whole frame, so the picture waits until it closes.
-                let strip = runner.as_ref().and_then(|runner| runner.last_strip());
-                if let Some(strip) = strip {
-                    if let Some(png) = snapshot(strip) {
-                        let _ = app.emit("engine://snapshot", png);
+            if reading {
+                let (state, grabbed) = tick(
+                    app,
+                    &mut runner,
+                    &mut docker,
+                    &mut presence,
+                    &mut blocked,
+                    &mut kept,
+                    &mut label,
+                );
+                let due = last_snapshot.is_none_or(|t| t.elapsed() >= SNAPSHOT_EVERY);
+                if watching && grabbed && due {
+                    // Only the bottom strip, never a whole frame read for the map's name or the
+                    // meso total; a tick that read one leaves the picture as it was. While a meso
+                    // box stays in view every tick reads a whole frame, so the picture waits until
+                    // it closes.
+                    let strip = runner.as_ref().and_then(|runner| runner.last_strip());
+                    if let Some(strip) = strip {
+                        if let Some(png) = snapshot(strip) {
+                            let _ = app.emit("engine://snapshot", png);
+                        }
+                        last_snapshot = Some(Instant::now());
                     }
-                    last_snapshot = Some(Instant::now());
                 }
+                tick_wait(state)
+            } else {
+                // Dropping the runner stops capture and frees what it holds.
+                runner = None;
+                blocked = None;
+                docker.rest(app);
+                presence.follow(app, presence::Game::Unknown, None);
+                let _ = app.emit("engine://status", off_status());
+                OFF_WAIT
             }
-            tick_wait(state)
-        } else {
-            // Dropping the runner stops capture and frees what it holds.
-            runner = None;
-            blocked = None;
-            docker.rest(app);
-            presence.follow(app, presence::Game::Unknown, None);
-            let _ = app.emit("engine://status", off_status());
-            OFF_WAIT
+        }));
+        let wait = match step {
+            Ok(wait) => wait,
+            Err(_) => {
+                // The readers may be midway through a frame: start them again, from the kept
+                // shapes, on the next step.
+                runner = None;
+                blocked = None;
+                AFTER_ERROR
+            }
         };
         let left = wait.saturating_sub(started.elapsed());
         if wait > TICK {

@@ -31,7 +31,16 @@ fn main() {
     // missing WebView2 runtime arrives as a panic, not as the Err below.
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        report_fatal_error("MesoVibe stopped because of an error.", &info.to_string());
+        if engine::recovers_here() {
+            // The engine starts reading over after an error, so keep a note of it for a bug
+            // report but don't stop to show it: a message box would hold the engine until it
+            // was closed, and it can hide behind the game.
+            keep_error_note(&format!(
+                "MesoVibe's reader hit an error and started over.\n\n{info}"
+            ));
+        } else {
+            report_fatal_error("MesoVibe stopped because of an error.", &info.to_string());
+        }
         default_hook(info);
     }));
     // Started by the login item: no window until the game appears (presence.rs).
@@ -432,13 +441,19 @@ fn report_fatal_error(headline: &str, detail: &str) {
         "{headline}\n\n{detail}\n\n\
          If this mentions WebView2, install the Microsoft Edge WebView2 Runtime and try again."
     );
+    keep_error_note(&message);
+    show_error_box(&message);
+}
+
+/// Prints an error and keeps it as `last-error.log` in the app's log folder, replacing the one
+/// before.
+fn keep_error_note(message: &str) {
     // Not eprintln!: it panics if stderr is closed, which would panic inside the hook.
     let _ = writeln!(std::io::stderr(), "{message}");
     if let Some(dir) = log_dir() {
         let _ = std::fs::create_dir_all(&dir);
-        let _ = std::fs::write(dir.join("last-error.log"), &message);
+        let _ = std::fs::write(dir.join("last-error.log"), message);
     }
-    show_error_box(&message);
 }
 
 fn log_dir() -> Option<std::path::PathBuf> {
