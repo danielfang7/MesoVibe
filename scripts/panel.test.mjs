@@ -1179,4 +1179,55 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     assert.deepEqual(broken.errors, [], "and throws nothing");
     broken.close();
   });
+
+  // The Docs (web/docs.js): one page shows at a time, the one a link names or the one holding the
+  // heading, step or question it names, with the right computer's steps showing. Fails if a link
+  // lands on the wrong page, on hidden steps or a closed answer, or a broken address throws.
+  await t.test("the Docs show the page a link points to", async () => {
+    const docs = pathToFileURL(join(REPO, "web", "docs", "index.html")).href;
+    const loaded = `document.readyState === "complete" && document.querySelector(".doc-page.current") !== null`;
+    const current = `document.querySelector(".doc-page.current").id`;
+    const shown = `document.querySelectorAll(".doc-page").length - document.querySelectorAll(".doc-page:not(.current)").length`;
+
+    const first = await openPage(devtools, docs);
+    await first.until(loaded, "the Docs");
+    assert.equal(await first.evaluate(current), "introduction", "no address: the first page");
+    assert.equal(await first.evaluate(shown), 1, "and only that page");
+    await first.evaluate(`document.querySelector('.docs-nav a[href="#loot"]').click()`);
+    await first.until(`document.querySelector(".doc-page.current").id === "loot"`, "the Loot page from the sidebar");
+    assert.equal(await first.evaluate(`document.querySelector('.docs-nav a[aria-current="page"]').getAttribute("href")`), "#loot");
+    assert.ok(await first.evaluate(`document.querySelector(".pager .next").textContent.includes("Potions")`), "Next is Potions");
+    assert.deepEqual(first.errors, []);
+    first.close();
+
+    // The toggle switches the steps and On this page; a link to a Mac heading then shows the macOS
+    // steps again. Windows is picked first, so this holds on any computer the test runs on.
+    const setup = await openPage(devtools, `${docs}#setup`);
+    await setup.until(loaded, "the Docs' Setup page");
+    const tocHas = (prefix) => setup.evaluate(`[...document.querySelectorAll(".toc-list a")].some((a) => a.getAttribute("href").startsWith(${JSON.stringify(prefix)}))`);
+    await setup.evaluate(`document.getElementById("tab-windows").click()`);
+    assert.equal(await setup.evaluate(`document.getElementById("setup-windows").hidden`), false, "the toggle shows Windows");
+    assert.equal(await setup.evaluate(`document.getElementById("setup-mac").hidden`), true, "and hides macOS");
+    assert.equal(await tocHas("#mac-"), false, "On this page has no Mac headings");
+    await setup.evaluate(`location.hash = "#mac-permission"`);
+    await setup.until(`!document.getElementById("setup-mac").hidden`, "the macOS steps from a link to a Mac heading");
+    assert.equal(await setup.evaluate(current), "setup");
+    assert.equal(await setup.evaluate(`document.getElementById("setup-windows").hidden`), true, "the Windows steps hide");
+    assert.equal(await tocHas("#mac-permission"), true, "On this page lists the heading");
+    assert.deepEqual(setup.errors, []);
+    setup.close();
+
+    const question = await openPage(devtools, `${docs}#no-price`);
+    await question.until(loaded, "the Docs at a question");
+    assert.equal(await question.evaluate(current), "troubleshooting");
+    assert.equal(await question.evaluate(`document.getElementById("no-price").open`), true, "its answer is open");
+    assert.deepEqual(question.errors, []);
+    question.close();
+
+    const broken = await openPage(devtools, `${docs}#%E0`);
+    await broken.until(loaded, "the Docs at a broken address");
+    assert.equal(await broken.evaluate(current), "introduction", "a broken address shows the first page");
+    assert.deepEqual(broken.errors, [], "and throws nothing");
+    broken.close();
+  });
 });
