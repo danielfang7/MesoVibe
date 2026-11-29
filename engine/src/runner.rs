@@ -36,6 +36,10 @@
 //! [`STALE_AFTER`] of them in a row the engine pauses, and it keeps checking for a new frame each
 //! tick, which resumes capture. The HUD's pixels alone can't tell, because they often don't change
 //! for minutes.
+//!
+//! A grab that fails blocks capture. The player can press Retry, and the engine also tries again on
+//! its own after [`RETRY_AFTER`], then less often while it keeps failing. So a capture that failed
+//! for a moment (the game still starting, or the computer waking from sleep) comes back by itself.
 
 use std::time::Instant;
 
@@ -59,6 +63,18 @@ pub const HP_MP: &str = "hp_mp";
 
 /// Grabs in a row with no new frame before the engine pauses: 2 s at 4 Hz.
 pub const STALE_AFTER: u32 = 8;
+/// Ticks blocked before the engine tries capture again on its own: 10 s at 4 Hz.
+pub const RETRY_AFTER: u32 = 40;
+/// The longest wait between the engine's own tries while capture keeps failing: 2 min at 4 Hz.
+pub const RETRY_AFTER_MOST: u32 = 480;
+
+/// Ticks blocked before the engine's next try, after `tries` of its own tries in a row failed:
+/// [`RETRY_AFTER`], twice as long after each failed try, and [`RETRY_AFTER_MOST`] at most.
+fn retry_wait(tries: u32) -> u32 {
+    RETRY_AFTER
+        .saturating_mul(1 << tries.min(4))
+        .min(RETRY_AFTER_MOST)
+}
 
 /// How many of a game area's bottom rows the engine reads at first when the area is `height` game
 /// pixels tall and scaled up from a picture `source` lines tall: what its readers need, in game
@@ -152,6 +168,11 @@ pub struct Runner<B> {
     last_whole: bool,
     /// Grabs in a row that brought no new frame.
     stale: u32,
+    /// Ticks blocked since capture failed, or since the engine last tried again on its own.
+    blocked_for: u32,
+    /// The engine's own tries in a row that failed, since capture last worked or the player
+    /// pressed Retry.
+    tries: u32,
     /// When the runner started: the clock `hp_mp_health` measures time on.
     started: Instant,
     /// Capturing on the last tick, so a resumed capture checks the map again.
@@ -199,6 +220,8 @@ impl<B: Backend> Runner<B> {
             last_grab: None,
             last_whole: false,
             stale: 0,
+            blocked_for: 0,
+            tries: 0,
             started: Instant::now(),
             was_capturing: false,
             bar: 0,
@@ -286,10 +309,21 @@ impl<B: Backend> Runner<B> {
     /// The player fixed what blocked capture: look for the window again.
     pub fn retry(&mut self) {
         self.state = self.state.next(CaptureSignal::Retry);
+        self.blocked_for = 0;
+        self.tries = 0;
     }
 
     /// One step: look for the window, follow the lifecycle, and read the EXP bar if capturing.
     pub fn tick(&mut self) -> Tick {
+        // Blocked for a while: try again, as Retry does, in case what failed has passed.
+        if self.state == CaptureState::CaptureBlocked {
+            self.blocked_for = self.blocked_for.saturating_add(1);
+            if self.blocked_for >= retry_wait(self.tries) {
+                self.state = self.state.next(CaptureSignal::Retry);
+                self.blocked_for = 0;
+                self.tries = self.tries.saturating_add(1);
+            }
+        }
         let found = self.backend.find();
         // Gone, or replaced by a new window: the game was closed (and maybe started again).
         if self
@@ -373,6 +407,7 @@ impl<B: Backend> Runner<B> {
             let grab = self.backend.grab(&window, rows);
             match grab {
                 Ok(grab) => {
+                    self.tries = 0;
                     tick.whole = whole.then_some(wants);
                     if grab.fresh {
                         self.stale = 0;
@@ -483,6 +518,7 @@ impl<B: Backend> Runner<B> {
             if tick.error.is_some() {
                 self.state = self.state.next(CaptureSignal::CaptureFailed);
                 self.backend.stop();
+                self.blocked_for = 0;
             }
         }
         // A tick that read no frame, other than a stale grab while capturing, may have missed a
@@ -714,7 +750,8 @@ mod tests {
         assert_eq!(tick.state, CaptureState::CaptureBlocked);
         assert_eq!(tick.error, Some(CaptureError("denied".to_string())));
         assert_eq!(runner.backend_mut().stops, 1);
-        // Blocked stays blocked, and reads nothing, while the window is still there.
+        // Blocked stays blocked, and reads nothing, while the window is still there, until the
+        // player retries or the engine tries again on its own (the next test).
         runner.backend_mut().fail = None;
         assert_eq!(runner.tick().state, CaptureState::CaptureBlocked);
         assert_eq!(runner.backend_mut().grabs.len(), 1);
@@ -723,6 +760,52 @@ mod tests {
         let tick = runner.tick();
         assert_eq!(tick.state, CaptureState::Capturing);
         assert_eq!(tick.exp, Some(Err(Unreadable::Learning)));
+    }
+
+    // A capture that failed for a moment (the game still starting, the computer waking from sleep)
+    // must come back without the player pressing Retry. Fails if blocked capture waits for the
+    // player, or tries again at full speed while it keeps failing.
+    #[test]
+    fn blocked_capture_tries_again_on_its_own_less_often_while_it_fails() {
+        let hud = Hud::new();
+        let mut runner = Runner::new(Fake {
+            window: Some(GAME),
+            canvas: Some(hud_at(&hud, GRIND[0])),
+            fail: Some(CaptureError("no picture yet".to_string())),
+            ..Fake::default()
+        });
+        assert_eq!(runner.tick().state, CaptureState::CaptureBlocked);
+        // The ticks after that one on which capture was tried: 10 s, then 20 s and 40 s later.
+        let tries = |runner: &mut Runner<Fake>, ticks: u32| {
+            let mut at = Vec::new();
+            for n in 1..=ticks {
+                let before = runner.backend_mut().grabs.len();
+                runner.tick();
+                if runner.backend_mut().grabs.len() > before {
+                    at.push(n);
+                }
+            }
+            at
+        };
+        assert_eq!(tries(&mut runner, 7 * RETRY_AFTER), [40, 120, 280]);
+        assert_eq!(runner.state(), CaptureState::CaptureBlocked);
+
+        // What failed has passed: the next try, 80 s later, captures again.
+        runner.backend_mut().fail = None;
+        assert!(tries(&mut runner, 8 * RETRY_AFTER - 1).is_empty());
+        let tick = runner.tick();
+        assert_eq!(tick.state, CaptureState::Capturing);
+        assert_eq!(tick.exp, Some(Err(Unreadable::Learning)));
+
+        // Capture worked, so a new failure is tried again after the first wait.
+        runner.backend_mut().fail = Some(CaptureError("no picture yet".to_string()));
+        assert_eq!(runner.tick().state, CaptureState::CaptureBlocked);
+        assert_eq!(tries(&mut runner, RETRY_AFTER)[0], RETRY_AFTER);
+        assert_eq!(
+            retry_wait(10),
+            RETRY_AFTER_MOST,
+            "never more than 2 min apart"
+        );
     }
 
     #[test]
