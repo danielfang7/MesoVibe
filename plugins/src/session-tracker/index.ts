@@ -53,9 +53,9 @@ import {
   waitForCloseOut,
 } from "./loot.js";
 import type { Catalog, ItemEntry, Ledger, LootFields, MapEntry, MesoSource, PotTime, SinceReading } from "./loot.js";
-import { COUNT_HELD, heldLines, lootSection } from "./loot-view.js";
+import { COUNT_HELD, heldLines, lootSection, signed } from "./loot-view.js";
 import { potRate, potTotals } from "./pot-cost.js";
-import { allTimePotRows, potionsSection, potsLine } from "./potions-view.js";
+import { allTimePotCost, potionsSection, potsLine } from "./potions-view.js";
 import {
   advance,
   compare,
@@ -446,40 +446,54 @@ function lootValue(loot: LootFields, catalog: Catalog): number {
 }
 
 /**
- * All time: time played and, over every session kept and the running one, the mesos picked up,
- * mesos/hr, loot sold and the play time those were measured over, all from meso totals read. What
- * older sessions' pickup notices counted shows on its own row, marked "≈": it was an estimate, so
- * it never joins a measured figure. With potions counted (`pots`), their rows follow. Empty until
- * anything was counted.
+ * All time, over every session kept and the running one, as a sum that reads top to bottom: the
+ * mesos picked up, plus loot sold and any big jumps the player counted, less what potions cost
+ * (with potions counted, `pots`, over the sessions that counted them), gives the profit. All from
+ * meso totals read: what older sessions' pickup notices estimated stays out, as it never joins a
+ * measured figure. Empty until anything was counted.
  */
 function allTimeView(session: Session, history: Past[], allTime: AllTime, catalog: Catalog, pots: boolean): ViewNode[] {
   const running = session.expGained > 0 ? [session] : [];
   const sessions: (Past | Session)[] = [...history, ...running];
   let picked = allTime.picked ?? 0;
   let sold = allTime.sold ?? 0;
-  let measured = allTime.measuredMs ?? 0;
-  // Sessions dropped past the 500 kept bring what their notices counted too.
-  let noticed = allTime.mesos + itemsValue(allTime.items ?? [], catalog);
+  let counted = 0;
   for (const s of sessions) {
     const ledger = s.lg;
-    if (ledger !== undefined) {
-      picked += ledger.pu;
-      sold += ledger.so;
-      measured += ledger.pt;
-    } else noticed += lootValue(s, catalog);
+    if (ledger === undefined) continue;
+    picked += ledger.pu;
+    sold += ledger.so;
+    counted += ledger.ct;
   }
-  const potRows = pots ? allTimePotRows(sessions, catalog, running[0] ?? null) : [];
-  if (picked <= 0 && sold <= 0 && noticed <= 0 && potRows.length === 0) {
+  const pot = pots ? allTimePotCost(sessions, catalog, running[0] ?? null) : null;
+  if (picked <= 0 && sold <= 0 && counted <= 0 && pot === null) {
     return [{ kind: "empty", text: "Mesos you pick up and sell add up here, over every session." }];
   }
-  const rows: [string, Cell][] = [["Played", formatDuration(sessions.reduce((sum, s) => sum + s.activeMs, allTime.playedMs))]];
-  if (picked > 0) rows.push(["Mesos picked up", formatCompact(picked)]);
-  if (measured >= MESOS_RATE_MS) rows.push(["Mesos/hr", formatCompact((picked * 3_600_000) / measured)]);
-  if (sold > 0) rows.push(["Loot sold", formatCompact(sold)]);
-  if (measured > 0) rows.push(["Measured for", formatDuration(measured)]);
-  if (noticed > 0) rows.push(["From pickup notices", `≈${formatCompact(noticed)}`]);
-  rows.push(...potRows);
+  const amount = (n: number) => (n > 0 ? formatCompact(n) : "—");
+  const rows: [string, Cell][] = [
+    ["Mesos picked up", amount(picked)],
+    ["Loot sold", amount(sold)],
+  ];
+  if (counted > 0) rows.push(["Big jumps counted", formatCompact(counted)]);
+  const income = picked + sold + counted;
+  if (pot === null) {
+    rows.push(["Profit", signed(income)]);
+  } else {
+    // "+": maybe uses make the cost a lower bound.
+    rows.push(["Pot cost", pot.cost > 0 ? `−${formatCompact(pot.cost)}${pot.atLeast ? "+" : ""}` : "0"]);
+    // With no mesos read at all, the pot cost alone isn't a profit.
+    rows.push(["Profit after pots", income > 0 ? signed(income - pot.cost) : "—"]);
+  }
   return [{ kind: "keyValue", items: rows }];
+}
+
+/**
+ * Profit per hour an older session's pickup notices counted, as if it sold everything, over the
+ * time they were in view (as its mesos/hr is); null under a minute of it.
+ */
+function noticeProfitRate(loot: LootFields, catalog: Catalog): number | null {
+  const read = (loot.maps ?? []).reduce((sum, m) => sum + m.l, 0);
+  return read < MESOS_RATE_MS ? null : (lootValue(loot, catalog) * 3_600_000) / read;
 }
 
 /** A past session's map: its longest map's name, "+N maps" after it when it played more. */
@@ -517,8 +531,9 @@ function pastRow(past: Past, first: Map<string, number>): [Cell[], string[], Row
 }
 
 /**
- * The Loot tab: All time on top, then each past session's loot, laid out like Past sessions: its
- * mesos/hr and profit from the meso totals read, "—" where there's none (profit waits for a sale).
+ * The Loot tab: each past session's loot, laid out like Past sessions, then All time under it. A
+ * session's row gives its mesos/hr and profit/hr from the meso totals read, "—" where there's none
+ * (profit waits for a sale), and its profit in all on the line under it.
  * Under each: what it spent, any rise not counted, until when sales still count for it, and with
  * potions counted (`pots`) a line of its potions. A session saved before mesos came from meso
  * totals keeps what its pickup notices counted, marked "≈" and said so. Sessions from before loot
@@ -543,13 +558,17 @@ function lootView(
     let cells: Cell[];
     if (noticed > 0) {
       const rate = noticeMesosRate(past);
-      cells = [map, rate === null ? "—" : `≈${formatCompact(rate)}`, `≈${formatCompact(noticed)}`];
+      const profit = noticeProfitRate(past, catalog);
+      const about = (n: number | null) => (n === null ? "—" : `≈${formatCompact(n)}`);
+      cells = [map, about(rate), about(profit)];
       lines.push("Estimated from pickup notices");
     } else {
       const rate = ledger === undefined ? null : mesosRate(ledger);
       const counted = ledger !== undefined && (ledger.so > 0 || ledger.ct > 0);
-      const profit = counted ? formatCompact(ledgerProfit(ledger)) : "—";
-      cells = [map, rate === null ? "—" : formatCompact(rate), profit];
+      const profit = counted ? profitRate(ledger) : null;
+      cells = [map, rate === null ? "—" : formatCompact(rate), profit === null ? "—" : formatCompact(profit)];
+      // The total too: a session with sales but no stretch of play between totals has no rate.
+      if (counted) lines.push(`Profit ${formatCompact(ledgerProfit(ledger))}`);
       if (ledger !== undefined && ledger.sp > 0) lines.push(`Spent ${formatCompact(ledger.sp)}`);
     }
     if (ledger !== undefined && ledger.ho.length > 0) {
@@ -572,7 +591,7 @@ function lootView(
       : [
           {
             kind: "table",
-            columns: ["Map", "Mesos/hr", "Profit"],
+            columns: ["Map", "Mesos/hr", "Profit/hr"],
             numeric: [false, true, true],
             rows: rows.map(([cells]) => cells),
             details: rows.map(([, lines]) => lines),
@@ -583,8 +602,8 @@ function lootView(
             : []),
         ];
   return [
-    { kind: "section", title: "All time", children: allTimeView(session, history, allTime, catalog, pots) },
     { kind: "section", title: "Past sessions", children: past },
+    { kind: "section", title: "All time", children: allTimeView(session, history, allTime, catalog, pots) },
   ];
 }
 

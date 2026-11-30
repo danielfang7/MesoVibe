@@ -236,7 +236,8 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     assert.match(await page.until(row("Mesos picked up"), "the Mesos picked up row"), /^[\d,]+$/);
     assert.equal(await page.evaluate(row("Loot sold")), "—");
 
-    // The Loot tab opens on All time. Fails if its rail item doesn't show the tracker's Loot page.
+    // The Loot tab shows Past sessions, then All time. Fails if its rail item doesn't show the
+    // tracker's Loot page.
     await page.evaluate(`document.querySelector('[aria-label="Loot"]').click()`);
     const allTime = `[...document.querySelectorAll(".view h2, .view h3")].some((h) => h.textContent === "All time")`;
     await page.until(allTime, "the Loot tab's All time");

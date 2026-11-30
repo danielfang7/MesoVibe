@@ -39,7 +39,7 @@ function ago(ms: number): string {
 }
 
 /** A rate or amount, with U+2212 for a negative one. */
-function signed(n: number): string {
+export function signed(n: number): string {
   return n < 0 ? `−${formatCompact(-n)}` : formatCompact(n);
 }
 

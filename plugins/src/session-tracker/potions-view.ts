@@ -9,7 +9,7 @@
  * The net after potions shows in the Loot section (loot-view.ts), beside the mesos it's taken from.
  */
 
-import { formatCompact, formatDigits, formatDuration } from "@mesovibe/sdk";
+import { formatCompact, formatDigits } from "@mesovibe/sdk";
 import type { Cell, Readers, ViewNode } from "@mesovibe/sdk";
 import type { CountSource } from "./count-source.js";
 import type { Catalog, LootFields } from "./loot.js";
@@ -169,19 +169,16 @@ export function potsLine(past: LootFields, catalog: Catalog): string | null {
 }
 
 /**
- * All time's potion rows, over the sessions that counted potions only (sessions from before potions
- * were counted have none): how long that was and what their potions cost.
+ * What potions cost over the sessions that counted them (sessions from before potions were counted
+ * have none), and whether that's a lower bound, as maybe uses make it; null when none counted.
  */
-export function allTimePotRows(sessions: LootFields[], catalog: Catalog, running: LootFields | null): [string, Cell][] {
+export function allTimePotCost(sessions: LootFields[], catalog: Catalog, running: LootFields | null): { cost: number; atLeast: boolean } | null {
   const counted = sessions
     .map((s) => (s === running ? potTotals(s, catalog) : pastPotTotals(s, catalog)))
     .filter((totals) => totals.readMs > 0);
-  if (counted.length === 0) return [];
-  const readMs = counted.reduce((sum, totals) => sum + totals.readMs, 0);
-  const cost = counted.reduce((sum, totals) => sum + totals.cost, 0);
-  const plus = counted.some((totals) => costAtLeast(totals)) ? "+" : "";
-  return [
-    ["Pots counted for", formatDuration(readMs)],
-    ["Pot cost", `${formatCompact(cost)}${plus}`],
-  ];
+  if (counted.length === 0) return null;
+  return {
+    cost: counted.reduce((sum, totals) => sum + totals.cost, 0),
+    atLeast: counted.some((totals) => costAtLeast(totals)),
+  };
 }
