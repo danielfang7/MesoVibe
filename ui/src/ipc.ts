@@ -108,7 +108,14 @@ export interface PriceDetail extends PriceRow {
   page: boolean;
 }
 
+/** How the panel and the mini-HUD look (Settings > Display). */
+export type Look = "light" | "dark";
+
 export interface Settings {
+  /** MesoVibe's first start on this computer is done. */
+  firstRunDone: boolean;
+  /** Light or Dark; null on an install set up before there was a choice and none picked since. */
+  look: Look | null;
   safeMode: boolean;
   /** Keep MesoVibe with the game: docked beside it, or the mini-HUD. */
   dock: boolean;
@@ -292,6 +299,8 @@ export interface Host {
   /** Pictures of game names by key; a key with none kept is left out. */
   gameText(keys: string[]): Promise<Record<string, GamePicture>>;
   setDisplay(display: Display): Promise<Settings>;
+  /** Saves the look and passes it on to the mini-HUD. */
+  setLook(look: Look): Promise<Settings>;
   /** Passes the session strip's summary on to the mini-HUD. */
   shareSummary(summary: SessionSummary | null): Promise<void>;
   onStatus(handler: (status: Status) => void): Promise<unknown>;
@@ -352,6 +361,7 @@ const tauri: Host = {
   gameText: (keys) => invoke<Record<string, GamePicture>>("game_text", { keys }),
   storageSet: (plugin, value) => invoke<void>("plugin_storage_set", { plugin, value }),
   setDisplay: ({ dock, miniHud, corner }) => invoke<Settings>("set_display", { dock, miniHud, corner }),
+  setLook: (look) => invoke<Settings>("set_look", { look }),
   shareSummary: (summary) => invoke<void>("share_summary", { summary: summary === null ? null : hudSummary(summary) }),
   onStatus: (handler) => hear<Status>("engine://status", handler),
   onGameEvent: (handler) => hear<{ atMs: number; event: GameEvent }>("engine://event", ({ event, atMs }) => handler(event, atMs)),
@@ -401,17 +411,23 @@ export function hudSummary(summary: SessionSummary): HudSummary {
   };
 }
 
-/** The mini-HUD's host: it listens and asks for the latest summary, nothing else. */
+/** The mini-HUD's host: it listens and asks for the latest summary and the look, nothing else. */
 export interface HudHost {
   latestSummary(): Promise<HudSummary | null>;
+  /** The panel's look, for a card that has just opened. */
+  look(): Promise<Look>;
   onStatus(handler: (status: Status) => void): Promise<unknown>;
   onSummary(handler: (summary: HudSummary | null) => void): Promise<unknown>;
+  /** The player picked another look in the panel. */
+  onLook(handler: (look: Look) => void): Promise<unknown>;
 }
 
 const tauriHud: HudHost = {
   latestSummary: () => invoke<HudSummary | null>("hud_summary"),
+  look: () => invoke<Look>("hud_look"),
   onStatus: tauri.onStatus,
   onSummary: (handler) => hear<HudSummary | null>("hud://summary", handler),
+  onLook: (handler) => hear<Look>("look://changed", handler),
 };
 
 /** The chat overlay's host: it reads the settings and the lines so far, and listens. */

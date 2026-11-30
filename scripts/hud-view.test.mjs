@@ -1,5 +1,5 @@
 // What the mini-HUD card says in each state (ui/src/hudview.ts): which message wins the status
-// band, what takes the level row's place, and what each of the four boxes shows before its number
+// band, which tip shows under the level row, and what each of the six boxes shows before its number
 // exists. Node runs the TypeScript directly (type stripping).
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -51,7 +51,7 @@ test("the band says what's wrong first, then a pause, then learning or waiting, 
 
 // Fails if the Full Screen fix, the sell-by time or the inventory ask goes missing, or one hides a
 // more urgent one.
-test("a tip takes the level row: the problem's fix, then selling, then the inventory", () => {
+test("one tip under the level row: the problem's fix, then selling, then the inventory", () => {
   assert.equal(view(capturing(), grind()).tip, null);
   assert.equal(view(capturing(), grind({ askForMesos: true })).tip, "Open inventory for mesos/hr");
   assert.equal(view(capturing(), grind({ askForMesos: true, closeOutBy: 1 })).tip, "Sell at a shop by 4:30 PM");

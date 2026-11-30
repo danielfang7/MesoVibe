@@ -1,7 +1,7 @@
 // What the mini-HUD card says, worked out from the engine's status and the panel's session summary,
-// apart from drawing it (hud.ts) so its rules can be tested on their own. The card has three parts
-// that never move: a status band, the level row (or a tip in its place) and four figures. Where a
-// part has several things to say, the rules below are in the order they win.
+// apart from drawing it (hud.ts) so its rules can be tested on their own. The card has a status
+// band, the level row, a tip under it when there's something to do, and six figures. Where a part
+// has several things to say, the rules below are in the order they win.
 import type { HudSummary, Status } from "./ipc.js";
 
 export type Tone = "live" | "idle" | "warn" | "danger";
@@ -64,7 +64,7 @@ export interface HudInput {
 export interface HudView {
   /** The band: `text` null shows MesoVibe's name, beside a dot in `tone`. */
   band: { text: string | null; tone: Tone };
-  /** Said in the level row's place. */
+  /** Said on its own line under the level row. */
   tip: string | null;
   level: number | null;
   pctHundredths: number | null;
@@ -99,8 +99,8 @@ export function hudView({ status, summary, longDark, fullScreenUnread, stale, ti
         : issue !== null
           ? { text: issue.text, tone: issue.tone }
           : { text: started ? null : "Earn more EXP to start", tone: "live" as const };
-  // The level row gives way to what the player can do: the problem's fix, then selling after End,
-  // then opening the inventory for a meso total, since players who never see the panel need these.
+  // Under the level row, what the player can do: the problem's fix, then selling after End, then
+  // opening the inventory for a meso total, since players who never see the panel need these.
   const closeOutBy = summary?.closeOutBy ?? null;
   const tip =
     issue?.hint ??

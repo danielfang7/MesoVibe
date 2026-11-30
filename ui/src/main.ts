@@ -8,7 +8,8 @@ import { CHANNEL_NAME, clockTime, messageText, messages } from "./chatlines.js";
 import { darkWatch, fullScreenWatch } from "./dark.js";
 import { append, h, icon, replace } from "./dom.js";
 import { connect } from "./ipc.js";
-import type { AppInfo, ChatChannel, ChatChannels, ChatColors, ChatLine, ChatPosition, Corner, Display, Host, Settings, Startup, Status, UpdateStatus, World } from "./ipc.js";
+import type { AppInfo, ChatChannel, ChatChannels, ChatColors, ChatLine, ChatPosition, Corner, Display, Host, Look, Settings, Startup, Status, UpdateStatus, World } from "./ipc.js";
+import { applyLook } from "./look.js";
 import { PluginHost, confirmDialog, fill, namePicture, renderView } from "./plugins.js";
 import { PricesTab, WORLDS } from "./prices.js";
 import { readersOf } from "./readers.js";
@@ -40,6 +41,14 @@ const CHAT_POSITIONS: [ChatPosition, string][] = [
   ["above-chat", "Above chat"],
   ["right", "Right side"],
 ];
+
+const LOOKS: [Look, string][] = [
+  ["light", "Light"],
+  ["dark", "Dark"],
+];
+
+/** How long "Dark look on." stays after the one-time line's Use dark. */
+const LOOK_ON_MS = 10_000;
 
 const CORNERS: [Corner, string][] = [
   ["top-left", "Top left"],
@@ -90,7 +99,16 @@ function hinted(control: HTMLElement, hint: string, key?: string): HTMLElement {
   for (const button of control.matches("button") ? [control] : control.querySelectorAll("button")) {
     button.setAttribute("aria-describedby", id);
   }
-  return h("div", { class: "hinted" }, control, h("p", { class: "hint", attrs: { id, role: "tooltip", "data-key": key } }, hint));
+  return h(
+    "div",
+    { class: "hinted" },
+    control,
+    h(
+      "div",
+      { class: "hint", attrs: { id, role: "tooltip", "data-key": key } },
+      h("div", { class: "float-edge" }, h("p", { class: "float-card" }, hint)),
+    ),
+  );
 }
 
 /** Where the player opens MesoVibe while its panel is closed: on a Mac it stays in the Dock like
@@ -147,6 +165,12 @@ interface Panel {
   chatTab: ChatChannel;
   /** Messages that arrived while their tab wasn't open. */
   unread: Record<ChatChannel, number>;
+  /**
+   * The strip's one-time line about the looks: "due" on an install set up before there was a
+   * choice, until either of its buttons or a pick in Settings; then, after Use dark, the time its
+   * confirmation goes.
+   */
+  lookNotice: "due" | { onUntil: number } | null;
 }
 
 /** The session strip's first line: whether MesoVibe is reading the game, and if not, why. */
@@ -232,10 +256,15 @@ function shell(initial: Settings): void {
     chat: [],
     chatTab: "whisper",
     unread: { whisper: 0, party: 0, friend: 0 },
+    // Set up before there was a choice of look, and none picked since: say once that Dark exists. A
+    // new install's first start saves Light (app/src/store.rs), so it never sees this.
+    lookNotice: initial.firstRunDone && initial.look === null ? "due" : null,
   };
+  applyLook(initial.look ?? "light", true);
 
   // The strip's parts, built once and updated in place.
   const dot = h("span", { class: "dot", attrs: { "aria-hidden": "true" } });
+  const statusRow = h("div", { class: "strip-status", attrs: { role: "status", "aria-live": "polite" } });
   const statusText = h("span", { class: "status-text" });
   const hero = h("span", { class: "number-hero" });
   const heroUnit = h("span", { class: "hero-unit" }, "EXP/hr");
@@ -315,6 +344,7 @@ function shell(initial: Settings): void {
   const noticeSlot = h("div", { class: "notice", attrs: { role: "status", "aria-live": "polite" } });
   const updateSlot = h("div", { class: "notice", attrs: { role: "status", "aria-live": "polite", "data-key": "strip-update" } });
   const closeOutSlot = h("div", { class: "notice", attrs: { role: "status", "aria-live": "polite", "data-key": "strip-close-out" } });
+  const lookSlot = h("div", { class: "notice", attrs: { role: "status", "aria-live": "polite", "data-key": "strip-look" } });
   const helpSlot = h("div", { class: "help" });
   const heroRow = h(
     "div",
@@ -325,7 +355,7 @@ function shell(initial: Settings): void {
   const strip = h(
     "header",
     { class: "strip", attrs: { "aria-label": "Session", tabindex: "-1" } },
-    h("div", { class: "strip-status", attrs: { role: "status", "aria-live": "polite" } }, dot, statusText),
+    statusRow,
     helpSlot,
     heroRow,
     toLevel,
@@ -333,8 +363,10 @@ function shell(initial: Settings): void {
     toGo,
     noticeSlot,
     closeOutSlot,
+    lookSlot,
     updateSlot,
   );
+  statusRow.append(dot, statusText);
   const view = h("main", { class: "view", attrs: { tabindex: "-1" } });
   const railButtons = new Map<ViewName, HTMLButtonElement>();
   const railItem = (name: ViewName, label: string, glyph: "session" | "loot" | "prices" | "chat" | "sees" | "settings", ...extra: Node[]) => {
@@ -443,7 +475,7 @@ function shell(initial: Settings): void {
         updateSlot,
         h(
           "p",
-          { class: "text", attrs: { role: "alert", "data-key": "strip-update-error" } },
+          { class: "text notice-problem", attrs: { role: "alert", "data-key": "strip-update-error" } },
           h("span", { class: "error-subject" }, "The update didn't install. "),
           panel.updateError,
         ),
@@ -482,6 +514,59 @@ function shell(initial: Settings): void {
     pricesTab.setPointing(panel.settings.priceLabel && !panel.settings.safeMode);
     if (panel.view === "settings" || panel.view === "sees") paintView();
   };
+
+  /**
+   * Light or Dark, from Settings > Display or the one-time line. The page changes at once, with no
+   * transition, and the mini-HUD with it; either way the one-time line is done.
+   */
+  const setLook = async (look: Look, from: "settings" | "notice") => {
+    const notice = panel.lookNotice;
+    applyLook(look, true);
+    const hadFocus = from === "settings" && document.activeElement?.closest(".two-choice") != null;
+    panel.lookNotice = from === "notice" && look === "dark" ? { onUntil: Date.now() + LOOK_ON_MS } : null;
+    paintLook();
+    try {
+      panel.settings = await host.setLook(look);
+    } catch {
+      // Not saved (the settings file couldn't be written): back to the look that is saved, and the
+      // one-time line as it was, rather than a look that's gone at the next start.
+      panel.lookNotice = notice;
+    }
+    const shown = panel.settings.look ?? "light";
+    applyLook(shown, true);
+    paintLook();
+    if (panel.view === "settings") {
+      paintView();
+      // The view was rebuilt: keep the keyboard on the chosen look, as arrow keys expect.
+      if (hadFocus) root.querySelector<HTMLElement>(`[data-key="look-${shown}"]`)?.focus();
+    }
+  };
+
+  /** The one-time line's state as last drawn. */
+  let paintedLook = "";
+  function paintLook(): void {
+    const notice = panel.lookNotice;
+    const key = notice === null ? "" : notice === "due" ? "due" : "on";
+    if (key === paintedLook) return;
+    paintedLook = key;
+    const hadFocus = lookSlot.contains(document.activeElement);
+    replace(
+      lookSlot,
+      notice === null
+        ? null
+        : notice === "due"
+          ? h(
+              "div",
+              { class: "notice-body wrap" },
+              h("span", {}, "MesoVibe has a brighter look."),
+              button("Use dark", () => void setLook("dark", "notice"), "secondary", "look-use-dark"),
+              h("button", { class: "text-button", attrs: { type: "button", "data-key": "look-keep" }, on: { click: () => void setLook("light", "notice") } }, "Keep it"),
+            )
+          : h("div", { class: "notice-body" }, h("span", {}, "Dark look on. Change it in Settings > Display.")),
+    );
+    // The line never takes focus on its own; a press that took its button away leaves it on the strip.
+    if (hadFocus && !lookSlot.contains(document.activeElement)) strip.focus({ preventScroll: true });
+  }
 
   const setDisplay = async (change: Partial<Display>) => {
     const s = panel.settings;
@@ -551,6 +636,7 @@ function shell(initial: Settings): void {
   function paintStrip(): void {
     const line = statusLine(panel);
     dot.className = `dot ${line.tone}`;
+    statusRow.className = `strip-status ${line.tone}`;
     statusText.textContent = line.text;
 
     const status = panel.status;
@@ -736,6 +822,7 @@ function shell(initial: Settings): void {
       const by = due === null ? "" : new Date(due).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
       replace(closeOutSlot, due === null ? null : h("div", { class: "notice-body" }, h("span", {}, `Sell your loot at a shop by ${by} to add it to this session.`)));
     }
+    paintLook();
     paintUpdate();
   }
 
@@ -1051,9 +1138,9 @@ function shell(initial: Settings): void {
           ? h("img", { class: "thumbnail", attrs: { src: panel.snapshot, alt: "The part of the game window MesoVibe read last" } })
           : h("p", { class: "state empty" }, "No picture yet. It appears while MesoVibe is reading the game."),
         h("p", { class: "text muted" }, "The exact rows MesoVibe reads, at the game's own size. This picture stays on this computer."),
-        h("div", { class: "reading-box" }, h("span", { class: "label" }, "EXP bar"), h("span", { class: "number" }, box)),
+        h("div", { class: "reading-box" }, h("span", { class: "label" }, "EXP bar"), h("span", { class: "mono" }, box)),
         reading && status
-          ? h("div", { class: "reading-box", attrs: { "data-key": "sees-hp-mp" } }, h("span", { class: "label" }, "HP and MP"), h("span", status.hpMp ? { class: "number" } : {}, hpMpLine(status)))
+          ? h("div", { class: "reading-box", attrs: { "data-key": "sees-hp-mp" } }, h("span", { class: "label" }, "HP and MP"), h("span", status.hpMp ? { class: "mono" } : {}, hpMpLine(status)))
           : null,
         reading && status ? h("div", { class: "reading-box", attrs: { "data-key": "sees-map" } }, h("span", { class: "label" }, "Map name"), mapLine(status)) : null,
         reading && status?.mesos
@@ -1082,7 +1169,7 @@ function shell(initial: Settings): void {
           h("dt", {}, "Game area"),
           h(
             "dd",
-            { class: "number" },
+            { class: "mono" },
             game ? `${game.width}×${game.height}${game.scale > 1 ? `, Retina ${game.scale}×` : ""}` : "?",
           ),
           h("dt", {}, "How often"),
@@ -1118,12 +1205,61 @@ function shell(initial: Settings): void {
     ];
   }
 
+  /** "Look: Light | Dark": a radio group, so arrow keys move between the two and pick as they go. */
+  function lookSettings(): Node {
+    const look = panel.settings.look ?? "light";
+    // With no look saved yet (an install updated from before there was a choice), Light shows as
+    // chosen; picking it saves it, and ends the one-time line, like any other pick.
+    const pick = (next: Look) => {
+      if (next !== panel.settings.look) void setLook(next, "settings");
+    };
+    const radio = ([value, label]: [Look, string]) => {
+      const tag = `look-${value}`;
+      return h(
+        "button",
+        {
+          class: "choice",
+          attrs: {
+            type: "button",
+            role: "radio",
+            "aria-checked": value === look ? "true" : "false",
+            // Tab enters the group on the chosen look; arrows do the rest.
+            tabindex: value === look ? "0" : "-1",
+            "data-key": tag,
+          },
+          on: {
+            click: () => pick(value),
+            keydown: (event) => {
+              const key = (event as KeyboardEvent).key;
+              if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(key)) {
+                event.preventDefault();
+                pick(value === "light" ? "dark" : "light");
+              }
+            },
+          },
+        },
+        label,
+      );
+    };
+    return hinted(
+      h(
+        "div",
+        { class: "setting-row" },
+        h("span", { attrs: { id: "look-name" } }, "Look"),
+        h("div", { class: "two-choice", attrs: { role: "radiogroup", "aria-labelledby": "look-name" } }, ...LOOKS.map(radio)),
+      ),
+      "Dark is easier on the eyes at night. The price label always matches the game.",
+      "settings-look-hint",
+    );
+  }
+
   function displaySettings(): Node {
     const s = panel.settings;
     return h(
       "section",
       { class: "block" },
       h("h2", { class: "label" }, "Display"),
+      lookSettings(),
       hinted(
         toggle("Keep MesoVibe with the game", s.dock, (on) => void setDisplay({ dock: on }), "settings-dock"),
         "With room beside the game window, this panel sits against it and follows it when it moves.",
@@ -1347,9 +1483,9 @@ function shell(initial: Settings): void {
           "dl",
           { class: "key-value" },
           h("dt", {}, "Version"),
-          h("dd", { class: "number" }, info?.version ?? "?"),
+          h("dd", { class: "mono" }, info?.version ?? "?"),
           h("dt", {}, "Event schema"),
-          h("dd", { class: "number" }, info ? String(info.eventSchema) : "?"),
+          h("dd", { class: "mono" }, info ? String(info.eventSchema) : "?"),
         ),
         updateSettings(),
         h("p", { class: "text muted", attrs: { "data-key": "settings-price-note" } }, PRICE_DOWNLOAD_NOTE),
@@ -1357,7 +1493,7 @@ function shell(initial: Settings): void {
         h(
           "p",
           { class: "text muted" },
-          "Fonts: Atkinson Hyperlegible Next and Mono, and Pixelify Sans, under the SIL Open Font License 1.1.",
+          "Fonts: Atkinson Hyperlegible Next and Mono, Nunito, and Pixelify Sans, under the SIL Open Font License 1.1.",
         ),
         h(
           "p",
@@ -1438,6 +1574,11 @@ function shell(initial: Settings): void {
     if (panel.notice !== null && Date.now() > panel.notice.until) {
       panel.notice = null;
       paintStrip();
+    }
+    const look = panel.lookNotice;
+    if (look !== null && look !== "due" && Date.now() > look.onUntil) {
+      panel.lookNotice = null;
+      paintLook();
     }
   }, 1000);
   void host.appInfo().then((info) => {

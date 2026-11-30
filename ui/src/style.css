@@ -1,6 +1,6 @@
 /* MesoVibe panel styles. The design tokens (colors, spacing, radii, fonts and motion timings) are
-   defined in :root below. The fonts are bundled (the CSP allows only 'self'); their OFL texts are
-   in /fonts/licenses. */
+   defined in :root below, with the Dark look's colors after them. The fonts are bundled (the CSP
+   allows only 'self'); their OFL texts are in /fonts/licenses. */
 
 @font-face {
   font-family: "Atkinson Hyperlegible Next";
@@ -15,13 +15,107 @@
   font-display: swap;
 }
 @font-face {
+  font-family: "Nunito";
+  src: url("/fonts/nunito.woff2") format("woff2");
+  font-weight: 700 900;
+  font-display: swap;
+}
+@font-face {
   font-family: "Pixelify Sans";
   src: url("/fonts/pixelify-sans.woff2") format("woff2");
   font-weight: 400 700;
   font-display: swap;
 }
 
+/* Two looks: Light by default, Dark from Settings > Display. /look.js puts data-look on the page
+   before it's first drawn. The price label keeps the game tooltip's navy in both looks, and the
+   chat overlay copies the game's own chat (chat.html pins it to the Dark colors it always had).
+   Every text pair here is at least 4.5:1 and every bar and control edge at least 3:1
+   (scripts/theme-contrast.test.mjs). */
 :root {
+  color-scheme: light;
+  /* Views and the HUD's body on warm cream; the strip, rail, HUD band and inputs on pale sky. Never
+     pure white: easier on the eyes over a long session. */
+  --surface: #fff8ec;
+  --surface-raised: #eaf3fb;
+  --line: #d3dee8;
+  --control-border: #6f8297;
+  --text: #1b2a3a;
+  --text-muted: #4a5867;
+  /* Live, yours, the primary action and a price rise. */
+  --accent: #22702e;
+  --accent-hover: #2b7f38;
+  --accent-edge: #1a5523;
+  --on-accent: #ffffff;
+  /* Sky means EXP and green means mesos, on the hero figures only. */
+  --exp: #17609f;
+  --meso: #22702e;
+  --exp-bar: #1f75c0;
+  --bar-track: #dce8f3;
+  /* A warning (and a price fall), an error, and the pale bands behind them. */
+  --warn: #8a5a00;
+  --warn-tint: #fff1d1;
+  --danger: #a3362a;
+  --danger-edge: #7a2219;
+  --on-danger: #ffffff;
+  --danger-tint: #fde4e1;
+  --match-tint: #ddf0da;
+  /* A secondary button: a small white control is not a glare surface. Its edge is the controls'
+     edge, a step lighter in the Dark look so it stays 3:1 on the raised fill. */
+  --button-fill: #ffffff;
+  --button-hover: #f3f8fc;
+  --button-edge: #6f8297;
+  /* The check on a chosen chat color: every swatch is a bright color, in either look. */
+  --swatch-check: #14231b;
+  --float-shadow: drop-shadow(0 2px 6px rgba(27, 42, 58, 0.2));
+  --backdrop: rgba(27, 42, 58, 0.4);
+  /* The mini-HUD over the game: a 2px navy edge and a solid shadow straight down, so the card
+     keeps its outline over snow, sky and grass alike. */
+  --hud-edge: #2e4a66;
+  --hud-edge-width: 2px;
+  --hud-shadow: drop-shadow(0 3px 0 rgba(27, 42, 58, 0.35));
+
+  /* The price label, the same in both looks: a step darker than the game's see-through tooltip it
+     sits under, so it reads as the tooltip's last row. */
+  --label-surface: #2f3260;
+  --label-text: #ffffff;
+  --label-muted: #c3c6e2;
+  --label-rise: #8cc5a8;
+  --label-fall: #e6b450;
+  --label-edge: #6a6fa8;
+
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 12px;
+  --space-lg: 16px;
+  --space-xl: 24px;
+
+  /* Chips, the level badge and boxes; buttons, inputs and other controls. */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  /* The signature pixel-rounded corner on what floats (the mini-HUD, the price label, dialogs and
+     hints): a small staircase, 4px in on the first row, 2px on the second and 1px on the third
+     and fourth, the same at all four corners. A plain radius would cut off a focus ring, so
+     controls use --radius-md instead. */
+  --pixel-round: polygon(
+    4px 0, calc(100% - 4px) 0, calc(100% - 4px) 1px, calc(100% - 2px) 1px, calc(100% - 2px) 2px, calc(100% - 1px) 2px, calc(100% - 1px) 4px, 100% 4px,
+    100% calc(100% - 4px), calc(100% - 1px) calc(100% - 4px), calc(100% - 1px) calc(100% - 2px), calc(100% - 2px) calc(100% - 2px), calc(100% - 2px) calc(100% - 1px), calc(100% - 4px) calc(100% - 1px), calc(100% - 4px) 100%,
+    4px 100%, 4px calc(100% - 1px), 2px calc(100% - 1px), 2px calc(100% - 2px), 1px calc(100% - 2px), 1px calc(100% - 4px), 0 calc(100% - 4px),
+    0 4px, 1px 4px, 1px 2px, 2px 2px, 2px 1px, 4px 1px
+  );
+
+  --font-body: "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", system-ui, sans-serif;
+  /* Figures: Nunito's digits are all one width, so rates never jitter as they change. */
+  --font-num: "Nunito", var(--font-body);
+  --font-mono: "Atkinson Hyperlegible Mono", ui-monospace, monospace;
+  --font-pixel: "Pixelify Sans", var(--font-body);
+
+  --micro: 80ms;
+  --short: 160ms;
+}
+
+/* The Dark look: the colors MesoVibe had before the Light look, and the same roles. */
+:root[data-look="dark"] {
   color-scheme: dark;
   --surface: #1e1f1b;
   --surface-raised: #272822;
@@ -30,27 +124,28 @@
   --text: #ece8dc;
   --text-muted: #a9a596;
   --accent: #8cc5a8;
+  --accent-hover: #9dd1b6;
+  --accent-edge: #5e957a;
   --on-accent: #14231b;
+  --exp: #8ec9f2;
+  --meso: #8cc5a8;
+  --exp-bar: #8ec9f2;
+  --bar-track: #3a3b34;
   --warn: #e6b450;
+  --warn-tint: #3a2f17;
   --danger: #f08070;
+  --danger-edge: #b85a4d;
   --on-danger: #2a0e0a;
+  --danger-tint: #3d1f1b;
   --match-tint: #24302a;
-
-  --space-xs: 4px;
-  --space-sm: 8px;
-  --space-md: 12px;
-  --space-lg: 16px;
-  --space-xl: 24px;
-
-  --radius-sm: 2px;
-  --radius-md: 4px;
-
-  --font-body: "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", system-ui, sans-serif;
-  --font-mono: "Atkinson Hyperlegible Mono", ui-monospace, monospace;
-  --font-pixel: "Pixelify Sans", var(--font-body);
-
-  --micro: 80ms;
-  --short: 160ms;
+  --button-fill: #323329;
+  --button-hover: #3a3b31;
+  --button-edge: #83817a;
+  --float-shadow: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.35));
+  --backdrop: rgba(0, 0, 0, 0.5);
+  --hud-edge: #3a3b34;
+  --hud-edge-width: 1px;
+  --hud-shadow: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.4));
 }
 
 * {
@@ -118,8 +213,15 @@ dl {
 .number-hero,
 .stat-value,
 .table td.num {
-  font-family: var(--font-mono);
+  font-family: var(--font-num);
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
+}
+
+/* Checksums, version strings and What MesoVibe sees readouts: characters to compare, not figures. */
+.mono {
+  font-family: var(--font-mono);
+  font-weight: 400;
 }
 
 .label {
@@ -149,12 +251,12 @@ dl {
   height: 100%;
 }
 
+/* The panel is a layout, never a stack of cards: the strip, one view and the rail, split by 1px
+   lines. */
 .main {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  /* The signature 2px stepped corners. */
-  clip-path: polygon(2px 0, calc(100% - 2px) 0, 100% 2px, 100% calc(100% - 2px), calc(100% - 2px) 100%, 2px 100%, 0 calc(100% - 2px), 0 2px);
 }
 
 .view {
@@ -262,6 +364,23 @@ dl {
   font-weight: 500;
 }
 
+/* A problem puts a pale band of its color behind its words, across the strip's top; the words and
+   the dot stay, so color is never the only sign. */
+.strip-status.warn,
+.strip-status.danger {
+  margin: calc(-1 * var(--space-md)) calc(-1 * var(--space-lg)) 0;
+  padding: var(--space-sm) var(--space-lg);
+  border-bottom: 1px solid var(--line);
+}
+
+.strip-status.warn {
+  background: var(--warn-tint);
+}
+
+.strip-status.danger {
+  background: var(--danger-tint);
+}
+
 .status-text {
   flex: 1;
   min-width: 0;
@@ -327,10 +446,14 @@ dl {
 }
 
 .number-hero {
-  font-weight: 600;
+  font-weight: 800;
   font-size: 32px;
   letter-spacing: -0.01em;
   line-height: 1.1;
+}
+
+.strip .number-hero {
+  color: var(--exp);
 }
 
 .hero-unit {
@@ -413,6 +536,17 @@ dl {
   color: var(--text-muted);
 }
 
+/* An empty row (no notice, no help) takes no room, so the strip ends at its last line. The notice
+   rows stay rendered, as empty live regions, so a screen reader announces their words when they
+   come; only the gap before each one is taken back. */
+.strip > .help:empty {
+  display: none;
+}
+
+.strip > .notice:empty {
+  margin-top: calc(-1 * var(--space-sm));
+}
+
 .notice-body {
   display: flex;
   align-items: center;
@@ -422,6 +556,28 @@ dl {
 
 .notice-body span {
   flex: 1;
+}
+
+/* A line with two answers, which wrap under its words in a narrow panel. */
+.notice-body.wrap {
+  flex-wrap: wrap;
+  row-gap: var(--space-xs);
+}
+
+.notice-body.wrap > span {
+  flex-basis: 100%;
+}
+
+.notice-body .text-button {
+  align-self: center;
+}
+
+/* What went wrong, on the pale band of the error's color. */
+.notice-problem {
+  padding: var(--space-xs) var(--space-sm);
+  background: var(--danger-tint);
+  border-radius: var(--radius-sm);
+  font-size: 14px;
 }
 
 .help-body {
@@ -439,44 +595,78 @@ dl {
   gap: var(--space-sm);
 }
 
+/* Chunky, like the website's: a solid fill on a 2px darker bottom edge. Pressed, a button sinks
+   1px onto a 1px edge. */
 .button,
 .icon-button {
   font: inherit;
   font-size: 14px;
-  font-weight: 500;
+  font-weight: 600;
   min-height: 32px;
   padding: 0 var(--space-md);
   border-radius: var(--radius-md);
   cursor: pointer;
-  transition: background var(--micro) ease-out;
+  transition:
+    background var(--micro) ease-out,
+    transform var(--micro) ease-out,
+    box-shadow var(--micro) ease-out;
+}
+
+.button:active,
+.icon-button:active {
+  transform: translateY(1px);
 }
 
 .button.primary {
   background: var(--accent);
   color: var(--on-accent);
   border: 1px solid var(--accent);
+  box-shadow: 0 2px 0 var(--accent-edge);
 }
 
 .button.primary:hover {
-  background: #9dd1b6;
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
 }
 
 .button.secondary,
 .icon-button {
-  background: transparent;
+  background: var(--button-fill);
   color: var(--text);
-  border: 1px solid var(--control-border);
+  border: 1px solid var(--button-edge);
+  box-shadow: 0 1px 0 var(--button-edge);
 }
 
 .button.secondary:hover,
 .icon-button:hover {
-  background: var(--surface);
+  background: var(--button-hover);
 }
 
 .button.danger {
   background: var(--danger);
   color: var(--on-danger);
   border: 1px solid var(--danger);
+  box-shadow: 0 2px 0 var(--danger-edge);
+}
+
+.button.primary:active {
+  box-shadow: 0 1px 0 var(--accent-edge);
+}
+
+.button.danger:active {
+  box-shadow: 0 1px 0 var(--danger-edge);
+}
+
+.button.secondary:active,
+.icon-button:active {
+  box-shadow: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button:active,
+  .icon-button:active {
+    transform: none;
+  }
 }
 
 .icon-button {
@@ -585,14 +775,25 @@ dl {
   top: calc(100% + var(--space-xs));
   left: 0;
   right: 0;
-  padding: var(--space-sm) var(--space-md);
-  background: var(--surface-raised);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
   font-size: 14px;
+  /* The shadow sits outside the card's clipped corners. */
+  filter: var(--float-shadow);
   /* The pointer goes through to the setting under it, whose own hint then takes over. */
   pointer-events: none;
+}
+
+/* A floating card's edge and face: two layers clipped to the same pixel-rounded corner, the edge's
+   color showing 1px around the face. Its shadow goes on an unclipped parent. */
+.float-edge {
+  padding: 1px;
+  background: var(--control-border);
+  clip-path: var(--pixel-round);
+}
+
+.float-card {
+  padding: var(--space-sm) var(--space-md);
+  background: var(--surface-raised);
+  clip-path: var(--pixel-round);
 }
 
 .hint-anchor:hover ~ .hint,
@@ -632,7 +833,7 @@ dl {
 
 .stat-value {
   font-size: 32px;
-  font-weight: 600;
+  font-weight: 800;
   letter-spacing: -0.01em;
   line-height: 1.1;
   overflow: hidden;
@@ -653,7 +854,7 @@ dl {
 
 .stat-row .stat-value {
   font-size: 16px;
-  font-weight: 500;
+  font-weight: 700;
   letter-spacing: normal;
   line-height: inherit;
 }
@@ -675,23 +876,22 @@ dl {
   font-size: 14px;
 }
 
+/* The EXP bar: sky on a pale track with pixel-rounded ends, the percent beside it, never in it. */
 .progress {
   flex: none;
-  height: 6px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  height: 8px;
+  background: var(--bar-track);
+  clip-path: var(--pixel-round);
   overflow: hidden;
 }
 
 .strip .progress {
   flex: 1;
-  background: var(--surface);
 }
 
 .progress-fill {
   height: 100%;
-  background: var(--accent);
+  background: var(--exp-bar);
 }
 
 .key-value {
@@ -838,19 +1038,24 @@ dl {
 
 /* MARK: dialogs */
 
+/* A dialog is a floating card: the dialog element carries the shadow, its edge and face inside it
+   take the pixel-rounded corner. */
 .dialog {
   max-width: 340px;
-  background: var(--surface-raised);
+  padding: 0;
+  background: transparent;
   color: var(--text);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
-  padding: var(--space-lg);
+  border: 0;
+  filter: var(--float-shadow);
   font-size: 14px;
 }
 
+.dialog .float-card {
+  padding: var(--space-lg);
+}
+
 .dialog::backdrop {
-  background: rgba(0, 0, 0, 0.5);
+  background: var(--backdrop);
 }
 
 .dialog h2 {
@@ -894,10 +1099,60 @@ dl {
   min-height: 32px;
   padding: var(--space-xs) var(--space-sm);
   color: var(--text);
-  background: var(--surface);
-  border: 1px solid var(--control-border);
-  border-radius: var(--radius-sm);
+  background: var(--button-fill);
+  border: 1px solid var(--button-edge);
+  border-radius: var(--radius-md);
   cursor: pointer;
+}
+
+/* MARK: the two-choice control ("Look: Light | Dark"): two joined segments, the chosen one filled.
+   Only where exactly two options exclude each other. */
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  font-size: 14px;
+}
+
+.two-choice {
+  display: inline-flex;
+}
+
+.choice {
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  min-height: 32px;
+  padding: 0 var(--space-md);
+  color: var(--text);
+  background: var(--button-fill);
+  border: 1px solid var(--button-edge);
+  cursor: pointer;
+}
+
+.choice:first-child {
+  border-radius: var(--radius-md) 0 0 var(--radius-md);
+}
+
+.choice:last-child {
+  border-left: 0;
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+}
+
+.choice:hover {
+  background: var(--button-hover);
+}
+
+.choice[aria-checked="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* Its focus ring shows over the segment beside it. */
+.choice:focus-visible {
+  position: relative;
+  z-index: 1;
 }
 
 .segment[aria-checked="true"] {
@@ -944,9 +1199,9 @@ dl {
   min-height: 36px;
   padding: var(--space-xs) var(--space-sm);
   color: var(--text);
-  background: var(--surface);
+  background: var(--surface-raised);
   border: 1px solid var(--control-border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
 }
 
 .field:focus-visible {
@@ -1036,7 +1291,8 @@ button.price-row:hover,
 }
 
 .change-line .move {
-  font-family: var(--font-mono);
+  font-family: var(--font-num);
+  font-weight: 700;
 }
 
 .link,
@@ -1112,7 +1368,8 @@ button.price-row:hover,
 .chart-low,
 .chart-ends,
 .chart-pointed {
-  font-family: var(--font-mono);
+  font-family: var(--font-num);
+  font-weight: 700;
   font-size: 13px;
   color: var(--text-muted);
 }
@@ -1151,11 +1408,20 @@ html.hud-page body {
   overflow: hidden;
 }
 
+/* Carries the card's shadow, outside its clipped corners: in the Light look a solid shadow 3px
+   straight down, in the Dark look today's soft one. */
 .hud-frame {
   position: fixed;
   inset: 8px;
-  /* The one offset shadow, outside the card's clipped corners. */
-  filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.4));
+  filter: var(--hud-shadow);
+}
+
+/* The card's edge along its pixel-rounded corners: 2px navy in the Light look, so the card keeps
+   its outline over a bright map, and the Dark look's 1px line. */
+.hud-edge {
+  padding: var(--hud-edge-width);
+  background: var(--hud-edge);
+  clip-path: var(--pixel-round);
 }
 
 /* As tall as what it shows: the window is sized for the tallest state, and the rest of it is
@@ -1164,27 +1430,34 @@ html.hud-page body {
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
-  padding: 0 10px 10px;
+  padding: 0 var(--space-md) 10px;
   background: var(--surface);
-  border: 1px solid var(--line);
-  clip-path: polygon(2px 0, calc(100% - 2px) 0, 100% 2px, 100% calc(100% - 2px), calc(100% - 2px) 100%, 2px 100%, 0 calc(100% - 2px), 0 2px);
+  clip-path: var(--pixel-round);
   cursor: default;
   user-select: none;
 }
 
-/* The status band across the card's top, a step up from the card: MesoVibe's name while all is
-   well, or what's wrong in its place, always beside the dot. */
+/* The status band across the card's top, on pale sky: MesoVibe's name while all is well, or what's
+   wrong in its place, always beside the dot. A problem tints the band. */
 .hud-band {
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
-  margin: 0 -10px;
-  padding: 5px 10px;
+  margin: 0 calc(-1 * var(--space-md));
+  padding: 5px var(--space-md);
   background: var(--surface-raised);
   border-bottom: 1px solid var(--line);
   font-size: 13px;
   line-height: 16px;
+}
+
+.hud-band.warn {
+  background: var(--warn-tint);
+}
+
+.hud-band.danger {
+  background: var(--danger-tint);
 }
 
 .hud-brand {
@@ -1212,18 +1485,14 @@ html.hud-page body {
   color: var(--text-muted);
 }
 
-/* The level row, or a tip in its place: one 18px line either way, so the figures never move. */
-.hud-level,
-.hud-tip {
-  height: 18px;
-  font-size: 13px;
-  line-height: 18px;
-}
-
+/* The level, its bar and the percent on one line; a tip (what to do) on its own line under it. */
 .hud-level {
   display: flex;
   align-items: center;
   gap: var(--space-sm);
+  height: 20px;
+  font-size: 13px;
+  line-height: 18px;
 }
 
 .hud-level .progress {
@@ -1232,54 +1501,46 @@ html.hud-page body {
 }
 
 .hud-lv {
-  padding: 0 4px;
+  padding: 0 6px;
   background: var(--surface-raised);
   border-radius: var(--radius-sm);
+  font-weight: 800;
 }
 
 .hud-tip {
+  margin-top: -4px;
+  font-size: 13px;
+  line-height: 16px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-/* Six figures, two to a row, with hairlines between them. Each box is about 82px wide: Mono
-   18px holds seven characters ("+808.8K", "15h 13m"). */
+/* Six figures in two rows of three, the columns sized to what they hold and spread across the
+   card: the hero row first (the rates players compare between maps, and the time to level), then
+   a quieter row. At 288px the widest ("999.9K", "99h 59m", "+808.8K") fit. */
 .hud-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, auto);
+  justify-content: space-between;
+  column-gap: var(--space-sm);
 }
 
 .hud-box {
   display: flex;
   flex-direction: column;
-  gap: 2px;
   min-width: 0;
 }
 
-.hud-box:nth-child(odd) {
-  padding-right: 6px;
-  border-right: 1px solid var(--line);
-}
-
-.hud-box:nth-child(even) {
-  padding-left: 6px;
-}
-
-.hud-box:nth-child(-n + 4) {
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--line);
-}
-
-.hud-box:nth-child(n + 3) {
-  padding-top: 6px;
+.hud-rule {
+  grid-column: 1 / -1;
+  margin: 6px 0;
+  border-top: 1px solid var(--line);
 }
 
 .hud-label,
 .hud-figure {
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .hud-label {
@@ -1288,10 +1549,24 @@ html.hud-page body {
   color: var(--text-muted);
 }
 
-.hud-figure {
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 22px;
+.hud-box.hero .hud-figure {
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 28px;
+}
+
+.hud-box.quiet .hud-figure {
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 20px;
+}
+
+.hud-figure.exp {
+  color: var(--exp);
+}
+
+.hud-figure.meso {
+  color: var(--meso);
 }
 
 /* What to do in a figure's place, two short lines ("Add pet pots", "to quick slots"). */
@@ -1304,8 +1579,6 @@ html.hud-page body {
 .hud-hint > span {
   display: block;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 /* Not known yet, stale or paused: muted, never re-colored. */
@@ -1329,6 +1602,8 @@ html.hud-page body {
   border-radius: 9999px;
   background: var(--accent);
   color: var(--on-accent);
+  font-family: var(--font-num);
+  font-weight: 800;
   font-size: 11px;
   line-height: 16px;
   text-align: center;
@@ -1378,6 +1653,8 @@ html.hud-page body {
   border-radius: 9999px;
   background: var(--accent);
   color: var(--on-accent);
+  font-family: var(--font-num);
+  font-weight: 800;
   font-size: 11px;
   line-height: 16px;
 }
@@ -1476,8 +1753,8 @@ html.hud-page body {
   font-size: 15px;
   font-weight: 700;
   line-height: 1;
-  /* Every swatch is a bright color, so its check is dark. */
-  color: var(--on-accent);
+  /* Every swatch is a bright color, so its check is dark in either look. */
+  color: var(--swatch-check);
   border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
   cursor: pointer;
@@ -1601,7 +1878,12 @@ html.hud-page body {
 
 /* MARK: the price label (label.html) */
 
-/* The window is see-through: only the card shows, flush under the game's tooltip. */
+/* The window is see-through: only the card shows, flush under the game's tooltip. It keeps the
+   tooltip's navy whichever look the panel has. */
+html.label-page {
+  color-scheme: dark;
+}
+
 html.label-page,
 html.label-page body {
   background: transparent;
@@ -1615,16 +1897,24 @@ html.label-page body {
   filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.4));
 }
 
+/* The card's 1px edge along its pixel-rounded corners, around its face. */
+.label-edge {
+  padding: 1px;
+  background: var(--label-edge);
+  clip-path: var(--pixel-round);
+}
+
 .label-card {
   display: flex;
   flex-direction: column;
   gap: 1px;
-  height: 52px;
+  /* With the 1px edge, 52px tall and 11px in from the sides, as before the edge was its own layer. */
+  height: 50px;
   justify-content: center;
   padding: 6px 10px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  clip-path: polygon(2px 0, calc(100% - 2px) 0, 100% 2px, 100% calc(100% - 2px), calc(100% - 2px) 100%, 2px 100%, 0 calc(100% - 2px), 0 2px);
+  background: var(--label-surface);
+  color: var(--label-text);
+  clip-path: var(--pixel-round);
   cursor: default;
   user-select: none;
 }
@@ -1645,32 +1935,43 @@ html.label-page body {
 }
 
 .label-price {
-  font-family: var(--font-mono);
+  font-family: var(--font-num);
+  font-weight: 700;
   font-size: 16px;
-  color: var(--text);
+  color: var(--label-text);
   white-space: nowrap;
 }
 
 .label-unit {
-  color: var(--text-muted);
+  color: var(--label-muted);
   font-size: 13px;
 }
 
 .label-move {
   margin-left: auto;
-  font-family: var(--font-mono);
+  font-family: var(--font-num);
+  font-weight: 700;
   font-size: 14px;
+  color: var(--label-muted);
   white-space: nowrap;
+}
+
+.label-move.up {
+  color: var(--label-rise);
+}
+
+.label-move.down {
+  color: var(--label-fall);
 }
 
 /* While a name's letters are being learned: the first row in words, not figures. */
 .label-learning {
-  color: var(--text);
+  color: var(--label-text);
   font-size: 14px;
 }
 
 .label-credit {
-  color: var(--text-muted);
+  color: var(--label-muted);
   font-size: 13px;
   line-height: 16px;
   white-space: nowrap;
@@ -1681,5 +1982,5 @@ html.label-page body {
 /* Old prices: every figure muted, never re-colored. */
 .label-frame.stale .label-price,
 .label-frame.stale .label-move {
-  color: var(--text-muted);
+  color: var(--label-muted);
 }

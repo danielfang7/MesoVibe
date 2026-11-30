@@ -235,14 +235,23 @@ export function confirmDialog(confirm: Confirm, onConfirm: () => void): void {
     },
     confirm.confirmLabel,
   );
+  // A floating card: its edge and face take the pixel-rounded corner; the dialog carries the shadow.
   dialog.append(
-    h("h2", { attrs: { id: "dialog-title" } }, confirm.title),
-    h("p", { class: "label" }, "Deletes"),
-    h("ul", {}, ...confirm.deletes.map((line) => h("li", {}, line))),
-    h("p", { class: "label" }, "Keeps"),
-    h("ul", {}, ...confirm.keeps.map((line) => h("li", {}, line))),
-    h("p", {}, "This can't be undone."),
-    h("div", { class: "dialog-actions" }, cancel, go),
+    h(
+      "div",
+      { class: "float-edge" },
+      h(
+        "div",
+        { class: "float-card" },
+        h("h2", { attrs: { id: "dialog-title" } }, confirm.title),
+        h("p", { class: "label" }, "Deletes"),
+        h("ul", {}, ...confirm.deletes.map((line) => h("li", {}, line))),
+        h("p", { class: "label" }, "Keeps"),
+        h("ul", {}, ...confirm.keeps.map((line) => h("li", {}, line))),
+        h("p", {}, "This can't be undone."),
+        h("div", { class: "dialog-actions" }, cancel, go),
+      ),
+    ),
   );
   dialog.addEventListener("close", () => dialog.remove());
   document.body.append(dialog);

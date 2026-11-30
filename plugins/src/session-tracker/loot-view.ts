@@ -97,7 +97,9 @@ export function lootSection(session: LootFields, context: LootContext): ViewNode
       label: "Mesos/hr",
       value: rate === null ? null : formatCompact(rate),
       ...(rate === null ? {} : { detail: `${formatDigits(rate)} mesos picked up per hour` }),
-      ...(ledger !== undefined && rate !== null && (context.paused || stale(ledger, context.atMs)) ? { variant: "muted" as const } : {}),
+      // Mesos' color while the rate is current, like the mini-HUD's Mesos/hr; muted while it's
+      // stale or paused, so an old rate never looks live.
+      ...(rate === null ? {} : { variant: ledger !== undefined && (context.paused || stale(ledger, context.atMs)) ? ("muted" as const) : ("accent" as const) }),
     },
   ];
   const line = stateLine(ledger, rate, context);

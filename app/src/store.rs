@@ -93,6 +93,32 @@ pub struct Settings {
     /// The price label: the Free Market price under the game's tooltip for the item the player
     /// points at (label.rs). Off, no tooltip is read.
     pub price_label: bool,
+    /// Light or Dark, for the panel and the mini-HUD (Settings > Display). None until the player
+    /// picks one or a first start sets Light, so an install set up before there was a choice can be
+    /// told once that a Dark look exists.
+    /// The panel says "MesoVibe has a brighter look." once while `first_run_done` is set and this
+    /// is None (ui/src/main.ts); either of the line's buttons, or a pick in Settings, saves a look.
+    pub look: Option<Look>,
+}
+
+/// How the panel and the mini-HUD look. The price label keeps the game tooltip's navy in both, and
+/// the chat overlay copies the game's own chat colors, so neither follows it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Look {
+    #[default]
+    Light,
+    Dark,
+}
+
+impl Settings {
+    /// MesoVibe's first start on this computer is done. A new install starts in the Light look as
+    /// a choice already made, so it's never told about the Dark look as news; a look the player
+    /// picked before this (a copy first run from the disk image) is kept.
+    pub fn finish_first_run(&mut self) {
+        self.first_run_done = true;
+        self.look.get_or_insert(Look::Light);
+    }
 }
 
 /// The panel's visible frame, in desktop units (points on a Mac, pixels on Windows; dock.rs).
@@ -191,6 +217,7 @@ impl Default for Settings {
             panel: None,
             price_world: World::Windia,
             price_label: true,
+            look: None,
         }
     }
 }
@@ -505,10 +532,16 @@ mod tests {
             .update(|s| {
                 s.first_run_done = true;
                 s.safe_mode = true;
+                s.look = Some(Look::Dark);
             })
             .unwrap();
         let again = Store::open(dir.clone());
         assert!(again.settings().first_run_done && again.settings().safe_mode);
+        assert_eq!(again.settings().look, Some(Look::Dark));
+        // The panel and the mini-HUD know the look only as "light" or "dark" (ui/src/ipc.ts).
+        // Fails if the file, and so the panel's settings, spell it any other way.
+        let text = std::fs::read_to_string(dir.join("settings.json")).unwrap();
+        assert!(text.contains(r#""look": "dark""#), "{text}");
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -552,8 +585,55 @@ mod tests {
         assert!(settings.chat_overlay);
         assert_eq!(settings.chat_overlay_colors, ChatColors::default());
         assert_eq!(settings.chat_overlay_position, ChatPosition::Left);
+        assert_eq!(settings.look, None);
         assert!(!dir.join("settings.json.corrupt").exists());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    // The one-time "brighter look" line shows on an install set up before there was a Look, and
+    // never on a new one, on its first start or any after. Fails if the first start stops saving
+    // Light, or the line's condition reads the wrong flag.
+    #[test]
+    fn only_an_updated_install_is_told_about_the_dark_look() {
+        // The panel shows the line while the first start is done and no look is saved.
+        let due = |s: Settings| s.first_run_done && s.look.is_none();
+        let dir = temp_dir("look-notice");
+        let fresh = Store::open(dir.clone());
+        assert!(!due(fresh.settings()), "before the first start");
+        fresh.update(Settings::finish_first_run).unwrap();
+        assert!(!due(fresh.settings()), "the first start");
+        assert_eq!(fresh.settings().look, Some(Look::Light));
+        assert!(
+            !due(Store::open(dir.clone()).settings()),
+            "the second start"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("settings.json"),
+            r#"{ "firstRunDone": true, "dock": false }"#,
+        )
+        .unwrap();
+        let updated = Store::open(dir.clone());
+        assert!(due(updated.settings()), "updated from 0.9.0");
+        assert!(!updated.settings().dock, "its other choices kept");
+        updated.update(|s| s.look = Some(Look::Light)).unwrap();
+        assert!(!due(Store::open(dir.clone()).settings()), "after Keep it");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    // A copy first run from the disk image may already have a look picked when its first start
+    // from Applications finishes setting up. Fails if that start puts it back to Light.
+    #[test]
+    fn the_first_start_keeps_a_look_already_picked() {
+        let mut settings = Settings {
+            look: Some(Look::Dark),
+            ..Settings::default()
+        };
+        settings.finish_first_run();
+        assert!(settings.first_run_done);
+        assert_eq!(settings.look, Some(Look::Dark));
     }
 
     // A hand-edited or damaged chat color must not break the overlay or lose other settings.

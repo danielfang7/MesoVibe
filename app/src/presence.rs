@@ -462,7 +462,7 @@ fn first_start(app: &AppHandle) {
     // Settings shows the switch as it really is.
     let _ = app.autolaunch().enable();
     if let Some(store) = app.try_state::<Store>() {
-        let _ = store.update(|s| s.first_run_done = true);
+        let _ = store.update(Settings::finish_first_run);
     }
 }
 

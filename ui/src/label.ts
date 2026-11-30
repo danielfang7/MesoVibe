@@ -51,7 +51,7 @@ function card(view: LabelShown): HTMLElement {
     );
   }
   const muted = old || view.untradable === true;
-  const frame = h("div", { class: `label-frame${muted ? " stale" : ""}` }, h("div", { class: "label-card" }, ...rows));
+  const frame = h("div", { class: `label-frame${muted ? " stale" : ""}` }, h("div", { class: "label-edge" }, h("div", { class: "label-card" }, ...rows)));
   // Through the style properties: the app's security policy drops a style attribute, which left the
   // card as narrow as its text and off the tooltip's left edge.
   frame.style.left = `${view.cardLeft}px`;

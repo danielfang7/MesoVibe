@@ -1,10 +1,11 @@
 // The mini-HUD: a small card over a corner of the game, for when the panel has no room beside the
-// game window. A status band on top, the level and its progress under it, then six figures from
-// the panel's Session Tracker, two to a row: EXP/hr over the session and over the last 5 minutes,
-// the session's EXP and the time to level at the 5-minute rate (in the 5-minute rate's column),
-// mesos/hr and pot cost/hr. What each part says is worked out in hudview.ts. The host
-// places it, keeps it click-through and never lets it take the keyboard (app/src/dock.rs). Every
-// word is a text node, never parsed HTML.
+// game window. A status band on top, the level and its progress under it (with a tip under that
+// when there's something to do), then six figures from the panel's Session Tracker in two rows of
+// three. The hero row has what players compare between maps at a glance: EXP/hr over the last 5
+// minutes, mesos/hr, and the time to level at that 5-minute rate. A quieter row has EXP/hr over the
+// session, the session's EXP and pot cost/hr. What each part says is worked out in hudview.ts. The
+// host places it, keeps it click-through and never lets it take the keyboard (app/src/dock.rs).
+// Every word is a text node, never parsed HTML.
 import { formatCompact, formatPercent } from "@mesovibe/sdk";
 
 import { darkWatch, fullScreenWatch } from "./dark.js";
@@ -13,6 +14,7 @@ import { boxMinutes, hudView } from "./hudview.js";
 import type { HudView } from "./hudview.js";
 import { connectHud } from "./ipc.js";
 import type { HudSummary, Status } from "./ipc.js";
+import { applyLook } from "./look.js";
 import { fill } from "./plugins.js";
 
 /** After this long without a reading, the numbers dim, as in the session strip. */
@@ -30,21 +32,20 @@ interface Hud {
   fullScreenUnread: boolean;
 }
 
-/** One of the four boxes: a muted label over its figure, or a muted dash while it isn't known. */
-function box(label: string, figure: string | null): HTMLElement {
-  return h(
-    "div",
-    { class: "hud-box" },
-    h("span", { class: "hud-label" }, label),
-    h("span", { class: figure === null ? "number hud-figure none" : "number hud-figure" }, figure ?? "—"),
-  );
+/**
+ * One of the six boxes: a muted label over its figure, or a muted dash while it isn't known. A hero
+ * box's figure is bigger, and EXP's and mesos' in their colors.
+ */
+function box(row: "hero" | "quiet", label: string, figure: string | null, color: "exp" | "meso" | null = null): HTMLElement {
+  const classes = ["number", "hud-figure", color, figure === null ? "none" : null].filter((c) => c !== null).join(" ");
+  return h("div", { class: `hud-box ${row}` }, h("span", { class: "hud-label" }, label), h("span", { class: classes }, figure ?? "—"));
 }
 
 /** The pot cost box while no potion is counted: what to do instead of a figure, on two lines. */
 function potsHintBox(): HTMLElement {
   return h(
     "div",
-    { class: "hud-box" },
+    { class: "hud-box quiet" },
     h("span", { class: "hud-label" }, "Pot cost/hr"),
     h("span", { class: "hud-hint" }, h("span", {}, "Add pet pots"), " ", h("span", {}, "to quick slots")),
   );
@@ -69,7 +70,7 @@ function paint(hud: Hud): void {
   const view = hudView({ status, summary: hud.summary, longDark: hud.longDark, fullScreenUnread: hud.fullScreenUnread, stale });
   const band = h(
     "div",
-    { class: "hud-band" },
+    { class: `hud-band ${view.band.tone}` },
     h("span", { class: `dot ${view.band.tone}`, attrs: { "aria-hidden": "true" } }),
     view.band.text === null ? h("span", { class: "hud-brand" }, "MesoVibe") : h("span", { class: `hud-note ${view.band.tone}` }, view.band.text),
   );
@@ -77,16 +78,17 @@ function paint(hud: Hud): void {
   const grid = h(
     "div",
     { class: "hud-grid" },
-    box("EXP/hr", compact(view.session)),
-    box("EXP/hr · 5m", compact(view.recent)),
-    box("This session", view.gained === null ? null : `+${formatCompact(view.gained)}`),
-    box(view.level === null ? "To level up" : `To Lv ${view.level + 1}`, view.minutesToLevel === null ? null : boxMinutes(view.minutesToLevel)),
-    box("Mesos/hr", compact(view.loot)),
-    view.potsHint ? potsHintBox() : box("Pot cost/hr", compact(view.pots)),
+    box("hero", "EXP/hr · 5m", compact(view.recent), "exp"),
+    box("hero", "Mesos/hr", compact(view.loot), "meso"),
+    box("hero", view.level === null ? "To level up" : `To Lv ${view.level + 1}`, view.minutesToLevel === null ? null : boxMinutes(view.minutesToLevel)),
+    h("div", { class: "hud-rule", attrs: { "aria-hidden": "true" } }),
+    box("quiet", "EXP/hr", compact(view.session)),
+    box("quiet", "This session", view.gained === null ? null : `+${formatCompact(view.gained)}`),
+    view.potsHint ? potsHintBox() : box("quiet", "Pot cost/hr", compact(view.pots)),
   );
-  const middle = view.tip === null ? levelRow(view) : h("p", { class: "hud-tip" }, view.tip);
-  const card = h("div", { class: view.dim ? "hud dim" : "hud", attrs: { role: "status", "aria-label": "MesoVibe" } }, band, middle, grid);
-  replace(root, h("div", { class: "hud-frame" }, card));
+  const tip = view.tip === null ? null : h("p", { class: "hud-tip" }, view.tip);
+  const card = h("div", { class: view.dim ? "hud dim" : "hud", attrs: { role: "status", "aria-label": "MesoVibe" } }, band, levelRow(view), tip, grid);
+  replace(root, h("div", { class: "hud-frame" }, h("div", { class: "hud-edge" }, card)));
 }
 
 async function boot(): Promise<void> {
@@ -95,6 +97,16 @@ async function boot(): Promise<void> {
   const dark = darkWatch();
   const fullScreen = fullScreenWatch();
   paint(hud);
+  // The look /look.js started with may be out of date; the app has the player's choice. A change
+  // heard while that answer is on its way is newer than the answer, so it wins.
+  let heard = false;
+  void host.onLook((look) => {
+    heard = true;
+    applyLook(look);
+  });
+  void host.look().then((look) => {
+    if (!heard) applyLook(look);
+  });
   void host.onStatus((status) => {
     hud.status = status;
     hud.longDark = dark(status);

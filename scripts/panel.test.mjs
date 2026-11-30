@@ -618,15 +618,18 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     page.close();
   });
 
-  await t.test("the mini-HUD shows its band, the level and four figures, or what's wrong", async () => {
+  await t.test("the mini-HUD shows its band, the level and six figures, or what's wrong", async () => {
     const band = `document.querySelector(".hud-band")?.textContent`;
     const boxes = `[...document.querySelectorAll(".hud-box")].map((b) => b.children[0].textContent + "=" + b.children[1].textContent).join("|")`;
     const page = await openPage(devtools, at("grind", "hud.html"));
     // Fails if a figure goes missing, moves box, or the time to level isn't at the 5-minute rate.
+    // The hero row first: the 5-minute rate, mesos/hr and the time to level; then the quiet row.
     await page.until(
-      `${boxes} === "EXP/hr=48.2K|EXP/hr · 5m=43.4K|This session=+96.4K|To Lv 43=2h 55m|Mesos/hr=21.5K|Pot cost/hr=3.12K"`,
+      `${boxes} === "EXP/hr · 5m=43.4K|Mesos/hr=21.5K|To Lv 43=2h 55m|EXP/hr=48.2K|This session=+96.4K|Pot cost/hr=3.12K"`,
       "the six figures",
     );
+    const heroes = `[...document.querySelectorAll(".hud-box.hero .hud-figure")].map((f) => getComputedStyle(f).color)`;
+    assert.deepEqual(await page.evaluate(heroes), ["rgb(23, 96, 159)", "rgb(34, 112, 46)", "rgb(27, 42, 58)"], "EXP in sky, mesos in green, the time in ink");
     assert.equal(await page.evaluate(band), "MesoVibe");
     assert.equal(await page.evaluate(`document.querySelector(".hud-lv").textContent`), "Lv 42");
     assert.equal(await page.evaluate(`document.querySelector(".hud-pct").textContent`), "64.62%");
@@ -637,7 +640,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     // place with a dash, while the level comes from the engine's own reading.
     const idle = await openPage(devtools, at("idle", "hud.html"));
     // The band says the same before the first status arrives, so wait for the reading's level.
-    await idle.until(`${boxes} === "EXP/hr=—|EXP/hr · 5m=—|This session=—|To Lv 43=—|Mesos/hr=—|Pot cost/hr=—"`, "dashes under the read level");
+    await idle.until(`${boxes} === "EXP/hr · 5m=—|Mesos/hr=—|To Lv 43=—|EXP/hr=—|This session=—|Pot cost/hr=—"`, "dashes under the read level");
     assert.equal(await idle.evaluate(band), "Earn more EXP to start");
     assert.equal(await idle.evaluate(`document.querySelector(".hud-lv").textContent`), "Lv 42");
     assert.deepEqual(idle.errors, []);
@@ -649,7 +652,12 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     assert.ok(await paused.evaluate(`document.querySelector(".hud.dim") !== null && document.querySelector(".dot.idle") !== null`));
     assert.equal(
       await paused.evaluate(boxes),
-      "EXP/hr=48.2K|EXP/hr · 5m=0|This session=+96.4K|To Lv 43=—|Mesos/hr=21.5K|Pot cost/hr=Add pet pots to quick slots",
+      "EXP/hr · 5m=0|Mesos/hr=21.5K|To Lv 43=—|EXP/hr=48.2K|This session=+96.4K|Pot cost/hr=Add pet pots to quick slots",
+    );
+    assert.equal(
+      await paused.evaluate(`new Set([...document.querySelectorAll(".hud-figure")].map((f) => getComputedStyle(f).color)).size`),
+      1,
+      "every figure muted, the colored ones too",
     );
     paused.close();
     const learning = await openPage(devtools, at("learning", "hud.html"));
@@ -658,6 +666,8 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     const blocked = await openPage(devtools, at("blocked", "hud.html"));
     await blocked.until(`${band} === "Can't capture the game"`, "blocked");
     assert.ok(await blocked.evaluate(`document.querySelector(".dot.danger") !== null`));
+    // A problem tints the band behind its words.
+    assert.equal(await blocked.evaluate(`getComputedStyle(document.querySelector(".hud-band")).backgroundColor`), "rgb(253, 228, 225)");
     blocked.close();
     // A screen that stays black isn't a map change: fails if the mini-HUD stays green and waits
     // for EXP that will never be read.
@@ -667,17 +677,18 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     assert.deepEqual(dark.errors, []);
     dark.close();
     // Full Screen at a size MesoVibe can't read: fails if the mini-HUD doesn't say what to change.
-    // The problem takes the band and its fix the level row, so the figures stay.
+    // The problem takes the band and its fix a line under the level row, so the figures stay.
     const full = await openPage(devtools, at("fullscreen", "hud.html"));
     await full.until(`${band} === "Can't read Full Screen"`, "the Full Screen note");
     assert.equal(await full.evaluate(`document.querySelector(".hud-tip")?.textContent`), "Try windowed or 1366×768");
-    assert.equal(await full.evaluate(`document.querySelector(".hud-level")`), null, "the tip takes the level row");
+    assert.equal(await full.evaluate(`document.querySelector(".hud-level")?.nextElementSibling?.className`), "hud-tip", "the tip under the level row");
     assert.deepEqual(full.errors, []);
     full.close();
 
     // At the mini-HUD window's own size (app/src/dock.rs), every part sits inside the card and the
     // widest figures and the potion hint fit their box. Fails if the window is too short for the
-    // card at its tallest, or a box is too narrow for "+808.8K", "99h 59m" or the hint's lines.
+    // card at its tallest (a tip and the potion hint at once), or a box is too narrow for
+    // "999.9K", "+808.8K", "99h 59m" or the hint's lines.
     const dock = readFileSync(join(REPO, "app", "src", "dock.rs"), "utf8");
     const [hudWidth, hudHeight] = ["HUD_WIDTH", "HUD_HEIGHT"].map((name) => Number(new RegExp(`const ${name}: f64 = ([\\d.]+);`).exec(dock)[1]));
     for (const scenario of ["grind", "fullscreen-grind", "paused"]) {
@@ -685,18 +696,30 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
       await small.resize(hudWidth, hudHeight);
       await small.until(`document.querySelector(".hud-grid") && window.innerHeight === ${hudHeight}`, `the card at the mini-HUD's size (${scenario})`);
       if (scenario === "fullscreen-grind") await small.until(`${band} === "Can't read Full Screen"`, "the Full Screen note under a rate");
+      // Measured in the figures' own font, not the fallback shown while it loads.
+      await small.until(`document.fonts.status === "loaded" && document.fonts.check("800 22px Nunito")`, "the figures' font");
       const cut = `(() => {
+        // The widest figures, and with the Full Screen tip the potion hint too: the tallest card.
+        const figures = [...document.querySelectorAll(".hud-figure")];
+        const widest = ["999.9K", "999.9K", "99h 59m", "999.9K", "+808.8K", "999.9K"];
+        figures.forEach((figure, i) => (figure.textContent = widest[i]));
+        document.querySelectorAll(".hud-label")[2].textContent = "To Lv 100";
+        if (document.querySelector(".hud-tip") && figures[5]) {
+          const hint = document.createElement("span");
+          hint.className = "hud-hint";
+          for (const line of ["Add pet pots", "to quick slots"]) hint.append(Object.assign(document.createElement("span"), { textContent: line }), " ");
+          figures[5].replaceWith(hint);
+        }
         const card = document.querySelector(".hud").getBoundingClientRect();
         const parts = [...document.querySelectorAll(".hud > *, .hud-box")];
         const out = parts.filter((part) => {
           const r = part.getBoundingClientRect();
           return r.top < card.top || r.bottom > card.bottom - 10 || r.left < card.left || r.right > card.right;
         });
-        // The card, shadow room included, fits the window.
-        if (card.bottom + 8 > window.innerHeight) out.push(document.querySelector(".hud"));
-        const figures = [...document.querySelectorAll(".hud-figure")];
-        figures[2].textContent = "+808.8K";
-        figures[3].textContent = "99h 59m";
+        // The card and its edge, shadow room included, fit the window.
+        if (document.querySelector(".hud-edge").getBoundingClientRect().bottom + 8 > window.innerHeight) out.push(document.querySelector(".hud"));
+        const grid = document.querySelector(".hud-grid");
+        if (grid.scrollWidth > grid.clientWidth) out.push(grid);
         const squeezed = [...document.querySelectorAll(".hud-label, .hud-figure, .hud-note, .hud-tip, .hud-hint > span")].filter(
           (e) => e.scrollWidth > e.clientWidth,
         );
@@ -705,6 +728,201 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
       assert.deepEqual(await small.evaluate(cut), []);
       small.close();
     }
+  });
+
+  // Light by default; Dark from Settings > Display, by click or by arrow keys, at once and kept for
+  // the next window to open in. Fails if the look doesn't change the page, isn't kept for /look.js,
+  // or the keyboard loses its place in the control.
+  await t.test("the Look switches the panel between Light and Dark, by click and by arrow keys", async () => {
+    const page = await openPage(devtools, at("grind"));
+    const look = `document.documentElement.getAttribute("data-look")`;
+    const ground = `getComputedStyle(document.body).backgroundColor`;
+    await openSettings(page);
+    assert.equal(await page.until(checked("look-light"), "the Look control"), "true", "Light to start");
+    assert.equal(await page.evaluate(look), "light");
+    assert.equal(await page.evaluate(ground), "rgb(255, 248, 236)", "cream");
+    assert.equal(await page.evaluate(`document.querySelector('[data-key="look-dark"]').tabIndex`), -1, "Tab lands on the chosen look");
+    const hint = `document.getElementById(document.querySelector('[data-key="look-dark"]').getAttribute("aria-describedby"))?.textContent`;
+    assert.equal(await page.evaluate(hint), "Dark is easier on the eyes at night. The price label always matches the game.");
+    await page.evaluate(`document.querySelector('[data-key="look-dark"]').click()`);
+    await page.until(`${look} === "dark"`, "the Dark look");
+    assert.equal(await page.evaluate(ground), "rgb(30, 31, 27)");
+    await page.until(`${checked("look-dark")} === "true"`, "Dark chosen");
+    assert.equal(await page.evaluate(`localStorage.getItem("mesovibe.look")`), "dark", "kept for the next window");
+    // An arrow key moves to the other look and picks it, and the keyboard stays on it.
+    await page.evaluate(`document.querySelector('[data-key="look-dark"]').focus()`);
+    await page.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })), true`);
+    await page.until(`${look} === "light" && document.activeElement?.getAttribute("data-key") === "look-light"`, "Light from the arrow key, focused");
+    assert.equal(await page.evaluate(checked("look-light")), "true");
+    // About credits the figures' font.
+    assert.match(await page.evaluate("document.body.innerText"), /Nunito/);
+    assert.deepEqual(page.errors, []);
+    await page.evaluate(`localStorage.removeItem("mesovibe.look"), true`);
+    page.close();
+
+    // A panel that opens later shows the look in the settings, whatever this browser kept: Dark
+    // with nothing kept, Light over a stale "dark". Fails if the kept copy wins over the choice.
+    const later = await openPage(devtools, `${at("grind")}&look=dark`);
+    await later.until(`document.querySelector(".strip")`, "the panel");
+    assert.equal(await later.evaluate(look), "dark", "the settings' Dark with nothing kept");
+    assert.equal(await later.evaluate(`localStorage.getItem("mesovibe.look")`), "dark", "kept for the next window");
+    later.close();
+    const stale = await openPage(devtools, at("grind"));
+    await stale.until(`document.querySelector(".strip")`, "the panel");
+    assert.equal(await stale.evaluate(look), "light", "the settings' Light over a stale dark");
+    assert.equal(await stale.evaluate(`localStorage.getItem("mesovibe.look")`), "light");
+    await stale.evaluate(`localStorage.removeItem("mesovibe.look"), true`);
+    stale.close();
+  });
+
+  // /look.js runs before a page is drawn and trusts only "dark": anything else, or nothing kept,
+  // starts Light. The panel and the mini-HUD load it before their styles and code; the price label
+  // and the chat overlay never do. Fails if a page can flash the wrong look, or look.js trusts any
+  // string.
+  await t.test("look.js starts a page in the kept look, and in Light for anything else", async () => {
+    for (const name of ["index.html", "hud.html"]) {
+      const html = readFileSync(join(REPO, "ui", name), "utf8");
+      const script = html.indexOf('<script src="/look.js"></script>');
+      assert.ok(script !== -1 && script < html.indexOf("stylesheet") && script < html.indexOf('type="module"'), `${name} loads look.js first`);
+    }
+    for (const name of ["label.html", "chat.html"]) assert.ok(!readFileSync(join(REPO, "ui", name), "utf8").includes("look.js"), `${name} has no look`);
+    const page = await openPage(devtools, at("grind"));
+    await page.until(`document.querySelector(".strip")`, "the panel");
+    const start = (kept) => `(async () => {
+      ${kept === null ? `localStorage.removeItem("mesovibe.look")` : `localStorage.setItem("mesovibe.look", ${JSON.stringify(kept)})`};
+      document.documentElement.removeAttribute("data-look");
+      new Function(await (await fetch("/look.js")).text())();
+      return document.documentElement.getAttribute("data-look");
+    })()`;
+    assert.equal(await page.evaluate(start("dark")), "dark");
+    assert.equal(await page.evaluate(start(null)), "light", "nothing kept");
+    assert.equal(await page.evaluate(start("purple")), "light", "an unknown look");
+    await page.evaluate(`localStorage.removeItem("mesovibe.look"), true`);
+    // With browser storage turned off, look.js starts Light and a look still applies, with no
+    // error. Fails if either lets the storage error through, which would stop the panel starting.
+    const off = `(async () => {
+      Object.defineProperty(window, "localStorage", { configurable: true, get() { throw new DOMException("The operation is insecure.", "SecurityError"); } });
+      document.documentElement.removeAttribute("data-look");
+      new Function(await (await fetch("/look.js")).text())();
+      const started = document.documentElement.getAttribute("data-look");
+      const { applyLook } = await import("/src/look.ts");
+      applyLook("dark", true);
+      return [started, document.documentElement.getAttribute("data-look")];
+    })()`;
+    assert.deepEqual(await page.evaluate(off), ["light", "dark"]);
+    page.close();
+  });
+
+  // An install set up before there was a choice of look is told once, with Use dark and Keep it; a
+  // new install and a player who already has a look never see it. Fails if the line shows to the
+  // wrong player, a button doesn't do what it says, or the line takes the keyboard.
+  await t.test("an updated install is told once about the Dark look", async () => {
+    const line = textOf("strip-look");
+    const page = await openPage(devtools, at("updated"));
+    await page.until(`${line}?.startsWith("MesoVibe has a brighter look.")`, "the one-time line");
+    assert.equal(await page.evaluate(`document.querySelector('[data-key="strip-look"]').contains(document.activeElement)`), false, "it doesn't take focus");
+    await page.evaluate(`document.querySelector('[data-key="look-use-dark"]').click()`);
+    await page.until(`document.documentElement.getAttribute("data-look") === "dark"`, "Dark at once");
+    assert.equal(await page.until(line, "the confirmation"), "Dark look on. Change it in Settings > Display.");
+    await openSettings(page);
+    assert.equal(await page.until(checked("look-dark"), "the Look control"), "true", "kept as the choice");
+    // The confirmation goes after ten seconds. Fails if it stays in the strip.
+    await page.evaluate(`(() => { const now = Date.now; Date.now = () => now() + 11_000; return true; })()`);
+    await page.until(`${line} === ""`, "the confirmation gone");
+    assert.deepEqual(page.errors, []);
+    page.close();
+
+    // Pressed from the keyboard, Keep it goes with the line and the keyboard stays on the strip.
+    // Fails if focus falls back to the page's start.
+    const keep = await openPage(devtools, at("updated"));
+    await keep.until(`${line}?.startsWith("MesoVibe has a brighter look.")`, "the one-time line");
+    await keep.evaluate(`(() => { const b = document.querySelector('[data-key="look-keep"]'); b.focus(); b.click(); return true; })()`);
+    await keep.until(`${line} === ""`, "gone for good");
+    assert.equal(await keep.evaluate(`document.documentElement.getAttribute("data-look")`), "light");
+    assert.equal(await keep.evaluate(`document.activeElement === document.querySelector(".strip")`), true, "focus on the strip");
+    keep.close();
+
+    // A pick in Settings answers the line too, so its Keep it can't undo the pick afterwards.
+    // Fails if the line, or a confirmation, stays after the player chose in Settings.
+    const picked = await openPage(devtools, at("updated"));
+    await picked.until(`${line}?.startsWith("MesoVibe has a brighter look.")`, "the one-time line");
+    await openSettings(picked);
+    await picked.until(`document.querySelector('[data-key="look-dark"]')`, "the Look control");
+    await picked.evaluate(`document.querySelector('[data-key="look-dark"]').click()`);
+    await picked.until(`document.documentElement.getAttribute("data-look") === "dark"`, "Dark from Settings");
+    assert.equal(await picked.evaluate(line), "", "no line, and no confirmation");
+    assert.deepEqual(picked.errors, []);
+    picked.close();
+
+    // Light shows as chosen while nothing is saved; picking it in Settings still saves it and ends
+    // the line. Fails if a pick of the look already shown does nothing there.
+    const light = await openPage(devtools, at("updated"));
+    await light.until(`${line}?.startsWith("MesoVibe has a brighter look.")`, "the one-time line");
+    await openSettings(light);
+    await light.until(checked("look-light"), "the Look control");
+    await light.evaluate(`document.querySelector('[data-key="look-light"]').click(), true`);
+    await light.until(`${line} === ""`, "the line gone after picking Light");
+    assert.equal(await light.evaluate(`document.documentElement.getAttribute("data-look")`), "light");
+    light.close();
+
+    for (const scenario of ["first", "grind"]) {
+      const other = await openPage(devtools, at(scenario));
+      await other.until(`document.querySelector(".status-text")?.textContent`, scenario);
+      assert.equal(await other.evaluate(line), "", `no line (${scenario})`);
+      other.close();
+    }
+    const cleanup = await openPage(devtools, at("grind"));
+    await cleanup.until(`document.querySelector(".strip")`, "the panel");
+    await cleanup.evaluate(`localStorage.removeItem("mesovibe.look"), true`);
+    cleanup.close();
+  });
+
+  // A look the app can't save goes back to the saved one, with no unhandled error, rather than
+  // staying up until the next start drops it. Fails if a failed save leaves the new look showing.
+  await t.test("a look that can't be saved goes back to the saved one", async () => {
+    const page = await openPage(devtools, at("lookfail"));
+    await openSettings(page);
+    assert.equal(await page.until(checked("look-light"), "the Look control"), "true");
+    await page.evaluate(`document.querySelector('[data-key="look-dark"]').click(), true`);
+    await page.until(`document.documentElement.getAttribute("data-look") === "light" && ${checked("look-light")} === "true"`, "back to Light");
+    assert.equal(await page.evaluate(`localStorage.getItem("mesovibe.look")`), "light", "the kept copy too");
+    assert.deepEqual(page.errors, []);
+    page.close();
+  });
+
+  // The mini-HUD takes the panel's look when the player picks it. Fails if the card stays in the
+  // old look, or loses its navy edge in Light or the plain 1px edge in Dark.
+  await t.test("the mini-HUD changes look with the panel", async () => {
+    const page = await openPage(devtools, at("grind", "hud.html"));
+    await page.until(`window.mockLook && document.querySelector(".hud")`, "the card");
+    const face = `getComputedStyle(document.querySelector(".hud")).backgroundColor`;
+    const edge = `getComputedStyle(document.querySelector(".hud-edge"))`;
+    await page.until(`${face} === "rgb(255, 248, 236)"`, "cream");
+    assert.deepEqual(await page.evaluate(`[${edge}.backgroundColor, ${edge}.paddingTop]`), ["rgb(46, 74, 102)", "2px"], "2px navy");
+    await page.evaluate(`window.mockLook("dark"), true`);
+    assert.equal(await page.evaluate(face), "rgb(30, 31, 27)");
+    assert.deepEqual(await page.evaluate(`[${edge}.backgroundColor, ${edge}.paddingTop]`), ["rgb(58, 59, 52)", "1px"], "the Dark look's 1px line");
+    assert.deepEqual(page.errors, []);
+    await page.evaluate(`localStorage.removeItem("mesovibe.look"), true`);
+    page.close();
+
+    // A card that opens after the player chose Dark asks the app and starts Dark, with nothing
+    // kept in this browser. Fails if it shows Light until the next change.
+    const later = await openPage(devtools, `${at("grind", "hud.html")}&look=dark`);
+    await later.until(`document.documentElement.getAttribute("data-look") === "dark" && document.querySelector(".hud")`, "the app's look");
+    assert.equal(await later.evaluate(face), "rgb(30, 31, 27)");
+    assert.deepEqual(later.errors, []);
+    later.close();
+  });
+
+  // A problem puts a pale band of its color behind the strip's status, keeping its words and dot.
+  // Fails if the band goes, or a problem shows by color alone.
+  await t.test("a problem tints the strip's status row", async () => {
+    const page = await openPage(devtools, at("blocked"));
+    await page.until(`document.querySelector(".strip-status.danger")`, "the blocked status");
+    assert.equal(await page.evaluate(`getComputedStyle(document.querySelector(".strip-status")).backgroundColor`), "rgb(253, 228, 225)");
+    assert.equal(await page.evaluate(`document.querySelector(".status-text").textContent`), "Can't capture the game window.");
+    page.close();
   });
 
   // A chat line as the host hands it over (app/src/chat.rs), with a one-pixel picture: these tests
@@ -873,7 +1091,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     assert.equal(await old.evaluate(`document.querySelector(".prices-tab").classList.contains("stale")`), true);
     const move = `document.querySelector('[data-key="price-movers-rows"] .move.up')`;
     await old.until(move, "a mover");
-    assert.equal(await old.evaluate(`getComputedStyle(${move}).color`), "rgb(169, 165, 150)", "muted, not celadon");
+    assert.equal(await old.evaluate(`getComputedStyle(${move}).color`), "rgb(74, 88, 103)", "muted, not green");
     assert.deepEqual(old.errors, []);
     old.close();
 
@@ -991,9 +1209,16 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     // The card itself, edge to edge with the tooltip: in MesoVibe a style attribute is dropped, which
     // drew the card only as wide as its text and 8px left of the tooltip.
     assert.deepEqual(
-      await page.evaluate(`(() => { const r = document.querySelector(".label-card").getBoundingClientRect(); return [r.left, r.width]; })()`),
+      await page.evaluate(`(() => { const r = document.querySelector(".label-edge").getBoundingClientRect(); return [r.left, r.width]; })()`),
       [8, 236],
     );
+    // The game tooltip's navy whichever look the panel has: the label page never loads the look,
+    // and its colors don't follow one. Fails if the label takes the panel's colors.
+    const labelColors = `[".label-card", ".label-price", ".label-credit", ".label-move"].map((s) => { const c = getComputedStyle(document.querySelector(s)); return c.backgroundColor + "/" + c.color; }).join("|")`;
+    const navy = await page.evaluate(labelColors);
+    assert.match(navy, /^rgb\(47, 50, 96\)\//, "tooltip navy");
+    await page.evaluate(`document.documentElement.setAttribute("data-look", "dark"), true`);
+    assert.equal(await page.evaluate(labelColors), navy, "the same in the Dark look");
     // No row cuts off its letters (the credit's "y" lost its tail in a tight line box).
     assert.equal(await page.evaluate(`[...document.querySelectorAll(".label-card > *")].every((row) => row.scrollHeight <= row.clientHeight)`), true);
     assert.deepEqual(page.errors, []);
@@ -1026,7 +1251,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
       assert.equal(await learning.evaluate(textOf("label-learning")), top);
       assert.equal(await learning.evaluate(textOf("label-credit")), second);
       assert.equal(await learning.evaluate(`document.querySelector('[data-key="label-price"]')`), null);
-      assert.equal(await learning.evaluate(`document.querySelector(".label-card").getBoundingClientRect().height`), 52);
+      assert.equal(await learning.evaluate(`document.querySelector(".label-edge").getBoundingClientRect().height`), 52);
       learning.close();
     }
 
