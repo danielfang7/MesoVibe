@@ -71,11 +71,17 @@
 //! **Untradable.** A cash item that can't be traded carries the game's orange "Untradable" notice,
 //! one centred word right under the name ([`Tooltip::untradable`]).
 //!
+//! **Plain or not.** A Free Market price is for a plain copy, and an equip's tooltip shows when
+//! it isn't one ([`Tooltip::stats`]): a scrolled copy's name is orange, and below the white line
+//! under the jobs, a stat off the item's base reads "+7 (6 +1)", the bonus in its own blue over
+//! the base or red under it. Those colours are opaque and the tinted box never shows them, so
+//! no digit needs reading.
+//!
 //! **Trust.** An item counts once two whole frames in a row show a box of the same size with the
-//! same name ([`Tooltip::confirmed`]), and a name being learned once they show it cut the same way;
-//! it's gone on the first frame where the box isn't. The box may
-//! have moved between the two: a tooltip follows the cursor, and a hand resting on an item drifts
-//! a few pixels between most frames. A sweep across the grid shows a new item in each frame, so it
+//! same name and copy ([`Tooltip::confirmed`]), and a name being learned once they show it cut the
+//! same way; it's gone on the first frame where the box isn't. The box may have moved between the
+//! two: a tooltip follows the cursor, and a hand resting on an item drifts a few pixels between
+//! most frames. A sweep across the grid shows a new item in each frame, so it
 //! still shows nothing.
 //!
 //! **Sizes.** Only the game's pictures of 1280x720, 1366x768 and 1228x768 are read, the sizes the
@@ -190,6 +196,21 @@ const UNTRADABLE_SIZE: (u32, u32) = (59, 9);
 const UNTRADABLE_INK: (u32, u32) = (150, 170);
 /// Rows under the name's dot where a notice line can sit.
 const NOTICE_ROWS: (u32, u32) = (8, 32);
+/// A scrolled copy's name is the equips' notice orange: it counts as orange with at least this
+/// many pixels of it, three times as many as are white (the cursor may cover a few letters).
+const SCROLLED_INK: u32 = 30;
+/// A stat's bonus over the item's base and under it, each in its own opaque colour. The tint
+/// tops out at about (83, 85, 132), so the scene behind the box never shows either.
+const BONUS_OVER: [u8; 3] = [175, 173, 255];
+const BONUS_UNDER: [u8; 3] = [255, 0, 102];
+const BONUS_TOLERANCE: u8 = 4;
+/// Pixels of a bonus colour that make a bonus: a "+1" is about 19, a "-2" about 14.
+const BONUS_INK: u32 = 6;
+/// The white line between an equip's jobs and its stats: the first row this far under the dot
+/// or more where at least 7 in 10 of the box's pixels are white. Text rows are far sparser, and
+/// the tint keeps the scene behind well under white.
+const DIVIDER_FROM_DOT: u32 = 20;
+const WHITE: u8 = 180;
 /// The most names a player is offered for one name being learned.
 const MAX_CANDIDATES: usize = 6;
 /// What a trusted glyph kept from before counts as having been taught by: names no list has.
@@ -207,16 +228,37 @@ pub struct Tooltip {
     pub items: Option<Vec<u32>>,
     /// The name as the item list writes it, when read.
     pub name: Option<String>,
-    /// The last whole frame showed a box of the same size with the same items (or, for a name being
-    /// learned, the name cut the same way), wherever the cursor moved it: only then should anything
-    /// be shown for it.
+    /// The last whole frame showed a box of the same size with the same items and copy (or, for a
+    /// name being learned, the name cut the same way), wherever the cursor moved it: only then
+    /// should anything be shown for it.
     pub confirmed: bool,
     /// Why the name wasn't read, when it wasn't.
     pub unsure: Option<Unsure>,
     /// The game's orange "Untradable" notice sits under the name: this copy can't be sold.
     pub untradable: bool,
+    /// Whether this copy is plain, scrolled, or has stats off the item's base, for a named item.
+    pub stats: Stats,
     /// For a name held back only by letters not learned yet: the names it could be.
     pub stuck: Option<Stuck>,
+}
+
+/// How an equip's copy differs from a plain one, as its tooltip shows it. Cozy Markets' usual
+/// price is for plain copies: a scrolled pair of Work Gloves sells for thousands of times more,
+/// and stats over or under the base move the price too.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Stats {
+    /// Nothing marks it as different: an equip with its base stats, or not an equip.
+    #[default]
+    Plain,
+    /// Scrolled at least once: the game draws its name orange, with " (+N)" after it.
+    Scrolled,
+    /// Some stats over the item's base and none under.
+    Above,
+    /// Some stats under the item's base and none over.
+    Below,
+    /// Some stats over the base and some under.
+    Mixed,
 }
 
 /// A name held back only by letters the reader hasn't learned, as it was last read: the listed
@@ -293,6 +335,17 @@ type CutShape = Vec<(u32, bool)>;
 /// A reading's pieces and the letters known for them then.
 type PatternKey = (Vec<Piece>, Vec<Option<String>>);
 
+/// What one whole frame showed of the hovered box, for the next frame to agree with: its size
+/// (wherever the cursor moved it), its items, the cut of a name being learned, and what the copy
+/// showed of its stats.
+#[derive(Clone, PartialEq)]
+struct Seen {
+    size: (u32, u32),
+    items: Option<Vec<u32>>,
+    cut: Option<CutShape>,
+    stats: Stats,
+}
+
 /// The decoder's verdict on one listed name.
 #[derive(Debug, Clone, Copy)]
 struct Fit {
@@ -337,9 +390,8 @@ pub struct TooltipReader {
     /// The one listed name each reading's pattern fit, by the pieces and the letters known then.
     patterns: HashMap<PatternKey, Option<(usize, Vec<String>, bool)>>,
     learned: usize,
-    /// The last whole frame's hovered box, its items, and the cut of a name being learned, for two
-    /// frames in a row.
-    last: Option<(Rect, Option<Vec<u32>>, Option<CutShape>)>,
+    /// What the last whole frame showed of the hovered box, for two frames in a row.
+    last: Option<Seen>,
     /// The last name read: its cut, and, when it was held back by letters not learned yet, what it
     /// could be.
     cut: Option<CutShape>,
@@ -502,12 +554,22 @@ impl TooltipReader {
             }
         };
         let cut = stuck.as_ref().and(self.cut.clone());
-        let confirmed = (items.is_some() || cut.is_some())
-            && last.is_some_and(|(r, i, c)| {
-                (r.width, r.height) == (rect.width, rect.height) && i == items && c == cut
-            });
+        let stats = match items {
+            Some(_) => stats(px, rect, (dx, dy)),
+            None => Stats::Plain,
+        };
+        // Two frames must agree on the copy too, so a plain price never shows on a scrolled copy
+        // for a frame.
+        let seen = Seen {
+            size: (rect.width, rect.height),
+            items: items.clone(),
+            cut,
+            stats,
+        };
+        let confirmed =
+            (seen.items.is_some() || seen.cut.is_some()) && last.as_ref() == Some(&seen);
         let untradable = items.is_some() && untradable(px, rect, dy);
-        self.last = Some((rect, items.clone(), cut));
+        self.last = Some(seen);
         Some(Tooltip {
             rect,
             items,
@@ -515,6 +577,7 @@ impl TooltipReader {
             confirmed,
             unsure,
             untradable,
+            stats,
             stuck,
         })
     }
@@ -1503,6 +1566,53 @@ fn untradable(px: &Pixels, rect: Rect, dot_y: u32) -> bool {
         && (UNTRADABLE_INK.0..=UNTRADABLE_INK.1).contains(&ink)
 }
 
+/// What the copy in the box `rect`, whose name's dot is at `dot`, shows of its stats: scrolled
+/// when its name is orange, otherwise from the bonus colours under the line below the jobs (a box
+/// without that line, any item but an equip, shows none).
+fn stats(px: &Pixels, rect: Rect, (dx, dy): (u32, u32)) -> Stats {
+    let (x0, x1) = (
+        rect.x + 2,
+        (rect.x + rect.width).saturating_sub(2).min(px.width),
+    );
+    let bottom = (rect.y + rect.height).saturating_sub(2).min(px.height);
+    if x1 <= x0 {
+        return Stats::Plain;
+    }
+    let is_white = |p: [u8; 3]| p.iter().all(|&c| c >= WHITE);
+    let (mut orange, mut white) = (0, 0);
+    let name_rows = dy.saturating_add_signed(NAME_ROWS.0)..(dy.saturating_add_signed(NAME_ROWS.1));
+    for y in name_rows.filter(|&y| y < bottom) {
+        for x in dx + NAME_FROM_DOT..x1 {
+            let p = px.rgb(x, y);
+            orange += u32::from(near(p, NOTICE_ORANGE[0], NOTICE_TOLERANCE));
+            white += u32::from(is_white(p));
+        }
+    }
+    if orange >= SCROLLED_INK && orange >= 3 * white {
+        return Stats::Scrolled;
+    }
+    let width = x1 - x0;
+    let divider = (dy + DIVIDER_FROM_DOT..bottom)
+        .find(|&y| (x0..x1).filter(|&x| is_white(px.rgb(x, y))).count() as u32 * 10 >= width * 7);
+    let Some(divider) = divider else {
+        return Stats::Plain;
+    };
+    let (mut over, mut under) = (0, 0);
+    for y in divider + 1..bottom {
+        for x in x0..x1 {
+            let p = px.rgb(x, y);
+            over += u32::from(near(p, BONUS_OVER, BONUS_TOLERANCE));
+            under += u32::from(near(p, BONUS_UNDER, BONUS_TOLERANCE));
+        }
+    }
+    match (over >= BONUS_INK, under >= BONUS_INK) {
+        (false, false) => Stats::Plain,
+        (true, false) => Stats::Above,
+        (false, true) => Stats::Below,
+        (true, true) => Stats::Mixed,
+    }
+}
+
 /// The middles of the name dots in a frame.
 fn find_dots(px: &Pixels) -> Vec<(u32, u32)> {
     let mut dots = Vec::new();
@@ -2384,6 +2494,115 @@ mod tests {
             assert_eq!(t.items, Some(ids_of("Mithril Ingot")));
             assert_eq!(t.untradable, untradable, "{width} wide in {rgb:?}");
         }
+    }
+
+    /// An equip's tooltip at (`x0`, `y0`), 236 x 223 as the game draws most, with the white line
+    /// under its jobs where the game draws it, 128 rows down.
+    fn equip(canvas: &mut Canvas, x0: u32, y0: u32, name: &str) {
+        canvas.tooltip(x0, y0, 236, 223, name, true);
+        for x in x0 + 3..x0 + 233 {
+            canvas.paint(x, y0 + 128, [255, 255, 255]);
+        }
+    }
+
+    /// Turns the white name of an equip box at (`x0`, `y0`) the game's scrolled orange.
+    fn orange_name(canvas: &mut Canvas, x0: u32, y0: u32) {
+        for y in y0 + 5..y0 + 27 {
+            for x in x0 + DOT_TO_LEFT + 4..x0 + 233 {
+                let i = ((y * canvas.width + x) * 4) as usize;
+                if canvas.bgra[i..i + 3] == [255, 255, 255] {
+                    canvas.paint(x, y, NOTICE_ORANGE[0]);
+                }
+            }
+        }
+    }
+
+    /// Paints a stat's bonus, about as much ink as a "+1", `rows` down in a box at (`x0`, `y0`).
+    fn bonus(canvas: &mut Canvas, x0: u32, y0: u32, rows: u32, rgb: [u8; 3]) {
+        for y in 0..4 {
+            for x in 0..5 {
+                canvas.paint(x0 + 90 + x, y0 + rows + y, rgb);
+            }
+        }
+    }
+
+    // The game draws a scrolled copy's name orange, with " (+4)" after it: it's still the item,
+    // but Cozy's usual price is for plain ones. Fails if the orange name goes unnoticed, or the
+    // orange "Untradable" word under a white name counts as scrolled.
+    #[test]
+    fn an_orange_name_marks_a_scrolled_copy() {
+        let gloves = ids_of("Work Gloves");
+        let mut reader = taught();
+        let mut canvas = Canvas::new(1366, 768);
+        equip(&mut canvas, 500, 300, "Work Gloves (+4)");
+        orange_name(&mut canvas, 500, 300);
+        let t = reader.observe(&canvas.frame(), None).tooltip.unwrap();
+        assert_eq!(t.items, Some(gloves.clone()));
+        assert_eq!(t.stats, Stats::Scrolled);
+
+        let mut reader = taught();
+        let mut canvas = Canvas::new(1366, 768);
+        equip(&mut canvas, 500, 300, "Work Gloves");
+        notice(&mut canvas, 500, 300, 236, 59, NOTICE_ORANGE[0]);
+        let t = reader.observe(&canvas.frame(), None).tooltip.unwrap();
+        assert_eq!(t.items, Some(gloves));
+        assert!(t.untradable);
+        assert_eq!(t.stats, Stats::Plain);
+    }
+
+    // A stat off the item's base reads "+7 (6 +1)", the bonus blue over the base or red under it,
+    // below the line under the jobs. Fails if a bonus is missed or read as the wrong side, or if
+    // those colours above the line (an item's icon) or in a box without the line count.
+    #[test]
+    fn bonus_colours_under_the_line_mark_stats_over_or_under_the_base() {
+        for (bonuses, stats) in [
+            (&[][..], Stats::Plain),
+            (&[(160, BONUS_OVER)][..], Stats::Above),
+            (&[(176, BONUS_UNDER)][..], Stats::Below),
+            (&[(160, BONUS_OVER), (176, BONUS_UNDER)][..], Stats::Mixed),
+            (&[(60, BONUS_OVER), (70, BONUS_UNDER)][..], Stats::Plain),
+        ] {
+            let mut reader = taught();
+            let mut canvas = Canvas::new(1366, 768);
+            equip(&mut canvas, 500, 300, "Work Gloves");
+            for &(rows, rgb) in bonuses {
+                bonus(&mut canvas, 500, 300, rows, rgb);
+            }
+            let t = reader.observe(&canvas.frame(), None).tooltip.unwrap();
+            assert_eq!(t.items, Some(ids_of("Work Gloves")));
+            assert_eq!(t.stats, stats, "{bonuses:?}");
+        }
+        let mut reader = taught();
+        let mut canvas = Canvas::new(1366, 768);
+        canvas.tooltip(500, 300, 288, 200, "Mithril Ingot", false);
+        bonus(&mut canvas, 500, 300, 160, BONUS_OVER);
+        let t = reader.observe(&canvas.frame(), None).tooltip.unwrap();
+        assert_eq!(t.stats, Stats::Plain);
+    }
+
+    // Two frames must agree on the copy as well as the item, so the label never shows a plain
+    // price on a scrolled copy for a frame. Fails if a frame that turns the name orange keeps the
+    // tooltip confirmed.
+    #[test]
+    fn a_copy_that_changes_between_frames_isnt_confirmed() {
+        let mut reader = taught();
+        let mut plain = Canvas::new(1366, 768);
+        equip(&mut plain, 500, 300, "Work Gloves (+4)");
+        let mut scrolled = Canvas::new(1366, 768);
+        equip(&mut scrolled, 500, 300, "Work Gloves (+4)");
+        orange_name(&mut scrolled, 500, 300);
+        let _ = reader.observe(&plain.frame(), None);
+        assert!(
+            reader
+                .observe(&plain.frame(), None)
+                .tooltip
+                .unwrap()
+                .confirmed
+        );
+        let t = reader.observe(&scrolled.frame(), None).tooltip.unwrap();
+        assert_eq!((t.stats, t.confirmed), (Stats::Scrolled, false));
+        let t = reader.observe(&scrolled.frame(), None).tooltip.unwrap();
+        assert_eq!((t.stats, t.confirmed), (Stats::Scrolled, true));
     }
 
     // A men's or women's item's (M) or (F) picks that item: the item list names both alike.

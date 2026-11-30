@@ -184,6 +184,7 @@ impl LabelFollower {
             prices::label(prices.as_deref(), settings.price_world, ids, now_ms())
                 .map(|view| LabelView {
                     untradable: tooltip.untradable,
+                    stats: tooltip.stats,
                     ..view
                 })
                 .map(|view| (Some(view), None))
