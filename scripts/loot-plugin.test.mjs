@@ -744,7 +744,7 @@ test("Loot gives the balance after one total, and Mesos/hr after two", () => {
   assert.deepEqual(figuresOf(first), { "Loot sold": "—" });
   const two = lootView.lootSection(measured(), VIEW);
   assert.deepEqual(two.children.slice(0, 2), [
-    { kind: "stat", label: "Mesos/hr", value: "100K", detail: "100,000 mesos picked up per hour" },
+    { kind: "stat", label: "Mesos/hr", value: "100K", detail: "100,000 mesos picked up per hour", variant: "accent" },
     { kind: "text", text: "Mesos read 4 min ago", variant: "muted" },
   ]);
   assert.deepEqual(figuresOf(two), { "Mesos picked up": "50,000", "Loot sold": "—" });
@@ -752,13 +752,15 @@ test("Loot gives the balance after one total, and Mesos/hr after two", () => {
 
 // A balance read more than 15 minutes ago mutes the headline and asks for a fresh reading; a paused
 // session mutes it and says so; learning the digits and an unreadable size each have their line.
-// Fails if a stale or paused figure looks current, or a state passes silently.
+// A current rate takes mesos' color. Fails if a stale or paused figure looks current, or a state
+// passes silently.
 test("Loot's line follows the state: stale, paused, learning, can't read", () => {
   const stale = lootView.lootSection(measured(), { ...VIEW, atMs: T0 + 52 * MIN });
   assert.equal(stale.children[0].variant, "muted");
   assert.equal(stale.children[1].text, "Mesos read 22 min ago. Open your inventory to update.");
   const paused = lootView.lootSection(measured(), { ...VIEW, paused: true });
   assert.equal(paused.children[0].variant, "muted");
+  assert.equal(lootView.lootSection(measured(), VIEW).children[0].variant, "accent");
   assert.equal(paused.children[1].text, "Session paused");
   const learning = lootView.lootSection({ maps: [] }, { ...VIEW, readers: { ...PLAIN, mesos: "learning" } });
   assert.equal(learning.children[1].text, "Learning to read your mesos. Keep the inventory open a few seconds.");
