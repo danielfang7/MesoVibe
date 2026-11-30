@@ -7,11 +7,12 @@
 //! the top of the minimap ([`MapFollower`]), at the first capture, after a map change and every
 //! 30 s; and for the meso total in the inventory, shop or storage window ([`MesoReader`]), about
 //! once a second, and every tick while one of those windows' meso box is in view; and, with the
-//! price label switched on, every tick while an item's tooltip is in view ([`TooltipReader`]),
-//! so a tooltip first seen on a once-a-second look (in the equipment window, say) is followed
-//! from then on. One whole frame serves them all when several ask on the same tick. The map's name is read only on whole frames it
-//! asked for, so the meso total's frames never change when it's read; the EXP bar, HP and MP and
-//! chat read every tick's frame, whole or not. Whole frames are never offered for the "What MesoVibe
+//! price label switched on, for an item's tooltip ([`TooltipReader`]): about once a second at
+//! any size, on the same ticks as the meso total's look, and every tick while a tooltip is in
+//! view, so one first seen on a once-a-second look (in the equipment window, say) is followed
+//! from then on. One whole frame serves them all when several ask on the same tick. The map's
+//! name is read only on whole frames it asked for, so the meso total's frames never change when
+//! it's read; the EXP bar, HP and MP and chat read every tick's frame, whole or not. Whole frames are never offered for the "What MesoVibe
 //! sees" picture ([`Runner::last_strip`]).
 //!
 //! In Full Screen on a display of another shape, the game's picture has black bars above and
@@ -51,9 +52,9 @@ use crate::recognizers::chat::{self, ChatReader, ChatReading, ChatUnreadable};
 use crate::recognizers::exp_bar::{self, ExpBarReader, ExpReading, Unreadable};
 use crate::recognizers::hp_mp::{HpMp, HpMpUnreadable};
 use crate::recognizers::map_name::{MapFollower, MapName};
-use crate::recognizers::meso_total::{MesoReader, MesoState, MesoView};
+use crate::recognizers::meso_total::{LOOK_EVERY, MesoReader, MesoState, MesoView};
 use crate::recognizers::quick_slots::{self, QuickSlotReader, QuickSlotState};
-use crate::recognizers::tooltip::{TooltipReader, TooltipReading};
+use crate::recognizers::tooltip::{self, TooltipReader, TooltipReading};
 use crate::unstretch::{self, NATIVE_HEIGHT};
 
 /// The name the EXP bar reader goes by in [`Event::Unreadable`].
@@ -92,7 +93,8 @@ pub struct WholeFrameFor {
     pub map: bool,
     /// The meso total ([`MesoReader`]).
     pub mesos: bool,
-    /// An item's tooltip was in view on the last whole frame ([`TooltipReader`]).
+    /// An item's tooltip ([`TooltipReader`]): one was in view on the last whole frame, or it's
+    /// time for the label's once-a-second look.
     pub tooltip: bool,
 }
 
@@ -150,6 +152,11 @@ pub struct Runner<B> {
     tooltips: Option<TooltipReader>,
     /// The last whole frame showed an item tooltip.
     tooltip_in_view: bool,
+    /// Frames read since the last whole one, counted as the meso total counts them. With the price
+    /// label on, at a size tooltips are read at, a whole frame is taken when the count reaches the
+    /// meso total's once a second, to look for a tooltip: where the meso total looks too, that's
+    /// the same frame; at a size it doesn't read (1024x768), the label's look is the only one.
+    since_whole: u32,
     /// The last confirmed reading, which events are measured from.
     confirmed: Option<ExpReading>,
     /// Whether the EXP bar read last tick, so a covered bar is reported once, not every tick.
@@ -211,6 +218,7 @@ impl<B: Backend> Runner<B> {
             slots: QuickSlotReader::new(),
             tooltips: None,
             tooltip_in_view: false,
+            since_whole: 0,
             confirmed: None,
             readable: false,
             hp_mp: None,
@@ -397,7 +405,10 @@ impl<B: Backend> Runner<B> {
                 mesos: self
                     .meso
                     .wants_whole_frame((window.width, area), self.source),
-                tooltip: self.tooltips.is_some() && self.tooltip_in_view,
+                tooltip: self.tooltips.is_some()
+                    && (self.tooltip_in_view
+                        || (self.since_whole + 1 >= LOOK_EVERY
+                            && tooltip::reads_at((window.width, area), self.source, window.scale))),
             };
             let whole = wants.map || wants.mesos || wants.tooltip;
             let rows = match whole {
@@ -503,6 +514,10 @@ impl<B: Backend> Runner<B> {
                                     self.tooltip_in_view = reading.tooltip.is_some();
                                     tick.tooltip = Some(reading);
                                 }
+                                self.since_whole = match whole {
+                                    true => 0,
+                                    false => self.since_whole.saturating_add(1),
+                                };
                                 tick.exp = Some(reading);
                                 tick.hp_mp = Some(hud.hp_mp);
                                 tick.chat = Some(self.chat.observe(&frame));
@@ -1501,20 +1516,73 @@ mod tests {
             if on {
                 assert!(read >= 8, "read on most ticks: {read}");
                 assert!(for_tooltip >= 7, "{for_tooltip}");
-                // Gone: whole frames go back to the meso total's once a second.
+                // Gone: whole frames go back to once a second, the meso total's look, which the
+                // label shares.
                 runner.backend_mut().canvas = Some(plain.clone());
                 let after: Vec<Tick> = (0..8).map(|_| runner.tick()).collect();
                 assert!(
                     after
                         .iter()
                         .skip(1)
-                        .all(|t| !t.whole.is_some_and(|w| w.tooltip))
+                        .all(|t| t.whole.is_none_or(|w| w.mesos))
                 );
             } else {
                 assert_eq!((read, for_tooltip), (0, 0));
                 assert!(ticks.iter().all(|t| t.tooltip.is_none()));
             }
         }
+    }
+
+    // At a size the meso total doesn't read, 1024x768, the price label still looks for a tooltip
+    // about once a second; where the meso total looks anyway, it's the same frame. Fails if a
+    // tooltip at 1024x768 goes unseen, or the label adds whole frames at 1366x768.
+    #[test]
+    fn the_label_looks_for_tooltips_about_once_a_second_at_any_size() {
+        let hud = Hud::new();
+        let size = (1024, 768);
+        let plain = hud_hp_at(&hud, size, GRIND[0], 700, 600);
+        let mut with_tooltip = plain.clone();
+        let width = with_tooltip.width;
+        crate::recognizers::tooltip::test_support::draw(
+            &mut with_tooltip.bgra,
+            width,
+            400,
+            150,
+            288,
+            113,
+            "Mithril Ingot",
+            false,
+        );
+        let mut runner = Runner::new(Fake {
+            window: Some(GameWindow {
+                width: 1024,
+                ..GAME
+            }),
+            canvas: Some(plain),
+            ..Fake::default()
+        });
+        runner.set_tooltip_reader(Some(TooltipReader::new()));
+        // Past the map's first reads, which take whole frames of their own.
+        for _ in 0..8 {
+            runner.tick();
+        }
+        runner.backend_mut().canvas = Some(with_tooltip);
+        let seen = (0..LOOK_EVERY).any(|_| {
+            let tick = runner.tick();
+            tick.tooltip.is_some_and(|r| r.tooltip.is_some())
+        });
+        assert!(seen, "a tooltip at 1024x768 is seen within a second");
+
+        let whole_frames = |on: bool| {
+            let mut runner = Runner::new(Fake {
+                window: Some(GAME),
+                canvas: Some(hud_hp(&hud, GRIND[0], 700, 600)),
+                ..Fake::default()
+            });
+            runner.set_tooltip_reader(on.then(TooltipReader::new));
+            (0..24).filter(|_| runner.tick().whole.is_some()).count()
+        };
+        assert_eq!(whole_frames(true), whole_frames(false));
     }
 
     // Map reads keep their own times among the meso reader's whole frames, counted by who asked.
