@@ -16,6 +16,7 @@
     "allow-plugin-storage-set",
     "allow-game-text",
     "allow-set-display",
+    "allow-set-look",
     "allow-share-summary",
     "allow-chat-history",
     "allow-set-chat-overlay",

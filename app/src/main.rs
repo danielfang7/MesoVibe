@@ -24,7 +24,7 @@ use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
 
 use engine::{Command, Engine};
-use store::{ChatChannels, ChatColors, Settings, Store};
+use store::{ChatChannels, ChatColors, Look, Settings, Store};
 
 fn main() {
     // Tauri creates the windows inside its event loop and panics if that fails, so a
@@ -99,8 +99,10 @@ fn main() {
             plugin_storage_set,
             game_text,
             set_display,
+            set_look,
             share_summary,
             hud_summary,
+            hud_look,
             chat_history,
             set_chat_overlay,
             get_startup,
@@ -367,6 +369,22 @@ fn set_display(
     })
 }
 
+/// Light or Dark (Settings > Display, or the panel's one-time "brighter look" line), passed on to
+/// the mini-HUD so the two windows change together.
+#[tauri::command]
+fn set_look(look: Look, app: AppHandle, store: State<'_, Store>) -> Result<Settings, String> {
+    let settings = store.update(|s| s.look = Some(look))?;
+    let _ = app.emit_to(dock::HUD, "look://changed", look);
+    Ok(settings)
+}
+
+/// The look, for a mini-HUD that has just opened (capabilities/hud.json): Light until one is
+/// picked.
+#[tauri::command]
+fn hud_look(store: State<'_, Store>) -> Look {
+    store.settings().look.unwrap_or_default()
+}
+
 /// The panel's latest session summary, passed on to the mini-HUD.
 #[tauri::command]
 fn share_summary(summary: Option<dock::Summary>, app: AppHandle, latest: State<'_, dock::Latest>) {
@@ -534,6 +552,83 @@ mod tests {
                 capabilities.contains(&allow),
                 "no window may call {command}"
             );
+        }
+    }
+
+    /// The commands a window's host in ui/src/ipc.ts calls (`invoke<..>("name"`) and the events it
+    /// hears (`hear<..>("name"`), counting what it borrows from the panel's host (`tauri.name`).
+    fn page_calls(ipc: &str, host: &str) -> (Vec<String>, Vec<String>) {
+        let block = |name: &str| {
+            let start = ipc.find(&format!("const {name}: ")).expect(name);
+            &ipc[start..start + ipc[start..].find("\n};").expect("its end")]
+        };
+        let named = |line: &str, call: &str| {
+            let rest = &line[line.find(call)?..];
+            let open = rest.find("(\"")? + 2;
+            Some(rest[open..open + rest[open..].find('"')?].to_string())
+        };
+        let panel = block("tauri");
+        let (mut commands, mut events) = (Vec::new(), Vec::new());
+        for line in block(host).lines().skip(1) {
+            let line = match line.split_once(": tauri.") {
+                Some((_, key)) => panel
+                    .lines()
+                    .find(|l| {
+                        l.trim_start()
+                            .starts_with(&format!("{}:", key.trim_end_matches(',')))
+                    })
+                    .expect(key),
+                None => line,
+            };
+            commands.extend(named(line, "invoke<"));
+            events.extend(named(line, "hear<"));
+        }
+        (commands, events)
+    }
+
+    // Each page may call exactly the commands it uses, from its own window, and hears events the
+    // app sends under the same names: a mismatch only shows in the built app, since the browser
+    // tests use a stand-in host. Fails if ipc.ts and the Rust side spell a command or event
+    // differently, a command is allowed only for another window, or a window may call more.
+    #[test]
+    fn each_page_may_call_what_it_uses_and_hears_what_the_app_sends() {
+        let ipc = include_str!("../../ui/src/ipc.ts");
+        let sent = [
+            include_str!("main.rs"),
+            include_str!("dock.rs"),
+            include_str!("engine.rs"),
+            include_str!("label.rs"),
+            include_str!("prices.rs"),
+            include_str!("updater.rs"),
+        ]
+        .concat();
+        for (host, capability) in [
+            ("tauri", include_str!("../capabilities/default.json")),
+            ("tauriHud", include_str!("../capabilities/hud.json")),
+            ("tauriChat", include_str!("../capabilities/chat.json")),
+            ("tauriLabel", include_str!("../capabilities/label.json")),
+        ] {
+            let (commands, events) = page_calls(ipc, host);
+            assert!(!events.is_empty(), "{host} hears nothing");
+            let mut called: Vec<String> = commands
+                .iter()
+                .map(|c| format!("allow-{}", c.replace('_', "-")))
+                .collect();
+            let mut allowed: Vec<String> = capability
+                .split('"')
+                .filter(|s| s.starts_with("allow-"))
+                .map(str::to_string)
+                .collect();
+            called.sort();
+            called.dedup();
+            allowed.sort();
+            assert_eq!(called, allowed, "{host}'s commands and its window's");
+            for event in events {
+                assert!(
+                    sent.contains(&format!("\"{event}\"")),
+                    "{host} hears {event}, which the app never sends"
+                );
+            }
         }
     }
 }

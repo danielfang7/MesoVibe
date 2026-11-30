@@ -45,11 +45,12 @@ use crate::store::Store;
 pub const PANEL: &str = "panel";
 /// The mini-HUD window's label (capabilities/hud.json).
 pub const HUD: &str = "hud";
-/// The mini-HUD window, in logical pixels: the 200px card at its tallest (229px, with the two-line
-/// potion hint) and 8px around it for its shadow. The card holds a status band, the level row and
-/// six figures two to a row (ui/src/hud.ts); the window around it is see-through.
-pub const HUD_WIDTH: f64 = 216.0;
-pub const HUD_HEIGHT: f64 = 245.0;
+/// The mini-HUD window, in logical pixels: the 288px card at its tallest (202px, with a tip under
+/// the level row and the two-line potion hint) and 8px around it for its shadow. The card holds a
+/// status band, the level row and six figures in two rows of three (ui/src/hud.ts); the window
+/// around it is see-through.
+pub const HUD_WIDTH: f64 = 304.0;
+pub const HUD_HEIGHT: f64 = 218.0;
 /// The chat overlay window's label (capabilities/chat.json).
 pub const CHAT: &str = "chat";
 /// The price label window's label (capabilities/label.json).

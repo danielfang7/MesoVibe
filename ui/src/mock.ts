@@ -9,7 +9,9 @@
 // after a while), and `site` (a steady session for the website's pictures, on the game picture's
 // map: level 41, mesos every few kills, a Meat or a Lemon from the quick slots when HP or MP runs
 // low, loot sold at a shop once, no deaths; it reaches 39%, the game picture's EXP, about 47
-// minutes in).
+// minutes in), `updated` (an install set up before there was a choice of look: the strip's
+// one-time "brighter look" line shows), and `lookfail` (a look that can't be saved). The panel and the mini-HUD start in the Light look, or in
+// Dark with `&look=dark`.
 // The mini-HUD page (hud.html) takes `grind`, `paused`, `learning` and `blocked`; the chat overlay page
 // (chat.html) takes `grind`; the price label page (label.html) takes `label`, `labelold`,
 // `labelnpc`, `labelwide`, `labelnew`, `labeluntradable`, `labellearn` and `labelpick`. During play, whisper, party and friend lines arrive every few
@@ -25,6 +27,7 @@ import type {
   GamePicture,
   HudHost,
   HudSummary,
+  Look,
   Host,
   LabelHost,
   LabelShown,
@@ -141,6 +144,10 @@ export function mockHost(scenario: string): Host {
   const installs = { count: 0 };
   (window as unknown as { __mockInstalls: typeof installs }).__mockInstalls = installs;
   let settings: Settings = {
+    // `updated`: an install set up before there was a choice of look (the one-time line shows);
+    // `first`: a first start. Any other starts in the look `?look=dark` asks for, or Light.
+    firstRunDone: scenario !== "first",
+    look: scenario === "updated" || scenario === "first" ? null : mockLook(),
     safeMode: scenario === "safe",
     dock: true,
     miniHud: true,
@@ -351,6 +358,10 @@ export function mockHost(scenario: string): Host {
       stored.set(plugin, value);
     },
     setDisplay: async ({ dock, miniHud, corner }) => (settings = { ...settings, dock, miniHud, miniHudCorner: corner }),
+    setLook: async (look) => {
+      if (scenario === "lookfail") throw new Error("MesoVibe couldn't save its settings: Access is denied. (os error 5)");
+      return (settings = { ...settings, look });
+    },
     shareSummary: async () => {},
     onStatus: async (handler) => statusHandlers.push(handler),
     onGameEvent: async (handler) => eventHandlers.push(handler),
@@ -425,6 +436,8 @@ export function mockLabelHost(scenario: string): LabelHost {
 /** The chat overlay's stand-in: lines so far, and more every few seconds. */
 export function mockChatHost(scenario: string): ChatHost {
   const settings: Settings = {
+    firstRunDone: true,
+    look: "dark",
     safeMode: false,
     dock: true,
     miniHud: true,
@@ -581,7 +594,17 @@ export function mockHudHost(scenario: string): HudHost {
   }, 250);
   return {
     latestSummary: async () => summary,
+    look: async () => mockLook(),
     onStatus: async (handler) => statusHandlers.push(handler),
     onSummary: async () => {},
+    // The panel's pick, played by the panel tests (`window.mockLook("dark")`).
+    onLook: async (handler) => {
+      (window as unknown as { mockLook?: (look: Look) => void }).mockLook = handler;
+    },
   };
+}
+
+/** The look a stand-in starts in: `?look=dark` in the URL, or Light. */
+function mockLook(): Look {
+  return new URLSearchParams(location.search).get("look") === "dark" ? "dark" : "light";
 }

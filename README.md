@@ -6,6 +6,8 @@ MesoVibe is a free, open-source companion for MapleStory Classic World. It reads
 
 A session pauses on its own after a minute with no EXP, from your last kill, and your next kill picks it up again. Leave the map and gain no EXP for a minute, and it ends from when you left, so a session you forgot to end doesn't count the time after it. You can turn this off in Settings.
 
+MesoVibe opens in a bright Light look made to sit beside the game. Settings > Display has a Dark look for late nights; the price label keeps the game tooltip's navy in both.
+
 ## Download
 
 Get the installer from the [latest release](https://github.com/danielfang7/MesoVibe/releases/latest). It has everything MesoVibe needs, and MesoVibe updates itself after that.
