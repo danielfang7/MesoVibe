@@ -133,6 +133,9 @@ export interface Settings {
   priceLabel: boolean;
 }
 
+/** What an equip's tooltip shows of its copy (engine/src/recognizers/tooltip.rs, `Stats`). */
+export type CopyStats = "plain" | "scrolled" | "above" | "below" | "mixed";
+
 /** What the price label over the game says (app/src/label.rs). */
 export interface LabelShown {
   /** The usual Free Market price, or none: then `npc` stands in, with "No Free Market price".
@@ -146,6 +149,9 @@ export interface LabelShown {
   oldSinceMs?: number | null;
   /** This copy can't be traded: the price is muted and says "Untradable". */
   untradable?: boolean;
+  /** How this copy differs from a plain one, which the usual price is for: scrolled, or stats
+   * above or below the item's base, or both. Anything but "plain" mutes the price and says so. */
+  stats?: CopyStats;
   /** The name's letters are still being learned; `pick`: the Prices tab can teach it. */
   learning: { pick: boolean } | null;
   /** The card's width and the room left of it in the window, in pixels. */

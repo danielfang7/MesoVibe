@@ -21,6 +21,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use mesovibe_engine::game_data::{self, Item};
+use mesovibe_engine::recognizers::tooltip::Stats;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
 
@@ -575,6 +576,9 @@ pub struct LabelView {
     /// This copy can't be traded (the game's "Untradable" notice): the price is what tradable
     /// copies sell for, so it's muted and says so.
     pub untradable: bool,
+    /// This copy is scrolled or has stats off the item's base: the price is what plain copies
+    /// sell for, so it's muted and says how this one differs.
+    pub stats: Stats,
 }
 
 /// The label for the items a tooltip names (one, or a few the game names alike), from prices
@@ -615,6 +619,7 @@ pub fn label(prices: Option<&Prices>, world: World, ids: &[u32], now_ms: u64) ->
         },
         old_since_ms: (age >= STALE_MS).then_some(updated),
         untradable: false,
+        stats: Stats::Plain,
     })
 }
 
@@ -1310,6 +1315,23 @@ pub(crate) mod tests {
         assert_eq!(gender_label(Some("F")), Some("Women's"));
         assert_eq!(gender_label(Some("both")), None);
         assert_eq!(gender_label(None), None);
+    }
+
+    // The label page picks the word for a copy that isn't plain by these names (ui/src/ipc.ts).
+    // Fails if a rename on one side leaves a scrolled copy's price looking like a plain one's.
+    #[test]
+    fn the_label_names_a_copys_stats_as_the_page_reads_them() {
+        let names: Vec<serde_json::Value> = [
+            Stats::Plain,
+            Stats::Scrolled,
+            Stats::Above,
+            Stats::Below,
+            Stats::Mixed,
+        ]
+        .iter()
+        .map(|s| serde_json::to_value(s).unwrap())
+        .collect();
+        assert_eq!(names, ["plain", "scrolled", "above", "below", "mixed"]);
     }
 
     // The label shows the usual price and the week's move with the world, and dates old prices;

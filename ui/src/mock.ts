@@ -14,7 +14,8 @@
 // Dark with `&look=dark`.
 // The mini-HUD page (hud.html) takes `grind`, `paused`, `learning` and `blocked`; the chat overlay page
 // (chat.html) takes `grind`; the price label page (label.html) takes `label`, `labelold`,
-// `labelnpc`, `labelwide`, `labelnew`, `labeluntradable`, `labellearn` and `labelpick`. During play, whisper, party and friend lines arrive every few
+// `labelnpc`, `labelwide`, `labelnew`, `labeluntradable`, `labelscrolled`, `labelabove`, `labelbelow`,
+// `labelmixed`, `labellearn` and `labelpick`. During play, whisper, party and friend lines arrive every few
 // seconds, drawn here as pictures the way the host hands them over.
 // Release builds leave this file out (ipc.ts loads it only in development).
 import { SCHEMA_VERSION, type Event as GameEvent } from "@mesovibe/sdk";
@@ -24,6 +25,7 @@ import type {
   ChatHost,
   ChatLine,
   ChatPosition,
+  CopyStats,
   GamePicture,
   HudHost,
   HudSummary,
@@ -407,11 +409,13 @@ export function mockHost(scenario: string): Host {
  * The price label's stand-in (label.html): `?mock=label` a fresh price, `labelold` two-day-old
  * prices, `labelnpc` an item with no Free Market price, `labelwide` a card wider than the window
  * would give, `labelnew` a price with no week yet, `labeluntradable` an untradable copy,
+ * `labelscrolled`, `labelabove`, `labelbelow` and `labelmixed` a copy the usual price isn't for,
  * `labellearn` a name being learned, `labelpick` one the Prices tab can teach.
  */
 export function mockLabelHost(scenario: string): LabelHost {
   const base: LabelShown = { usual: 21_000_000, change: 0.08, npc: 20_000, world: "Windia", oldSinceMs: null, untradable: false, learning: null, cardWidth: 236, cardLeft: 8 };
   const learning = (pick: boolean): LabelShown => ({ learning: { pick }, cardWidth: 236, cardLeft: 8 });
+  const copies: Record<string, CopyStats> = { labelscrolled: "scrolled", labelabove: "above", labelbelow: "below", labelmixed: "mixed" };
   const view: LabelShown =
     scenario === "labelold"
       ? { ...base, change: -0.03, oldSinceMs: Date.now() - 48 * 60 * 60 * 1000 }
@@ -423,7 +427,9 @@ export function mockLabelHost(scenario: string): LabelHost {
             ? { ...base, usual: 1_050, change: null, cardWidth: 288 }
             : scenario === "labeluntradable"
               ? { ...base, usual: 1_333_333, untradable: true }
-              : scenario === "labellearn"
+              : scenario in copies
+                ? { ...base, usual: 1_999, stats: copies[scenario] }
+                : scenario === "labellearn"
                 ? learning(false)
                 : scenario === "labelpick"
                   ? learning(true)

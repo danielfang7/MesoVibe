@@ -1,7 +1,7 @@
 //! Replays private capture runs through the tooltip reader, the way the engine runs it on whole
-//! frames, and reports the hovered item's tooltip in each frame: its box, the name read and
-//! whether two frames in a row agree, or why the name wasn't read. Ends with how long the reader
-//! took per frame.
+//! frames, and reports the hovered item's tooltip in each frame: its box, the name read, how the
+//! copy differs from a plain one (Scrolled, Above, Below or Mixed) and whether two frames in a row
+//! agree, or why the name wasn't read. Ends with how long the reader took per frame.
 //!
 //! The reader learns the name font from the frames and the item list itself (nobody types
 //! anything), so runs read from scratch show how soon it names items. The captures come from the
@@ -31,7 +31,7 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use mesovibe_engine::recognizers::exp_bar::ExpBarReader;
-use mesovibe_engine::recognizers::tooltip::{Tooltip, TooltipReader};
+use mesovibe_engine::recognizers::tooltip::{Stats, Tooltip, TooltipReader};
 
 #[path = "common/capture_run.rs"]
 mod capture_run;
@@ -87,7 +87,11 @@ fn describe(t: &Tooltip) -> String {
     let place = format!("box {},{} {}x{}", r.x, r.y, r.width, r.height);
     match (&t.name, &t.items) {
         (Some(name), Some(ids)) => format!(
-            "{place} {name:?} {ids:?}{}",
+            "{place} {name:?} {ids:?}{}{}",
+            match t.stats {
+                Stats::Plain => String::new(),
+                stats => format!(" {stats:?}"),
+            },
             if t.confirmed { " confirmed" } else { "" }
         ),
         _ => format!("{place} unsure {:?}", t.unsure),

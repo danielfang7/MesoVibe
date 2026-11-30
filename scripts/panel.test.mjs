@@ -1241,6 +1241,30 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     assert.equal(await untradable.evaluate(`document.querySelector(".label-frame").classList.contains("stale")`), true);
     untradable.close();
 
+    // A scrolled copy, or one with stats off the base: what plain copies sell for, muted, and how
+    // this one differs in the move's place, on one row even in the narrowest card. Fails if a
+    // scrolled pair of gloves shows the plain price as its own, or the word pushes out of the card.
+    for (const [scenario, word] of [
+      ["labelscrolled", "Scrolled"],
+      ["labelabove", "Above avg"],
+      ["labelbelow", "Below avg"],
+      ["labelmixed", "Mixed stats"],
+    ]) {
+      const copy = await openPage(devtools, at(scenario, "label.html"));
+      await copy.until(textOf("label-price"), scenario);
+      assert.equal(await copy.evaluate(textOf("label-price")), "1,999");
+      assert.equal(await copy.evaluate(textOf("label-copy")), word);
+      assert.equal(await copy.evaluate(`document.querySelector('[data-key="label-move"]')`), null);
+      assert.equal(await copy.evaluate(`document.querySelector(".label-frame").classList.contains("stale")`), true);
+      // Beside the widest price the label writes in full, in a card as wide as an equip's tooltip.
+      // (A card narrowed to its 180px least, for a game drawn smaller than its own size, has too
+      // little room beside a five-digit price for any word in the move's place, "Untradable" and
+      // "▲ 8% week" included.)
+      const fits = `(() => { document.querySelector(".label-frame").style.width = "236px"; document.querySelector('[data-key="label-price"]').textContent = "99,999"; const row = document.querySelector(".label-top"); return [...row.children].every((c) => c.getBoundingClientRect().right <= row.getBoundingClientRect().right + 0.5); })()`;
+      assert.equal(await copy.evaluate(fits), true, `${word} fits beside 99,999`);
+      copy.close();
+    }
+
     // While a name's letters are being learned: the same card says so, and where to teach it.
     for (const [scenario, top, second] of [
       ["labellearn", "Learning item names", "Point at a few more items"],
