@@ -84,9 +84,9 @@
 //! most frames. A sweep across the grid shows a new item in each frame, so it
 //! still shows nothing.
 //!
-//! **Sizes.** Only the game's pictures of 1280x720, 1366x768 and 1228x768 are read, the sizes the
-//! meso total reads whole frames at: as drawn, or stretched by the game to fill a larger game area
-//! and undone whole first ([`unstretch::whole`]). The box reported is then in the picture's
+//! **Sizes.** Only the game's pictures of 1280x720, 1366x768, 1228x768 and 1024x768 are read
+//! ([`reads_at`]): as drawn, or stretched by the game to fill a larger game area and undone whole
+//! first ([`unstretch::whole`]). The box reported is then in the picture's
 //! pixels, as the price label expects. A Retina Mac's frame is read one pixel from each block,
 //! where the HUD reader found the blocks start; one that's also stretched isn't read.
 
@@ -102,8 +102,16 @@ use crate::glyph::{Glyph, Rect};
 use crate::unstretch;
 
 /// The game's picture sizes tooltips are read at, as drawn or stretched to fill a larger game
-/// area (1366x768 fills 1920x1080, 1228x768 fills 1920x1200).
-const SIZES: [(u32, u32); 3] = [(1280, 720), (1366, 768), (1228, 768)];
+/// area (1366x768 fills 1920x1080, 1228x768 fills 1920x1200). The game draws a tooltip the same
+/// at every size; these are the ones checked against real frames.
+const SIZES: [(u32, u32); 4] = [(1280, 720), (1366, 768), (1228, 768), (1024, 768)];
+
+/// Whether tooltips are read in a game area of `area` game pixels showing a `source`-line picture
+/// at `scale`: a checked size, and not a Retina frame that's also stretched.
+pub fn reads_at(area: (u32, u32), source: u32, scale: u32) -> bool {
+    let stretched = area.1 > source;
+    SIZES.contains(&unstretch::picture_size(area.0, area.1, source)) && !(stretched && scale > 1)
+}
 /// Game rows at the bottom of the frame where its pixel blocks are found, as the meso reader does.
 const HUD_ROWS: u32 = 40;
 
@@ -489,8 +497,7 @@ impl TooltipReader {
         let scale = frame.scale();
         let area = (frame.width() / scale, frame.height() / scale);
         let stretched = area.1 > frame.source();
-        let size = unstretch::picture_size(area.0, area.1, frame.source());
-        let readable = SIZES.contains(&size) && !(stretched && scale > 1);
+        let readable = reads_at(area, frame.source(), scale);
         // A picture the game stretched is read undone, unless the runner undid it already.
         let undone = match readable && stretched {
             true => unstretch::whole(frame),
@@ -2766,7 +2773,7 @@ mod tests {
     // measured at.
     #[test]
     fn other_sizes_read_nothing() {
-        let mut canvas = Canvas::new(1024, 768);
+        let mut canvas = Canvas::new(800, 600);
         canvas.tooltip(300, 200, 287, 113, "Mithril Ingot", false);
         assert_eq!(
             TooltipReader::new().observe(&canvas.frame(), None),
