@@ -206,8 +206,9 @@ test("a malformed map entry in a save is dropped, the session kept", () => {
   const row = pastSessions(sent)[0].rows[0];
   assert.equal(row[0].gameText, "aaaa");
   assert.equal(row[0].suffix, undefined, "the bad entries are gone");
-  // The damaged ledger is dropped, so the Loot tab shows what the session's notices counted.
-  assert.deepEqual(lootTable(sent).rows[0].slice(1), ["≈3K", "≈50"]);
+  // The damaged ledger is dropped, so the Loot tab shows what the session's notices counted: 50
+  // mesos over the minute they were in view.
+  assert.deepEqual(lootTable(sent).rows[0].slice(1), ["≈3K", "≈3K"]);
 });
 
 /** A session saved by MesoVibe 0.7.0: half an hour on "aaaa", its loot counted from the pickup notices. */
@@ -231,25 +232,25 @@ const SAVED_BY_070 = {
 };
 
 // Sessions saved by 0.7.0 still load and show what their pickup notices counted, marked "≈" and
-// said so, and All time keeps that apart from anything measured from meso totals. Fails if an old
-// session is dropped, its history changes, or its estimate joins a measured rate.
+// said so, and All time leaves that estimate out of what meso totals measured. Fails if an old
+// session is dropped, its history changes, or its estimate joins a measured figure.
 test("sessions saved by 0.7.0 load, with their notice figures as saved", () => {
   const { sent } = play({ seconds: 0, saved: structuredClone(SAVED_BY_070) });
   const table = lootTable(sent);
-  assert.deepEqual(table.columns, ["Map", "Mesos/hr", "Profit"]);
-  // 54,000 mesos over 27 minutes of notices in view; 57,800 mesos and 30 Tablecloths at 34.
-  assert.deepEqual(table.rows[0].slice(1), ["≈120K", "≈58.8K"]);
+  assert.deepEqual(table.columns, ["Map", "Mesos/hr", "Profit/hr"]);
+  // 54,000 mesos over 27 minutes of notices in view; 57,800 mesos and 30 Tablecloths at 34 over
+  // the same 27 minutes.
+  assert.deepEqual(table.rows[0].slice(1), ["≈120K", "≈131K"]);
   assert.ok(table.details[0].includes("Estimated from pickup notices"));
   assert.equal(pastSessions(sent)[0].rows[0][1], "41.7K", "the Session view lists it too");
-  // 7 mesos and 3 Tablecloths from sessions past the 500 kept, and this session's 58,820.
-  assert.deepEqual(allTimeFigures(sent), { Played: "40m", "From pickup notices": "≈58.9K" });
+  assert.deepEqual(section(sent, "All time", "loot").children, [
+    { kind: "empty", text: "Mesos you pick up and sell add up here, over every session." },
+  ]);
 
-  // A session measured from meso totals adds up apart from it.
+  // A session measured from meso totals adds up without it.
   const played = play({ seconds: 120, saved: structuredClone(SAVED_BY_070) });
   const t = twoReadings(played);
-  const figures = allTimeFigures(played.sent);
-  assert.equal(figures["From pickup notices"], "≈58.9K");
-  assert.equal(figures["Mesos/hr"], "300K", "only meso totals make the rate");
+  assert.deepEqual(allTimeFigures(played.sent), { "Mesos picked up": "50K", "Loot sold": "—", Profit: "50K" });
 
   // Saved again by this build, 0.7.0 still reads the old session as it was.
   played.send(action("end", t + 1_000));
@@ -260,9 +261,9 @@ test("sessions saved by 0.7.0 load, with their notice figures as saved", () => {
   assert.equal(back.history[0].maps[0].m, 0, "a session since keeps 0 for the notices' mesos");
 });
 
-// Sessions past the 500 kept go into All time, never lost: what their meso ledgers measured and
-// what older ones' notices counted. Fails if a dropped session's mesos vanish from the save or
-// from All time after a restart.
+// Sessions past the 500 kept go into All time, never lost: what their meso ledgers measured, and
+// in the save what older ones' notices counted. Fails if a dropped session's mesos vanish from the
+// save or from All time after a restart.
 test("a session past the 500 kept adds its mesos to All time", () => {
   const session = (i) => ({
     startedAtMs: T0 - (i + 1) * 3_600_000,
@@ -288,12 +289,11 @@ test("a session past the 500 kept adds its mesos to All time", () => {
   const saved = last(plugin.sent, "save").data;
   assert.equal(saved.history.length, 500);
   assert.deepEqual(saved.allTime, { mesos: 7, playedMs: 600_000, items: [{ k: "#4000028", c: 3 }], picked: 40_000, sold: 10_000, measuredMs: 600_000 });
-  const expected = { "Mesos picked up": "40K", "Mesos/hr": "240K", "Loot sold": "10K", "Measured for": "10m", "From pickup notices": "≈109" };
-  const shown = (sent) => Object.fromEntries(Object.entries(allTimeFigures(sent)).filter(([label]) => label !== "Played"));
-  assert.deepEqual(shown(plugin.sent), expected);
+  const expected = { "Mesos picked up": "40K", "Loot sold": "10K", Profit: "50K" };
+  assert.deepEqual(allTimeFigures(plugin.sent), expected);
   const again = run();
   again.send({ type: "start", saved, atMs: now + 10_000, capture: "capturing", readers: MESOS });
-  assert.deepEqual(shown(again.sent), expected);
+  assert.deepEqual(allTimeFigures(again.sent), expected);
 });
 
 // A save edited by hand, or damaged, can hold item keys no pickup makes ("constructor",
@@ -329,8 +329,9 @@ test("malformed items and catalog entries in a save are dropped", () => {
   );
   const { send, sent } = run();
   send({ type: "start", saved: { version: 1, history: [past], current: null, catalog }, atMs: T0, capture: "capturing", readers: MESOS });
-  // 50 mesos, two Snail Shells at 1 and a Blue Jangoon… at the lower of its prices.
-  assert.equal(allTimeFigures(sent)["From pickup notices"], "≈4.25K");
+  // 50 mesos, two Snail Shells at 1 and a Blue Jangoon… at the lower of its prices, 4,252 over
+  // the minute the notices were in view.
+  assert.equal(lootTable(sent).rows[0][2], "≈255K");
 });
 
 // The Loot tab's Past sessions says where sessions come from until one has loot, and has its own
@@ -882,12 +883,13 @@ test("sales after End add to the session until the close-out's time runs out", (
   played.send(total(1_380_000, t + 61_000, "shop"));
   assert.equal(notices(played.sent).at(-1).text, "Added +118K sold. Session profit 380K (2.28M/hr).");
 
-  assert.deepEqual(lootTable(played.sent).rows[0].slice(1), ["300K", "380K"]);
+  assert.deepEqual(lootTable(played.sent).rows[0].slice(1), ["300K", "2.28M"]);
+  assert.ok(lootTable(played.sent).details[0].includes("Profit 380K"));
   assert.ok(lootTable(played.sent).details[0].some((line) => line.startsWith("Sales count until ")));
   // The last rise wasn't a sale: Undo takes it out, and the next total is measured from it.
   played.send(action("undo-closeout", t + 62_000));
   assert.equal(notices(played.sent).at(-1).text, "Sale undone: +118K isn't counted.");
-  assert.equal(lootTable(played.sent).rows[0][2], "262K");
+  assert.equal(lootTable(played.sent).rows[0][2], "1.57M");
   played.send(total(1_400_000, t + 70_000, "shop"));
   assert.equal(notices(played.sent).at(-1).text, "Added +20K sold. Session profit 282K (1.69M/hr).");
   const said = notices(played.sent).length;
@@ -921,7 +923,9 @@ test("a session with no total read counts its sales after End", () => {
   played.send(total(800_000, played.now + 60_000, "shop"));
   played.send(total(812_000, played.now + 70_000, "shop"));
   assert.equal(notices(played.sent).at(-1).text, "Added +12K sold. Session profit 12K.");
-  assert.deepEqual(lootTable(played.sent).rows[0].slice(1), ["—", "12K"]);
+  // No play between totals, so no rate: the profit shows under the row.
+  assert.deepEqual(lootTable(played.sent).rows[0].slice(1), ["—", "—"]);
+  assert.ok(lootTable(played.sent).details[0].includes("Profit 12K"));
   // From a host that reads no meso total, End asks for no sale.
   const plain = play({ seconds: 120, readers: PLAIN });
   plain.send(action("end", plain.now));
@@ -1021,16 +1025,17 @@ test("a held rise in the session just ended can be counted from the Loot tab, wi
   played.send({ type: "tick", atMs: t + 32_000 });
   const lootPast = () => section(played.sent, "Past sessions", "loot").children;
   const countIt = () => lootPast().find((n) => n.kind === "button" && n.label === "Count it");
-  assert.equal(lootTable(played.sent).rows[0][2], "100K", "the sale, without the held rise");
+  // 100K sold over the 10 minutes of play between totals.
+  assert.equal(lootTable(played.sent).rows[0][2], "600K", "the sale, without the held rise");
   assert.ok(lootTable(played.sent).details[0].includes("Not counted: +5M"));
   assert.ok(lootPast().some((n) => n.kind === "text" && n.text.startsWith("From the session you just ended")));
   played.send(action(countIt().action, t + 40_000));
   assert.deepEqual([notices(played.sent).at(-1).text, notices(played.sent).at(-1).undo], ["Counted +5M in Profit.", "undo-count"]);
-  assert.equal(lootTable(played.sent).rows[0][2], "5.1M");
+  assert.equal(lootTable(played.sent).rows[0][2], "30.6M");
   assert.equal(countIt(), undefined, "nothing left to count");
   played.send(action("undo-count", t + 41_000));
   assert.equal(notices(played.sent).at(-1).text, "+5M is held out of Profit again.");
-  assert.equal(lootTable(played.sent).rows[0][2], "100K");
+  assert.equal(lootTable(played.sent).rows[0][2], "600K");
   assert.ok(countIt() !== undefined, "held again in the ended session");
 });
 
@@ -1087,7 +1092,7 @@ test("a sale after End keeps the Undo of a count just made", () => {
 });
 
 // Counting the ended session's held rise during its close-out shows in its Past sessions row, sold
-// or not. Fails if the row's Profit stays "—" after Count it.
+// or not. Fails if the row's Profit/hr stays "—" after Count it.
 test("Count it on the session just ended shows in its row with nothing sold", () => {
   const played = play({ seconds: 120 });
   played.send(total(1_000_000, played.now));
@@ -1098,7 +1103,8 @@ test("Count it on the session just ended shows in its row with nothing sold", ()
   assert.equal(lootTable(played.sent).rows[0][2], "—");
   const countIt = section(played.sent, "Past sessions", "loot").children.find((n) => n.kind === "button" && n.label === "Count it");
   played.send(action(countIt.action, t + 20_000));
-  assert.equal(lootTable(played.sent).rows[0][2], "5M");
+  // 5M over the 10 minutes of play between totals.
+  assert.equal(lootTable(played.sent).rows[0][2], "30M");
 });
 
 // Another character after End adds nothing to the ended session. Fails if the second character's
