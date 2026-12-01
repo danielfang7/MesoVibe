@@ -54,7 +54,7 @@ const ICON_X: (u32, u32) = (7, 28);
 const ICON_Y: (u32, u32) = (20, 5);
 /// The game's picture sizes the panel's place was checked at, as drawn or stretched to fill a larger
 /// game area: 1228x768 is what the game stretches to fill 1920x1200.
-const SIZES: [(u32, u32); 3] = [(1280, 720), (1366, 768), (1228, 768)];
+const SIZES: [(u32, u32); 4] = [(1280, 720), (1366, 768), (1228, 768), (1024, 768)];
 /// Game rows the reader needs, counted up from the game area's bottom: the panel's top border,
 /// with room for the HUD to sit a row higher.
 pub const ROWS: u32 = PANEL_UP + 2;
@@ -690,12 +690,17 @@ mod tests {
         assert_eq!(reader.observe(&frame, Some((1, 0))).changed, expected);
     }
 
-    // Only the sizes the panel's place was checked at are read. Fails if another size is read or
-    // isn't reported as unsupported.
+    // Only the sizes the panel's place was checked at are read: at 1024x768 the slots read as they
+    // do at 1366x768, and 800x600 isn't read. Fails if 1024x768 is refused or gives other keys, or
+    // if 800x600 is read or isn't reported as unsupported.
     #[test]
     fn other_sizes_are_unsupported() {
+        let drawn = slots(item(LEMON, 274), item(MEAT, 53));
+        let at_1366 = settled(&game(1366, 768, &drawn));
+        assert_eq!(at_1366.len(), SLOTS);
+        assert_eq!(settled(&game(1024, 768, &drawn)), at_1366);
         let mut reader = QuickSlotReader::new();
-        let canvas = game(1024, 768, &slots(item(LEMON, 274), None));
+        let canvas = game(800, 600, &slots(item(LEMON, 274), None));
         look(&mut reader, &canvas);
         assert!(look(&mut reader, &canvas).changed.is_empty());
         assert_eq!(reader.state(), QuickSlotState::Unsupported);

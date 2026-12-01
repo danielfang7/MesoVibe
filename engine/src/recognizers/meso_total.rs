@@ -39,7 +39,7 @@
 //!
 //! **Trust.** A total counts once two frames in a row read it the same ([`MesoReading::send`]).
 //!
-//! **Sizes.** Only the game's pictures of 1280x720, 1366x768 and 1228x768 are read, the sizes
+//! **Sizes.** Only the game's pictures of 1280x720, 1366x768, 1228x768 and 1024x768 are read, the sizes
 //! checked on recorded captures ([`SIZES`]): as drawn, or stretched by the game to fill a larger
 //! game area (1366x768 fills 1920x1080, 1228x768 fills 1920x1200), which is undone whole first
 //! ([`unstretch::whole`]). Undone, the box comes back as drawn but for its ink, a level or two off
@@ -60,7 +60,7 @@ use crate::unstretch;
 /// The game's picture sizes the box has been checked at, as drawn or stretched to fill a larger
 /// game area: 1228x768 is what the game stretches to fill 1920x1200. Others report
 /// [`MesoState::Unsupported`] until recorded captures of them pass.
-pub const SIZES: [(u32, u32); 3] = [(1280, 720), (1366, 768), (1228, 768)];
+pub const SIZES: [(u32, u32); 4] = [(1280, 720), (1366, 768), (1228, 768), (1024, 768)];
 
 /// Frames between whole frames while no meso box is in view: about once a second at the
 /// engine's four frames a second.
@@ -2005,11 +2005,17 @@ mod tests {
             (1920, 1080),
             (1920, 1200),
             (2560, 1440),
+            (1024, 768),
         ] {
             assert!(reader.wants_whole_frame(area, 768), "{area:?}");
         }
-        // 1024x768 and 800x600 as drawn, and 2560x1080, which stretches a 1820x768 picture.
-        for (w, h) in [(1024, 768), (800, 600), (2560, 1080)] {
+        let small = game(1024, 768, &[&inventory(5_170_316).at(300, 300)]);
+        assert_eq!(
+            look(&mut reader, &small).view,
+            read(MesoSource::Inventory, 5_170_316)
+        );
+        // 800x600 as drawn, and 2560x1080, which stretches a 1820x768 picture.
+        for (w, h) in [(800, 600), (2560, 1080)] {
             assert!(!reader.wants_whole_frame((w, h), 768), "{w}x{h}");
             let canvas = game(w, h, &[&inventory(5_170_316).at(300, 300)]);
             assert_eq!(
