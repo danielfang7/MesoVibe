@@ -118,6 +118,13 @@ export async function launch() {
     "--no-first-run",
     "--no-default-browser-check",
     "--disable-gpu",
+    // On a CI machine with no screen in view, Chrome can treat its windows as covered and the
+    // pages as hidden: it then stops drawing them, which stops IntersectionObserver and pauses
+    // video. A test's page always counts as in view.
+    "--disable-backgrounding-occluded-windows",
+    "--disable-renderer-backgrounding",
+    "--disable-background-timer-throttling",
+    "--disable-features=CalculateNativeWinOcclusion",
     "about:blank",
   ]);
   const exited = new Promise((resolve) => chrome.once("exit", resolve));

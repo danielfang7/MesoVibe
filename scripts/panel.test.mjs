@@ -1490,8 +1490,14 @@ test("the website", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHRO
     const video = `document.querySelector("[data-clip] video")`;
     const state = `(${video}.paused ? "paused" : "playing") + " " + document.querySelector(".clip-pause").textContent`;
     const settle = () => new Promise((resolve) => setTimeout(resolve, 400));
+    // What the page and the clip were doing, for the message when the clip never plays.
+    const clip = `JSON.stringify({ page: document.visibilityState, file: ${video}.currentSrc.split("/").pop(), readyState: ${video}.readyState, networkState: ${video}.networkState, error: ${video}.error?.code ?? null, paused: ${video}.paused, time: ${video}.currentTime })`;
     const page = await browser.open(`${origin}/`, { width: 1440, height: 900 });
-    await page.until(`document.querySelector(".clip-pause") && ${video}.currentTime > 0.2`, "the clip playing");
+    try {
+      await page.until(`document.querySelector(".clip-pause") && ${video}.currentTime > 0.2`, "the clip playing");
+    } catch (error) {
+      throw new Error(`the clip never played: ${await page.evaluate(clip)}`, { cause: error });
+    }
     assert.equal(await page.evaluate(state), "playing Pause");
     await page.evaluate(`window.scrollTo(0, document.body.scrollHeight)`);
     await page.until(`${video}.paused`, "the clip pausing off screen");
