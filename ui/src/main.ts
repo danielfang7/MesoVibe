@@ -9,7 +9,7 @@ import { darkWatch, fullScreenWatch } from "./dark.js";
 import { append, h, icon, replace } from "./dom.js";
 import { connect } from "./ipc.js";
 import type { AppInfo, ChatChannel, ChatChannels, ChatColors, ChatLine, ChatPosition, Corner, Display, Host, Look, Settings, Startup, Status, UpdateStatus, World } from "./ipc.js";
-import { applyLook } from "./look.js";
+import { applyLook, shownLook } from "./look.js";
 import { PluginHost, confirmDialog, fill, namePicture, renderView } from "./plugins.js";
 import { PricesTab, WORLDS } from "./prices.js";
 import { readersOf } from "./readers.js";
@@ -47,7 +47,7 @@ const LOOKS: [Look, string][] = [
   ["dark", "Dark"],
 ];
 
-/** How long "Dark look on." stays after the one-time line's Use dark. */
+/** How long "Light look on." stays after the one-time line's Try it. */
 const LOOK_ON_MS = 10_000;
 
 const CORNERS: [Corner, string][] = [
@@ -167,7 +167,7 @@ interface Panel {
   unread: Record<ChatChannel, number>;
   /**
    * The strip's one-time line about the looks: "due" on an install set up before there was a
-   * choice, until either of its buttons or a pick in Settings; then, after Use dark, the time its
+   * choice, until either of its buttons or a pick in Settings; then, after Try it, the time its
    * confirmation goes.
    */
   lookNotice: "due" | { onUntil: number } | null;
@@ -256,11 +256,12 @@ function shell(initial: Settings): void {
     chat: [],
     chatTab: "whisper",
     unread: { whisper: 0, party: 0, friend: 0 },
-    // Set up before there was a choice of look, and none picked since: say once that Dark exists. A
-    // new install's first start saves Light (app/src/store.rs), so it never sees this.
+    // Set up before there was a choice of look, and none picked since: it stays Dark, the look it
+    // had, and the strip offers the Light look once. A new install's first start saves Light
+    // (app/src/store.rs), so it never sees this.
     lookNotice: initial.firstRunDone && initial.look === null ? "due" : null,
   };
-  applyLook(initial.look ?? "light", true);
+  applyLook(shownLook(initial), true);
 
   // The strip's parts, built once and updated in place.
   const dot = h("span", { class: "dot", attrs: { "aria-hidden": "true" } });
@@ -523,7 +524,7 @@ function shell(initial: Settings): void {
     const notice = panel.lookNotice;
     applyLook(look, true);
     const hadFocus = from === "settings" && document.activeElement?.closest(".two-choice") != null;
-    panel.lookNotice = from === "notice" && look === "dark" ? { onUntil: Date.now() + LOOK_ON_MS } : null;
+    panel.lookNotice = from === "notice" && look === "light" ? { onUntil: Date.now() + LOOK_ON_MS } : null;
     paintLook();
     try {
       panel.settings = await host.setLook(look);
@@ -532,7 +533,7 @@ function shell(initial: Settings): void {
       // one-time line as it was, rather than a look that's gone at the next start.
       panel.lookNotice = notice;
     }
-    const shown = panel.settings.look ?? "light";
+    const shown = shownLook(panel.settings);
     applyLook(shown, true);
     paintLook();
     if (panel.view === "settings") {
@@ -559,10 +560,10 @@ function shell(initial: Settings): void {
               "div",
               { class: "notice-body wrap" },
               h("span", {}, "MesoVibe has a brighter look."),
-              button("Use dark", () => void setLook("dark", "notice"), "secondary", "look-use-dark"),
-              h("button", { class: "text-button", attrs: { type: "button", "data-key": "look-keep" }, on: { click: () => void setLook("light", "notice") } }, "Keep it"),
+              button("Try it", () => void setLook("light", "notice"), "secondary", "look-try"),
+              h("button", { class: "text-button", attrs: { type: "button", "data-key": "look-keep-dark" }, on: { click: () => void setLook("dark", "notice") } }, "Keep dark"),
             )
-          : h("div", { class: "notice-body" }, h("span", {}, "Dark look on. Change it in Settings > Display.")),
+          : h("div", { class: "notice-body" }, h("span", {}, "Light look on. Change it in Settings > Display.")),
     );
     // The line never takes focus on its own; a press that took its button away leaves it on the strip.
     if (hadFocus && !lookSlot.contains(document.activeElement)) strip.focus({ preventScroll: true });
@@ -1207,8 +1208,8 @@ function shell(initial: Settings): void {
 
   /** "Look: Light | Dark": a radio group, so arrow keys move between the two and pick as they go. */
   function lookSettings(): Node {
-    const look = panel.settings.look ?? "light";
-    // With no look saved yet (an install updated from before there was a choice), Light shows as
+    const look = shownLook(panel.settings);
+    // With no look saved yet (an install updated from before there was a choice), Dark shows as
     // chosen; picking it saves it, and ends the one-time line, like any other pick.
     const pick = (next: Look) => {
       if (next !== panel.settings.look) void setLook(next, "settings");

@@ -1,6 +1,6 @@
 // The panel's and the mini-HUD's look, put on the page before it's first drawn, from what the panel
-// last saved in this browser storage, so a player who chose Dark never sees a bright flash as a
-// window opens. The settings file holds the real choice: the panel corrects this from it as soon
+// or the mini-HUD last saved in this browser storage, so a player in Dark never sees a bright flash
+// as a window opens. The settings file holds the real choice: the panel corrects this from it as soon
 // as it has its settings, and the mini-HUD asks the app. Anything but "dark" is the Light look.
 // A plain script, not a module, so it runs before the stylesheet and the page's own code.
 (function () {

@@ -9,11 +9,12 @@
 // after a while), and `site` (a steady session for the website's pictures, on the game picture's
 // map: level 41, mesos every few kills, a Meat or a Lemon from the quick slots when HP or MP runs
 // low, loot sold at a shop once, no deaths; it reaches 39%, the game picture's EXP, about 47
-// minutes in), `updated` (an install set up before there was a choice of look: the strip's
-// one-time "brighter look" line shows), and `lookfail` (a look that can't be saved). The panel and the mini-HUD start in the Light look, or in
+// minutes in), `updated` (an install set up before there was a choice of look: it shows Dark, and the
+// strip's one-time "brighter look" line offers Light), and `lookfail` (a look that can't be saved). The panel and the mini-HUD start in the Light look, or in
 // Dark with `&look=dark`.
-// The mini-HUD page (hud.html) takes `grind`, `paused`, `learning`, `blocked`, and `site` (the summary
-// the panel's own `site` session last shared in this browser); the chat overlay page
+// The mini-HUD page (hud.html) takes `grind`, `paused`, `learning`, `blocked`, `site` (the summary
+// the panel's own `site` session last shared in this browser) and `updated` (Dark, as the app answers an
+// updated install with no look picked); the chat overlay page
 // (chat.html) takes `grind`; the price label page (label.html) takes `label`, `labelold`,
 // `labelnpc`, `labelwide`, `labelnew`, `labeluntradable`, `labelscrolled`, `labelabove`, `labelbelow`,
 // `labelmixed`, `labellearn` and `labelpick`. During play, whisper, party and friend lines arrive every few
@@ -163,7 +164,7 @@ export function mockHost(scenario: string): Host {
   const installs = { count: 0 };
   (window as unknown as { __mockInstalls: typeof installs }).__mockInstalls = installs;
   let settings: Settings = {
-    // `updated`: an install set up before there was a choice of look (the one-time line shows);
+    // `updated`: an install set up before there was a choice of look (Dark; the one-time line shows);
     // `first`: a first start. Any other starts in the look `?look=dark` asks for, or Light.
     firstRunDone: scenario !== "first",
     look: scenario === "updated" || scenario === "first" ? null : mockLook(),
@@ -624,7 +625,7 @@ export function mockHudHost(scenario: string): HudHost {
   }, 250);
   return {
     latestSummary: async () => (scenario === "site" ? sharedSummary() : summary),
-    look: async () => mockLook(),
+    look: async () => (scenario === "updated" ? "dark" : mockLook()),
     onStatus: async (handler) => statusHandlers.push(handler),
     // A panel open in another tab shares each new summary through browser storage.
     onSummary: async (handler) => {

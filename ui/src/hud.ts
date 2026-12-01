@@ -98,14 +98,15 @@ async function boot(): Promise<void> {
   const fullScreen = fullScreenWatch();
   paint(hud);
   // The look /look.js started with may be out of date; the app has the player's choice. A change
-  // heard while that answer is on its way is newer than the answer, so it wins.
+  // heard while that answer is on its way is newer than the answer, so it wins. The card keeps
+  // what it's told for the next time it opens, for a player who never opens the panel.
   let heard = false;
   void host.onLook((look) => {
     heard = true;
-    applyLook(look);
+    applyLook(look, true);
   });
   void host.look().then((look) => {
-    if (!heard) applyLook(look);
+    if (!heard) applyLook(look, true);
   });
   void host.onStatus((status) => {
     hud.status = status;
