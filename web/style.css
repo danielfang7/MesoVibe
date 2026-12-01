@@ -444,9 +444,8 @@ h1 {
   grid-column: 1 / -1;
 }
 
-/* The slot for the clip of the price label on real tooltips. Until it is recorded it holds a
-   still: a real tooltip with the label under it, shown at whole-number scale so its pixels stay
-   sharp. */
+/* The clip of the price label on real tooltips. Before it plays, and for visitors who ask for less
+   motion, it shows its first frame. */
 .clip {
   position: relative;
   width: min(100%, 672px);
@@ -455,19 +454,16 @@ h1 {
   border-radius: 4px;
   background: #000;
 }
-.clip img,
 .clip video {
   display: block;
   width: 100%;
   height: auto;
 }
-.clip .pixel {
-  image-rendering: pixelated;
-}
+/* Top right, over the sky: the tooltips and labels sit lower, so the button never covers a price. */
 .clip-pause {
   position: absolute;
+  top: 10px;
   right: 10px;
-  bottom: 10px;
   min-width: 44px;
   min-height: 44px;
   padding: 0 12px;
@@ -893,9 +889,6 @@ h1 {
   .beside {
     border-inline: 0;
     border-radius: 0;
-  }
-  .clip .pixel {
-    image-rendering: auto;
   }
   /* Under the clip, not over it: the card would cover too much of a phone-width clip. */
   .hero-media {

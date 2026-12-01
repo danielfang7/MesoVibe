@@ -35,7 +35,7 @@ test("every file the website points at exists", () => {
   for (const page of PAGES) {
     const html = read(page);
     const refs = new Set();
-    for (const [, ref] of html.matchAll(/\s(?:src|href)="([^"]+)"/g)) refs.add(ref);
+    for (const [, ref] of html.matchAll(/\s(?:src|href|poster)="([^"]+)"/g)) refs.add(ref);
     for (const [, list] of html.matchAll(/\ssrcset="([^"]+)"/g)) {
       for (const candidate of list.split(",")) refs.add(candidate.trim().split(/\s+/)[0]);
     }
@@ -127,6 +127,26 @@ test("every app picture has a Dark-look twin of the same size", () => {
     assert.ok(existsSync(join(WEB, twin)), `missing ${twin}`);
     assert.ok(existsSync(join(WEB, light)), `missing ${light}`);
     assert.deepEqual(webpSize(join(WEB, twin)), webpSize(join(WEB, light)), `${twin} and ${light} differ in size`);
+  }
+});
+
+// Fails when the hero clip's still is a different size from the clip (the page would jump when it
+// starts playing), when the clip could make sound or open full screen on a phone, or when a clip file
+// grows past what a phone should download for an 8-second loop.
+test("the hero clip is silent, waits to load, matches its still and stays small", () => {
+  const html = read("index.html");
+  const video = html.match(/<video\s[^>]*>/)?.[0];
+  assert.ok(video, "the hero has a clip");
+  for (const flag of ["muted", "loop", "playsinline"]) assert.match(video, new RegExp(`\\s${flag}[\\s>]`), flag);
+  assert.match(video, /\spreload="none"/, "loads only once it's on screen");
+  const attr = (name) => video.match(new RegExp(`\\s${name}="([^"]+)"`))?.[1];
+  assert.deepEqual(webpSize(join(WEB, attr("poster"))), [Number(attr("width")), Number(attr("height"))], "the still is the clip's size");
+  const clip = html.slice(html.indexOf(video), html.indexOf("</video>"));
+  const files = [...clip.matchAll(/<source src="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(files.map((file) => file.split(".").pop()), ["webm", "mp4"], "WebM first, MP4 for the rest");
+  for (const file of files) {
+    const size = readFileSync(join(WEB, file)).length;
+    assert.ok(size < 600_000, `${file} is ${size} bytes`);
   }
 });
 
