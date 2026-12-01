@@ -206,6 +206,13 @@ document.addEventListener("DOMContentLoaded", function () {
     } catch {
       id = ""; // A broken address such as #%E0 names nothing.
     }
+    // The "Skip to content" link names the main column, not a page: keep the page that's showing,
+    // and its address, instead of falling back to the first page.
+    if (id === "main" && current) {
+      history.replaceState(null, "", "#" + current.id);
+      document.getElementById("main").focus({ preventScroll: true });
+      return;
+    }
     let target = id ? document.getElementById(id) : null;
     let page = target ? target.closest(".doc-page") : null;
     if (!page) {

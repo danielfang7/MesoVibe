@@ -4,16 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>MesoVibe: your MapleStory Classic World companion</title>
-  <meta name="description" content="Free, open-source companion for MapleStory Classic World. Free Market prices under item tooltips, EXP and loot tracking, whispers, party and friend chat in their own tabs, and more. It reads your screen and never touches the game.">
+  <meta name="description" content="Free, open-source companion for MapleStory Classic World. EXP per hour, Free Market prices under item tooltips from Cozy Markets, and your mesos and profit per hour. It only reads your screen and never touches the game.">
   <link rel="canonical" href="https://mesovibe.com/">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://mesovibe.com/">
   <meta property="og:title" content="MesoVibe">
   <meta property="og:description" content="A read-only companion for MapleStory Classic World. Free and open source.">
   <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#15202b">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/atkinson-hyperlegible-next.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="fonts/nunito.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
   <script type="application/ld+json">
   {
@@ -28,288 +29,455 @@
     "url": "https://mesovibe.com/"
   }
   </script>
+  <!-- The FAQ below, as search engines and AI answer tools read it. Built from the visible questions
+       and answers by `node scripts/faq-markup.mjs`; scripts/site-assets.test.mjs fails when they differ. -->
+  <script type="application/ld+json" id="faq-data">
+  {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "mainEntity": [
+      {
+        "@type": "Question",
+        "name": "Does MesoVibe collect my data?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "No. There's no account to sign up for, no ads and no tracking. MesoVibe doesn't send your chat, your EXP, your screen or anything about you to us or anyone else. The few things it keeps stay on your computer: Your settings. Your past sessions: EXP gained, mesos picked up and sold, potions drunk, time played and the maps you played. You can delete them anytime in Settings. The digits it has learned to read on the EXP bar and in your meso total, and the letters of item names in tooltips, so it can start reading right away next time. Small pictures of the map names it has read, cut from the minimap, so the panel can show which map a session was on. They stay when you delete your session history. For sessions from older versions, which counted items: each item's name, tab and NPC price, so those sessions can still list them. These stay when you delete your session history too. The latest Free Market prices, and the items you looked up last in the Prices tab. Chat is never saved. MesoVibe holds it only while it's open, and it's gone when you quit. MesoVibe goes online only to check for updates and download them, and a few times a day to download Free Market prices from mesovibe.com. Neither request carries anything about you or the game."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "What can MesoVibe see?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Only the MapleStory window. It can't see your other apps, your browser or your desktop. Inside the game, it reads a few spots: the EXP bar, the HP and MP numbers, the quick slots, the chat box, the map's name on the minimap, and your meso total while your inventory, an NPC shop or storage is open. With \"Prices next to item tooltips\" on, it also reads the name in the tooltip of the item you point at. It doesn't record video of your game. You can check this yourself: open \"What MesoVibe sees\" in the app to see exactly what it's reading right now."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Why does my Mac ask for Screen Recording permission?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "A Mac asks before any app can see another app's window. Streaming and screen-sharing apps ask for the same thing. MesoVibe uses it to see the MapleStory window and nothing else."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Will MesoVibe ask for my Nexon login?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Never. MesoVibe doesn't need your account, email or password. If something calling itself MesoVibe asks for your login, it's a fake trying to steal your account. Only download MesoVibe from this site or from our GitHub page."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Is MesoVibe safe to install?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Yes. MesoVibe is open source: all of its code is public on GitHub, so anyone can check what it does. The Mac version is signed and checked by Apple. On Windows, you may see a blue \"Windows protected your PC\" box the first time. Windows shows it for new apps that not many people have installed yet. Choose \"More info\", then \"Run anyway\". We're working on signing the Windows version so Windows can confirm it comes from us."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Will MesoVibe slow down my game?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "You shouldn't notice it. MesoVibe is built to stay out of your game's way: It's a small, separate app. It doesn't run inside the game. It glances at the game 4 times a second, not every time the game draws a new frame. Most of the time it copies only a strip along the bottom of the game, where the EXP bar, the HP and MP numbers, the quick slots and the chat box are. About once a second it copies the game's picture to look for your meso total, and more often while your inventory, a shop or storage is open, or while an item's tooltip is in view. After each map change and every 30 seconds, it copies it to read the map's name. It never copies your whole screen. When the game is minimized or closed, it stops looking and waits. If you ever do notice a slowdown, turn on Safe mode in Settings and tell us on GitHub."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "How big is MesoVibe?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "About 5 MB to download, the size of a photo from your phone. Many desktop apps carry a whole web browser inside them. MesoVibe uses the one already built into Windows and macOS, so it stays small."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Does MesoVibe run when I'm not playing?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Yes, quietly, so it can open when the game does. \"Open with MapleStory Classic\" starts out on: MesoVibe waits as a small icon by the clock on Windows, and in the Dock on a Mac, and appears when the game opens. While it waits, it only checks every couple of seconds for the game, which costs next to nothing. Turn that off in Settings, and MesoVibe runs only when you open it."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Which game sizes and screen modes work?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Windowed is the surest way to play with MesoVibe. You pick the size and the mode in the game's Options > Graphics. Windowed at any size: EXP tracking works on Windows and Mac. Full Screen at 1366×768: works on Windows and Mac. Full Screen at 1280×720 or 1024×768: works on a Mac. Not yet tested on Windows. Full Screen at 800×600: not yet tested. Your mesos, item prices and quick slots (for pot cost) are read at 1280×720 and 1366×768, and on Windows at 1920×1080 and 1920×1200 too. At other sizes the panel says what it can't read yet. On a Mac, only EXP tracking has been tested in Full Screen so far. With no room beside the game, as in Full Screen, a small card in a corner of the game shows your EXP per hour, time to level, mesos per hour and pot cost instead. On a Mac, click MesoVibe in the Dock to open the whole panel over the game; click back into the game to put it away. Pick your size and screen mode before you open MesoVibe. If you switch while it's running, EXP can stop counting: quit MesoVibe and open it again. If MesoVibe can't read the game at all, its card over the game says so. MesoVibe reads the game at its default UI Size."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Will using MesoVibe get me banned?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "We don't believe Nexon would ban anyone for using a read-only tool like MesoVibe, but we can't promise anything. What we can promise is how it works. Tools that get players banned generally change the game, look inside it, or play it for you. MesoVibe does none of that: It only looks at the game window, the way someone watching your stream would. It never changes the game or looks inside it. It never presses a key or clicks for you: no auto-potting, no macros, no botting. MesoVibe has no way to control the game at all. It never touches the connection between your game and Nexon's servers. It won't help with the Lie Detector, the game's anti-bot check. If Nexon ever asks us to remove a feature, we'll remove it. If you'd rather take no chances, turn on Safe mode in Settings. MesoVibe then stops looking at the game entirely, so EXP and loot tracking and chat tabs pause too."
+        }
+      }
+    ]
+  }
+  </script>
 </head>
 <body>
-  <header class="site-header wrap">
-    <a class="brand" href="/" aria-label="MesoVibe home">
-      <img class="mark" src="favicon.svg" alt="" width="36" height="36">
-      <span class="wordmark">MesoVibe</span>
-    </a>
-    <nav class="header-links" aria-label="Site">
-      <a class="header-link" href="/docs/">Docs</a>
-      <a class="header-link" href="#faq">FAQ</a>
-      <a class="header-link" href="https://github.com/danielfang7/MesoVibe">GitHub</a>
-    </nav>
-  </header>
+  <a class="skip-link" href="#main">Skip to content</a>
 
-  <main>
-  <!-- The sky behind the hero and the picture of MesoVibe beside the game (the header above it
-       sits on the sky's color). The clouds and hills are drawn here, not taken from the game. -->
-  <div class="sky">
-    <svg class="cloud-defs" aria-hidden="true" focusable="false"><defs><path id="cloud" d="M30 60a30 30 0 0 1 27-30 40 40 0 0 1 74-12 32 32 0 0 1 51 20 22 22 0 0 1 6 44H30a22 22 0 0 1 0-22z"/></defs></svg>
-    <svg class="cloud c1" viewBox="0 0 196 104" aria-hidden="true" focusable="false"><use href="#cloud"/></svg>
-    <svg class="cloud c2" viewBox="0 0 196 104" aria-hidden="true" focusable="false"><use href="#cloud"/></svg>
-    <svg class="cloud c3" viewBox="0 0 196 104" aria-hidden="true" focusable="false"><use href="#cloud"/></svg>
-    <svg class="cloud c4" viewBox="0 0 196 104" aria-hidden="true" focusable="false"><use href="#cloud"/></svg>
-    <svg class="hills" viewBox="0 0 1440 200" preserveAspectRatio="none" aria-hidden="true" focusable="false">
-      <path class="hill-back" d="M0 90C180 30 360 30 540 70s380 60 560 10 260-50 340-30V200H0z"/>
-      <path class="hill-front" d="M0 140c220-50 420-40 640-10s420 30 600-10 160-20 200-10V200H0z"/>
-    </svg>
+  <div class="ink">
+    <header class="site-header wrap">
+      <a class="brand" href="/" aria-label="MesoVibe home">
+        <img class="mark" src="favicon.svg" alt="" width="36" height="36">
+        <span class="wordmark">MesoVibe</span>
+      </a>
+      <nav class="header-links" aria-label="Site">
+        <a class="header-link" href="/docs/">Docs</a>
+        <a class="header-link" href="#faq">FAQ</a>
+        <a class="header-link" href="https://github.com/danielfang7/MesoVibe">GitHub</a>
+        <a class="button button-small header-download" href="#download">Download</a>
+      </nav>
+    </header>
 
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-text">
+        <h1 id="hero-title">Track EXP, check prices and count your profit</h1>
+        <p class="lede">Hover over any item for its price from Cozy Markets. MesoVibe only reads your screen and never touches the game.</p>
 
-      <section class="hero wrap" aria-labelledby="hero-title">
-        <h1 id="hero-title">Your MapleStory Classic World companion</h1>
-        <p class="lede">It reads your screen the way a stream viewer would. It never touches the game.</p>
-
-        <div class="actions">
-          <div class="downloads" id="downloads">
-            <!-- Stable "latest" links: each release must upload these exact file names. -->
-            <a class="button primary" data-os="windows" href="https://github.com/danielfang7/MesoVibe/releases/latest/download/MesoVibe-Setup.exe">
+        <!-- Stable "latest" links: each release must upload these exact file names. Without
+             JavaScript, Windows comes first, since most players are on Windows. -->
+        <div class="download-area" id="download" data-download>
+          <div class="download-choice">
+            <a class="button" data-os="windows" href="https://github.com/danielfang7/MesoVibe/releases/latest/download/MesoVibe-Setup.exe">
               <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M7 1h2v8.6l2.8-2.8 1.4 1.4L8 13.4 2.8 8.2l1.4-1.4L7 9.6V1zM2 14h12v2H2z"/></svg>
               Download for Windows
             </a>
-            <a class="button secondary" data-os="mac" href="https://github.com/danielfang7/MesoVibe/releases/latest/download/MesoVibe.dmg">
+            <a class="text-link" data-os="mac" href="https://github.com/danielfang7/MesoVibe/releases/latest/download/MesoVibe.dmg">
               <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M7 1h2v8.6l2.8-2.8 1.4 1.4L8 13.4 2.8 8.2l1.4-1.4L7 9.6V1zM2 14h12v2H2z"/></svg>
               Download for macOS
             </a>
           </div>
-          <script src="main.js"></script>
-          <a class="source-link" href="https://github.com/danielfang7/MesoVibe">
-            <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
-            Read the source on GitHub
-          </a>
         </div>
-        <p class="meta">Free and open source · Windows 10 or 11 · macOS 12.3 or later</p>
-      </section>
+        <!-- The version and date are written in at each release; web/main.js checks /api/release
+             and updates them if a newer release is out. -->
+        <p class="facts"><span data-release-version>0.9.0</span>, released <time data-release-date datetime="2026-11-28">Nov 28</time> · <a href="https://github.com/danielfang7/MesoVibe">Free and open source</a> · Windows 10/11, macOS 12.3+</p>
 
-      <figure class="beside-figure wrap" aria-labelledby="beside-caption">
-        <!-- The game and the panel at their real sizes side by side (1366 and 360 px wide), scaled
-             together. The spot positions are percentages of the 1366×768 game picture. -->
-        <div class="beside">
-          <div class="beside-game">
-            <img src="img/game-1366.webp" srcset="img/game-800.webp 800w, img/game-1366.webp 1366w" sizes="(max-width: 720px) calc(100vw - 32px), (max-width: 1296px) calc((100vw - 56px) * 0.79), 937px" width="1366" height="768" decoding="async" alt="MapleStory Classic World on East Rocky Mountain V: a character on a cliff ledge with monsters nearby. Outlines mark three spots MesoVibe reads: the map's name on the minimap, the chat box and the EXP bar.">
-            <span class="spot spot-map" aria-hidden="true"><span class="spot-label">Map name</span></span>
-            <span class="spot spot-chat" aria-hidden="true"><span class="spot-label">Chat</span></span>
-            <span class="spot spot-exp" aria-hidden="true"><span class="spot-label">EXP</span></span>
+        <!-- What a download area shows on a phone or tablet, and after a download starts. web/main.js
+             copies these in; the text lives here so it can change without touching the script. -->
+        <template id="phone-note">
+          <div class="download-phone">
+            <p>MesoVibe runs on a Windows PC or a Mac. Open mesovibe.com there to download.</p>
+            <button type="button" class="button" data-copy-link>Copy link</button>
+            <p class="phone-links">Or download for <a href="https://github.com/danielfang7/MesoVibe/releases/latest/download/MesoVibe-Setup.exe">Windows</a> or <a href="https://github.com/danielfang7/MesoVibe/releases/latest/download/MesoVibe.dmg">macOS</a>.</p>
+            <p class="sr-only" aria-live="polite" data-copy-status></p>
           </div>
-          <div class="beside-panel">
-            <img src="img/panel-720.webp" srcset="img/panel-360.webp 360w, img/panel-720.webp 720w" sizes="(max-width: 720px) calc(100vw - 32px), (max-width: 1296px) calc((100vw - 56px) * 0.21), 247px" width="360" height="768" decoding="async" alt="The MesoVibe panel beside the game: 149K EXP per hour, level 41 to 42 in 1 hour 27 minutes, 39.48% of the way there. This session on East Rocky Mountain V: 46 minutes played, 116,293 EXP gained. Loot: 69K mesos per hour, 53,797 mesos picked up and 8,460 from loot sold. Potions cost 17.5K mesos per hour.">
+        </template>
+        <template id="steps-windows">
+          <div class="download-steps" data-steps="windows">
+            <h3 tabindex="-1">Downloading MesoVibe-Setup.exe</h3>
+            <ol>
+              <li>Open it.</li>
+              <li>If Windows says “Windows protected your PC”, choose More info, then Run anyway. <a href="#safe-to-install">Why?</a></li>
+              <li>Open the game: MesoVibe appears beside it.</li>
+            </ol>
+            <p class="again"><a data-os="windows" href="https://github.com/danielfang7/MesoVibe/releases/latest/download/MesoVibe-Setup.exe">Download again</a></p>
           </div>
+        </template>
+        <template id="steps-mac">
+          <div class="download-steps" data-steps="mac">
+            <h3 tabindex="-1">Downloading MesoVibe.dmg</h3>
+            <ol>
+              <li>Open it and drag MesoVibe to Applications.</li>
+              <li>Open MesoVibe and allow Screen Recording: it reads the game window only. <a href="#mac-permission">Why?</a></li>
+              <li>Open the game: MesoVibe appears beside it.</li>
+            </ol>
+            <p class="again"><a data-os="mac" href="https://github.com/danielfang7/MesoVibe/releases/latest/download/MesoVibe.dmg">Download again</a></p>
+          </div>
+        </template>
+        <script src="main.js"></script>
+      </div>
+
+      <!-- The price label on a real tooltip, and MesoVibe's EXP card. The tooltip is a real game
+           picture; the card is a picture of the app drawn over it, as it floats over the game. -->
+      <figure class="hero-media" aria-labelledby="hero-caption">
+        <div class="clip" data-clip>
+          <img class="pixel" src="img/price-kumbi.webp" width="672" height="392" decoding="async" alt="An item tooltip in the game for Kumbi Throwing Stars, with MesoVibe's label under it: usually 850K mesos on Windia, up 7% this week. Prices from Cozy Markets.">
         </div>
-        <figcaption id="beside-caption">
-          <span class="caption-lead">MesoVibe sits beside the game and reads a few spots of its window, like the three outlined. <a href="#what-it-sees">See everything it reads</a></span>
-          <span class="caption-credit">A real game picture from MapleStory Classic World by Nexon, with names and chat blurred, beside a screenshot of MesoVibe. The session in it is an example.</span>
-        </figcaption>
+        <picture>
+          <source srcset="img/hud-card-dark.webp" media="(prefers-color-scheme: dark)">
+          <img class="hero-card" src="img/hud-card.webp" width="304" height="194" decoding="async" alt="MesoVibe's EXP card for an example session at level 41, 39.39% of the way to 42: 150K EXP per hour over the last 5 minutes, 70.2K mesos per hour, level 42 in 1 hour 27 minutes; 149K EXP per hour overall, 116K EXP this session and 17.3K mesos per hour on potions.">
+        </picture>
+        <figcaption id="hero-caption">MesoVibe's price label under a real game tooltip, and its EXP card. The session is an example.</figcaption>
       </figure>
+    </section>
   </div>
 
-  <div class="content">
-    <section class="feature feature-lead card wrap-card" aria-labelledby="exp-title">
-      <div class="feature-text">
-        <p class="tag tag-sky">EXP</p>
-        <h2 id="exp-title">Track your EXP</h2>
-        <p>See your EXP per hour, the time to your next level, and how every session went.</p>
-        <a class="more-link" href="/docs/#exp">How EXP tracking works</a>
+  <main id="main">
+    <section class="band band-sky" aria-labelledby="beside-title">
+      <div class="wrap">
+        <div class="band-head">
+          <h2 id="beside-title">Sits beside the game</h2>
+          <p>MesoVibe reads a few spots of the game window, like the three outlined, and shows what they add up to in a panel beside it.</p>
+        </div>
+        <figure class="beside-figure" aria-labelledby="beside-caption">
+          <!-- The game and the panel at their real sizes side by side (1366 and 360 px wide), scaled
+               together. The spot positions are percentages of the 1366×768 game picture. -->
+          <div class="beside">
+            <div class="beside-game">
+              <img src="img/game-1366.webp" srcset="img/game-800.webp 800w, img/game-1366.webp 1366w" sizes="(max-width: 720px) 100vw, (max-width: 1248px) calc((100vw - 48px) * 0.79), 948px" width="1366" height="768" loading="lazy" decoding="async" alt="MapleStory Classic World on East Rocky Mountain V: a character on a cliff ledge with monsters nearby. Outlines mark three spots MesoVibe reads: the map's name on the minimap, the chat box and the EXP bar.">
+              <span class="spot spot-map" aria-hidden="true"><span class="spot-label">Map name</span></span>
+              <span class="spot spot-chat" aria-hidden="true"><span class="spot-label">Chat</span></span>
+              <span class="spot spot-exp" aria-hidden="true"><span class="spot-label">EXP</span></span>
+            </div>
+            <div class="beside-panel">
+              <picture>
+                <source media="(prefers-color-scheme: dark)" srcset="img/panel-360-dark.webp 360w, img/panel-720-dark.webp 720w" sizes="(max-width: 720px) 100vw, (max-width: 1248px) calc((100vw - 48px) * 0.21), 250px">
+                <img src="img/panel-720.webp" srcset="img/panel-360.webp 360w, img/panel-720.webp 720w" sizes="(max-width: 720px) 100vw, (max-width: 1248px) calc((100vw - 48px) * 0.21), 250px" width="360" height="768" loading="lazy" decoding="async" alt="The MesoVibe panel beside the game, for an example session: 149K EXP per hour, level 41 to 42 in 1 hour 27 minutes, 39.39% of the way there. This session on East Rocky Mountain V: 46 minutes played, 116,006 EXP gained. Loot: 70.2K mesos per hour, 54,544 mesos picked up and 8,460 from loot sold. Potions cost 17.3K mesos per hour.">
+              </picture>
+            </div>
+          </div>
+          <figcaption id="beside-caption">
+            <span class="caption-lead"><a href="#what-it-sees">See everything it reads</a></span>
+            A real game picture from MapleStory Classic World by Nexon, with names and chat blurred, beside a picture of MesoVibe. The session in it is an example.
+          </figcaption>
+        </figure>
       </div>
-      <img class="shot shot-exp" src="img/exp-strip.webp" width="312" height="244" loading="lazy" decoding="async" alt="The session strip at the top of the panel: 149K EXP per hour, level 41 to 42 in 1 hour 27 minutes, 39.48% of the way there, with Pause, Reset and End buttons.">
     </section>
 
-    <div class="feature-pair wrap-card">
-      <section class="feature card" aria-labelledby="price-title">
-        <figure class="shot-figure">
-          <img class="shot" src="img/price-kumbi.webp" width="336" height="196" loading="lazy" decoding="async" alt="An item tooltip in the game for Kumbi Throwing Stars, with MesoVibe's label under it: usually 850K mesos on Windia, up 7% this week. Prices from Cozy Markets.">
-          <figcaption>A real game tooltip with MesoVibe's label under it. The price is Windia's; the week's move is an example.</figcaption>
-        </figure>
+    <section class="band" aria-labelledby="exp-title">
+      <div class="wrap feature">
+        <div class="feature-media">
+          <picture>
+            <source srcset="img/exp-strip-dark.webp" media="(prefers-color-scheme: dark)">
+            <img src="img/exp-strip.webp" width="312" height="212" loading="lazy" decoding="async" alt="The session strip at the top of the panel: 149K EXP per hour, level 41 to 42 in 1 hour 27 minutes, 39.39% of the way there, with Pause, Reset and End buttons.">
+          </picture>
+        </div>
         <div class="feature-text">
-          <p class="tag tag-orange">Prices</p>
+          <h2 id="exp-title">Track your EXP</h2>
+          <p>See your EXP per hour, the time to your next level, and how every session went.</p>
+          <a class="more-link" href="/docs/#exp">How EXP tracking works</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="band band-sky" aria-labelledby="price-title">
+      <div class="wrap feature flip">
+        <div class="feature-media">
+          <picture>
+            <source srcset="img/prices-tab-dark.webp" media="(prefers-color-scheme: dark)">
+            <img src="img/prices-tab.webp" width="312" height="353" loading="lazy" decoding="async" alt="The Prices tab for Ilbi Throwing Stars on Windia: usually 21M mesos, up 8% from a week ago, with a 30-day chart between 17.8M and 21.4M.">
+          </picture>
+          <p class="shot-caption">The Prices tab, with example prices.</p>
+        </div>
+        <div class="feature-text">
           <h2 id="price-title">Check Free Market prices</h2>
-          <p>Point at an item and its usual Free Market price shows up right under the game's tooltip, with how much it moved this week. Prices come from <a href="https://cozy.markets">Cozy Markets</a>, for Windia or Zenith.</p>
+          <p>Point at an item and its usual Free Market price shows up under the game's tooltip. Prices come from <a href="https://cozy.markets">Cozy Markets</a>, for Windia or Zenith.</p>
           <a class="more-link" href="/docs/#prices">How prices work</a>
         </div>
-      </section>
+      </div>
+    </section>
 
-      <section class="feature card" aria-labelledby="loot-title">
-        <img class="shot" src="img/loot-block.webp" width="312" height="231" loading="lazy" decoding="async" alt="The panel's Loot section: 69K mesos per hour, mesos read just now, 53,797 mesos picked up, 8,460 from loot sold, a profit of 62,257, and 62.3K per hour after 17.5K per hour on potions.">
-        <div class="feature-text">
-          <p class="tag tag-green">Loot</p>
-          <h2 id="loot-title">Track your loot</h2>
-          <p>See the mesos you pick up per hour, what shops pay for your loot and what you spend on potions. The Loot tab keeps every session with its map, so you can see which one pays best.</p>
-          <a class="more-link" href="/docs/#loot">How loot tracking works</a>
-        </div>
-      </section>
-    </div>
-
-    <section class="feature feature-lead flip card wrap-card" aria-labelledby="chat-title">
-      <div class="panel mock-chat" role="group" aria-label="Example of the Chat view">
-          <p class="panel-label" aria-hidden="true">Chat</p>
-          <div class="tabs" role="tablist" aria-label="Chat types">
-            <button type="button" class="tab" role="tab" id="tab-whispers" aria-controls="chat-whispers" aria-selected="true">Whispers</button>
-            <button type="button" class="tab" role="tab" id="tab-party" aria-controls="chat-party" aria-selected="false" tabindex="-1">Party <span class="count">3<span class="sr-only"> unread</span></span></button>
-            <button type="button" class="tab" role="tab" id="tab-friends" aria-controls="chat-friends" aria-selected="false" tabindex="-1">Friends <span class="count">1<span class="sr-only"> unread</span></span></button>
+    <section class="band" aria-labelledby="loot-title">
+      <div class="wrap">
+        <div class="feature">
+          <div class="feature-media">
+            <picture>
+              <source srcset="img/loot-block-dark.webp" media="(prefers-color-scheme: dark)">
+              <img src="img/loot-block.webp" width="312" height="227" loading="lazy" decoding="async" alt="The panel's Loot section: 70.2K mesos per hour, mesos read just now, 54,544 mesos picked up, 8,460 from loot sold, a profit of 63,004, and 63.8K per hour after 17.3K per hour on potions.">
+            </picture>
           </div>
-          <div class="chat-body">
-            <ol class="chat-lines" id="chat-whispers" role="tabpanel" aria-labelledby="tab-whispers">
-              <li><span class="who">Fernwick&gt;&gt;</span> still need one more for the ant tunnel?</li>
-              <li><span class="who">Fernwick&gt;&gt;</span> i can bring pots</li>
-              <li><span class="who">Fernwick&lt;&lt;</span> yes! omw, ch 4</li>
-              <li><span class="who">Quillbeck&gt;&gt;</span> thanks for the party earlier</li>
-            </ol>
-            <ol class="chat-lines" id="chat-party" role="tabpanel" aria-labelledby="tab-party" hidden>
-              <li><span class="who">Sorrelbee :</span> pots ready, heading left</li>
-              <li><span class="who">Fernwick :</span> need 2 more horns for my quest</li>
-              <li><span class="who">Thistlewren :</span> brb 1 min</li>
-              <li><span class="who">Sorrelbee :</span> np, we'll hold the spot</li>
-            </ol>
-            <ol class="chat-lines" id="chat-friends" role="tabpanel" aria-labelledby="tab-friends" hidden>
-              <li><span class="who">Mossbell :</span> anyone up for a party quest tonight?</li>
-              <li><span class="who">Tinkerfern :</span> i'm in after dinner</li>
-              <li><span class="who">Mossbell :</span> 8pm, ch 2</li>
-              <li><span class="who">Quillbeck :</span> count me in</li>
-            </ol>
+          <div class="feature-text">
+            <h2 id="loot-title">Count your profit</h2>
+            <p>See the mesos you make per hour, what shops pay for your loot and what you spend on potions, map by map.</p>
+            <a class="more-link" href="/docs/#loot">How loot tracking works</a>
           </div>
         </div>
-      <div class="feature-text">
-        <p class="tag tag-pink">Chat</p>
-        <h2 id="chat-title">Never miss a whisper</h2>
-          <p>Megaphones and crowded towns bury the messages meant for you. MesoVibe pulls whispers, party chat and friend chat out of the game's chat box and gives each one its own tab.</p>
-          <ul class="points">
-            <li>Each tab counts what came in while you were away.</li>
-            <li>An optional overlay at the edge of the game shows the newest messages. Clicks pass straight through it.</li>
-            <li>Chat stays in memory on your computer and is gone when you quit.</li>
-          </ul>
+        <div class="chat-row">
+          <h3>Never miss a whisper</h3>
+          <p>Whispers, party chat and friend chat each get their own tab.</p>
           <a class="more-link" href="/docs/#chat">How chat tabs work</a>
+        </div>
       </div>
     </section>
 
-    <section class="faq card wrap-card" id="faq" aria-labelledby="faq-title">
-      <h2 id="faq-title">Common questions</h2>
-
-      <!-- Every answer here must stay true of the shipped app. Change the copy when the app changes. -->
-      <div class="faq-group">
-        <h3>Privacy and safety</h3>
-        <details>
-          <summary><span>Does MesoVibe collect my data?</span><svg class="faq-marker" viewBox="0 0 16 16" aria-hidden="true"><rect class="h" x="2" y="7" width="12" height="2"/><rect class="v" x="7" y="2" width="2" height="12"/></svg></summary>
-          <div class="answer">
-            <p>No. There's no account to sign up for, no ads and no tracking. MesoVibe doesn't send your chat, your EXP, your screen or anything about you to us or anyone else.</p>
-            <p>The few things it keeps stay on your computer:</p>
-            <ul class="points">
-              <li>Your settings.</li>
-              <li>Your past sessions: EXP gained, mesos picked up and sold, potions drunk, time played and the maps you played. You can delete them anytime in Settings.</li>
-              <li>The digits it has learned to read on the EXP bar and in your meso total, and the letters of item names in tooltips, so it can start reading right away next time.</li>
-              <li>Small pictures of the map names it has read, cut from the minimap, so the panel can show which map a session was on. They stay when you delete your session history.</li>
-              <li>For sessions from older versions, which counted items: each item's name, tab and NPC price, so those sessions can still list them. These stay when you delete your session history too.</li>
-              <li>The latest Free Market prices, and the items you looked up last in the Prices tab.</li>
-            </ul>
-            <p>Chat is never saved. MesoVibe holds it only while it's open, and it's gone when you quit. MesoVibe goes online only to check for updates and download them, and a few times a day to download Free Market prices from mesovibe.com. Neither request carries anything about you or the game.</p>
-          </div>
-        </details>
-        <details id="what-it-sees">
-          <summary><span>What can MesoVibe see?</span><svg class="faq-marker" viewBox="0 0 16 16" aria-hidden="true"><rect class="h" x="2" y="7" width="12" height="2"/><rect class="v" x="7" y="2" width="2" height="12"/></svg></summary>
-          <div class="answer">
-            <p>Only the MapleStory window. It can't see your other apps, your browser or your desktop.</p>
-            <p>Inside the game, it reads a few spots: the EXP bar, the HP and MP numbers, the quick slots, the chat box, the map's name on the minimap, and your meso total while your inventory, an NPC shop or storage is open. With "Prices next to item tooltips" on, it also reads the name in the tooltip of the item you point at. It doesn't record video of your game.</p>
-            <p>You can check this yourself: open "What MesoVibe sees" in the app to see exactly what it's reading right now.</p>
-          </div>
-        </details>
-        <details>
-          <summary><span>Why does my Mac ask for Screen Recording permission?</span><svg class="faq-marker" viewBox="0 0 16 16" aria-hidden="true"><rect class="h" x="2" y="7" width="12" height="2"/><rect class="v" x="7" y="2" width="2" height="12"/></svg></summary>
-          <div class="answer">
-            <p>A Mac asks before any app can see another app's window. Streaming and screen-sharing apps ask for the same thing. MesoVibe uses it to see the MapleStory window and nothing else.</p>
-          </div>
-        </details>
-        <details>
-          <summary><span>Will MesoVibe ask for my Nexon login?</span><svg class="faq-marker" viewBox="0 0 16 16" aria-hidden="true"><rect class="h" x="2" y="7" width="12" height="2"/><rect class="v" x="7" y="2" width="2" height="12"/></svg></summary>
-          <div class="answer">
-            <p>Never. MesoVibe doesn't need your account, email or password. If something calling itself MesoVibe asks for your login, it's a fake trying to steal your account.</p>
-            <p>Only download MesoVibe from this site or from our <a href="https://github.com/danielfang7/MesoVibe">GitHub page</a>.</p>
-          </div>
-        </details>
-        <details>
-          <summary><span>Is MesoVibe safe to install?</span><svg class="faq-marker" viewBox="0 0 16 16" aria-hidden="true"><rect class="h" x="2" y="7" width="12" height="2"/><rect class="v" x="7" y="2" width="2" height="12"/></svg></summary>
-          <div class="answer">
-            <p>Yes. MesoVibe is open source: all of its code is <a href="https://github.com/danielfang7/MesoVibe">public on GitHub</a>, so anyone can check what it does. The Mac version is signed and checked by Apple.</p>
-            <p>On Windows, you may see a blue "Windows protected your PC" box the first time. Windows shows it for new apps that not many people have installed yet. Choose "More info", then "Run anyway". We're working on signing the Windows version so Windows can confirm it comes from us.</p>
-          </div>
-        </details>
-      </div>
-
-      <div class="faq-group">
-        <h3>Performance</h3>
-        <details>
-          <summary><span>Will MesoVibe slow down my game?</span><svg class="faq-marker" viewBox="0 0 16 16" aria-hidden="true"><rect class="h" x="2" y="7" width="12" height="2"/><rect class="v" x="7" y="2" width="2" height="12"/></svg></summary>
-          <div class="answer">
-            <p>You shouldn't notice it. MesoVibe is built to stay out of your game's way:</p>
-            <ul class="points">
-              <li>It's a small, separate app. It doesn't run inside the game.</li>
-              <li>It glances at the game 4 times a second, not every time the game draws a new frame.</li>
-              <li>Most of the time it copies only a strip along the bottom of the game, where the EXP bar, the HP and MP numbers, the quick slots and the chat box are. About once a second it copies the game's picture to look for your meso total, and more often while your inventory, a shop or storage is open, or while an item's tooltip is in view. After each map change and every 30 seconds, it copies it to read the map's name. It never copies your whole screen.</li>
-              <li>When the game is minimized or closed, it stops looking and waits.</li>
-            </ul>
-            <p>If you ever do notice a slowdown, turn on Safe mode in Settings and <a href="https://github.com/danielfang7/MesoVibe/issues">tell us on GitHub</a>.</p>
-          </div>
-        </details>
-        <details>
-          <summary><span>How big is MesoVibe?</span><svg class="faq-marker" viewBox="0 0 16 16" aria-hidden="true"><rect class="h" x="2" y="7" width="12" height="2"/><rect class="v" x="7" y="2" width="2" height="12"/></svg></summary>
-          <div class="answer">
-            <p>About 5 MB to download, the size of a photo from your phone.</p>
-            <p>Many desktop apps carry a whole web browser inside them. MesoVibe uses the one already built into Windows and macOS, so it stays small.</p>
-          </div>
-        </details>
-        <details>
-          <summary><span>Does MesoVibe run when I'm not playing?</span><svg class="faq-marker" viewBox="0 0 16 16" aria-hidden="true"><rect class="h" x="2" y="7" width="12" height="2"/><rect class="v" x="7" y="2" width="2" height="12"/></svg></summary>
-          <div class="answer">
-            <p>Yes, quietly, so it can open when the game does. "Open with MapleStory Classic" starts out on: MesoVibe waits as a small icon by the clock on Windows, and in the Dock on a Mac, and appears when the game opens. While it waits, it only checks every couple of seconds for the game, which costs next to nothing.</p>
-            <p>Turn that off in Settings, and MesoVibe runs only when you open it.</p>
-          </div>
-        </details>
-      </div>
-
-      <div class="faq-group">
-        <h3>Game settings</h3>
-        <details id="game-settings">
-          <summary><span>Which game sizes and screen modes work?</span><svg class="faq-marker" viewBox="0 0 16 16" aria-hidden="true"><rect class="h" x="2" y="7" width="12" height="2"/><rect class="v" x="7" y="2" width="2" height="12"/></svg></summary>
-          <div class="answer">
-            <p>Windowed is the surest way to play with MesoVibe. You pick the size and the mode in the game's Options &gt; Graphics.</p>
-            <ul class="points">
-              <li>Windowed at any size: EXP tracking works on Windows and Mac.</li>
-              <li>Full Screen at 1366×768: works on Windows and Mac.</li>
-              <li>Full Screen at 1280×720 or 1024×768: works on a Mac. Not yet tested on Windows.</li>
-              <li>Full Screen at 800×600: not yet tested.</li>
-            </ul>
-            <p>Your mesos, item prices and quick slots (for pot cost) are read at 1280×720 and 1366×768, and on Windows at 1920×1080 and 1920×1200 too. At other sizes the panel says what it can't read yet.</p>
-            <p>On a Mac, only EXP tracking has been tested in Full Screen so far.</p>
-            <p>With no room beside the game, as in Full Screen, a small card in a corner of the game shows your EXP per hour, time to level, mesos per hour and pot cost instead. On a Mac, click MesoVibe in the Dock to open the whole panel over the game; click back into the game to put it away.</p>
-            <p>Pick your size and screen mode before you open MesoVibe. If you switch while it's running, EXP can stop counting: quit MesoVibe and open it again. If MesoVibe can't read the game at all, its card over the game says so.</p>
-            <p>MesoVibe reads the game at its default UI Size.</p>
-          </div>
-        </details>
-      </div>
-
-      <div class="faq-group">
-        <h3>Bans and fair play</h3>
-        <details>
-          <summary><span>Will using MesoVibe get me banned?</span><svg class="faq-marker" viewBox="0 0 16 16" aria-hidden="true"><rect class="h" x="2" y="7" width="12" height="2"/><rect class="v" x="7" y="2" width="2" height="12"/></svg></summary>
-          <div class="answer">
-            <p>We don't believe Nexon would ban anyone for using a read-only tool like MesoVibe, but we can't promise anything.</p>
-            <p>What we can promise is how it works. Tools that get players banned generally change the game, look inside it, or play it for you. MesoVibe does none of that:</p>
-            <ul class="points">
-              <li>It only looks at the game window, the way someone watching your stream would. It never changes the game or looks inside it.</li>
-              <li>It never presses a key or clicks for you: no auto-potting, no macros, no botting. MesoVibe has no way to control the game at all.</li>
-              <li>It never touches the connection between your game and Nexon's servers.</li>
-              <li>It won't help with the Lie Detector, the game's anti-bot check.</li>
-            </ul>
-            <p>If Nexon ever asks us to remove a feature, we'll remove it. If you'd rather take no chances, turn on Safe mode in Settings. MesoVibe then stops looking at the game entirely, so EXP and loot tracking and chat tabs pause too.</p>
-          </div>
-        </details>
+    <section class="ink readonly" aria-labelledby="readonly-title">
+      <div class="wrap">
+        <div class="band-head">
+          <h2 id="readonly-title">Read-only by design</h2>
+          <p>MesoVibe looks at the game window the way a stream viewer would. That's all it can do.</p>
+        </div>
+        <ul class="promises">
+          <li>
+            <h3>Never presses a key</h3>
+            <p>No auto-potting, no macros, no botting. MesoVibe has no way to control the game.</p>
+          </li>
+          <li>
+            <h3>Never looks inside the game</h3>
+            <p>It never reads or changes the game's memory or files, and never injects anything into it.</p>
+          </li>
+          <li>
+            <h3>Never touches the connection</h3>
+            <p>It leaves everything between your game and Nexon's servers alone.</p>
+          </li>
+        </ul>
+        <p class="readonly-close">
+          <span>No login. Nothing uploaded.</span>
+          <a class="text-link" href="https://github.com/danielfang7/MesoVibe">Read the source on GitHub</a>
+        </p>
       </div>
     </section>
-  </div>
+
+    <section class="band faq" id="faq" aria-labelledby="faq-title">
+      <div class="wrap">
+        <h2 id="faq-title">Common questions</h2>
+
+        <!-- Every answer here must stay true of the shipped app. Change the copy when the app changes. -->
+        <div class="faq-list">
+          <div class="faq-group">
+            <h3>Privacy and safety</h3>
+            <details>
+              <summary><span>Does MesoVibe collect my data?</span><svg class="faq-marker" viewBox="0 0 16 16" aria-hidden="true"><rect class="h" x="2" y="7" width="12" height="2"/><rect class="v" x="7" y="2" width="2" height="12"/></svg></summary>
+              <div class="answer">
+                <p>No. There's no account to sign up for, no ads and no tracking. MesoVibe doesn't send your chat, your EXP, your screen or anything about you to us or anyone else.</p>
+                <p>The few things it keeps stay on your computer:</p>
+                <ul class="points">
+                  <li>Your settings.</li>
+                  <li>Your past sessions: EXP gained, mesos picked up and sold, potions drunk, time played and the maps you played. You can delete them anytime in Settings.</li>
+                  <li>The digits it has learned to read on the EXP bar and in your meso total, and the letters of item names in tooltips, so it can start reading right away next time.</li>
+                  <li>Small pictures of the map names it has read, cut from the minimap, so the panel can show which map a session was on. They stay when you delete your session history.</li>
+                  <li>For sessions from older versions, which counted items: each item's name, tab and NPC price, so those sessions can still list them. These stay when you delete your session history too.</li>
+                  <li>The latest Free Market prices, and the items you looked up last in the Prices tab.</li>
+                </ul>
+                <p>Chat is never saved. MesoVibe holds it only while it's open, and it's gone when you quit. MesoVibe goes online only to check for updates and download them, and a few times a day to download Free Market prices from mesovibe.com. Neither request carries anything about you or the game.</p>
+              </div>
+            </details>
+            <details id="what-it-sees">
+              <summary><span>What can MesoVibe see?</span><svg class="faq-marker" viewBox="0 0 16 16" aria-hidden="true"><rect class="h" x="2" y="7" width="12" height="2"/><rect class="v" x="7" y="2" width="2" height="12"/></svg></summary>
+              <div class="answer">
+                <p>Only the MapleStory window. It can't see your other apps, your browser or your desktop.</p>
+                <p>Inside the game, it reads a few spots: the EXP bar, the HP and MP numbers, the quick slots, the chat box, the map's name on the minimap, and your meso total while your inventory, an NPC shop or storage is open. With "Prices next to item tooltips" on, it also reads the name in the tooltip of the item you point at. It doesn't record video of your game.</p>
+                <p>You can check this yourself: open "What MesoVibe sees" in the app to see exactly what it's reading right now.</p>
+              </div>
+            </details>
+            <details id="mac-permission">
+              <summary><span>Why does my Mac ask for Screen Recording permission?</span><svg class="faq-marker" viewBox="0 0 16 16" aria-hidden="true"><rect class="h" x="2" y="7" width="12" height="2"/><rect class="v" x="7" y="2" width="2" height="12"/></svg></summary>
+              <div class="answer">
+                <p>A Mac asks before any app can see another app's window. Streaming and screen-sharing apps ask for the same thing. MesoVibe uses it to see the MapleStory window and nothing else.</p>
+              </div>
+            </details>
+            <details>
+              <summary><span>Will MesoVibe ask for my Nexon login?</span><svg class="faq-marker" viewBox="0 0 16 16" aria-hidden="true"><rect class="h" x="2" y="7" width="12" height="2"/><rect class="v" x="7" y="2" width="2" height="12"/></svg></summary>
+              <div class="answer">
+                <p>Never. MesoVibe doesn't need your account, email or password. If something calling itself MesoVibe asks for your login, it's a fake trying to steal your account.</p>
+                <p>Only download MesoVibe from this site or from our <a href="https://github.com/danielfang7/MesoVibe">GitHub page</a>.</p>
+              </div>
+            </details>
+            <details id="safe-to-install">
+              <summary><span>Is MesoVibe safe to install?</span><svg class="faq-marker" viewBox="0 0 16 16" aria-hidden="true"><rect class="h" x="2" y="7" width="12" height="2"/><rect class="v" x="7" y="2" width="2" height="12"/></svg></summary>
+              <div class="answer">
+                <p>Yes. MesoVibe is open source: all of its code is <a href="https://github.com/danielfang7/MesoVibe">public on GitHub</a>, so anyone can check what it does. The Mac version is signed and checked by Apple.</p>
+                <p>On Windows, you may see a blue "Windows protected your PC" box the first time. Windows shows it for new apps that not many people have installed yet. Choose "More info", then "Run anyway". We're working on signing the Windows version so Windows can confirm it comes from us.</p>
+              </div>
+            </details>
+          </div>
+
+          <div class="faq-group">
+            <h3>Performance</h3>
+            <details>
+              <summary><span>Will MesoVibe slow down my game?</span><svg class="faq-marker" viewBox="0 0 16 16" aria-hidden="true"><rect class="h" x="2" y="7" width="12" height="2"/><rect class="v" x="7" y="2" width="2" height="12"/></svg></summary>
+              <div class="answer">
+                <p>You shouldn't notice it. MesoVibe is built to stay out of your game's way:</p>
+                <ul class="points">
+                  <li>It's a small, separate app. It doesn't run inside the game.</li>
+                  <li>It glances at the game 4 times a second, not every time the game draws a new frame.</li>
+                  <li>Most of the time it copies only a strip along the bottom of the game, where the EXP bar, the HP and MP numbers, the quick slots and the chat box are. About once a second it copies the game's picture to look for your meso total, and more often while your inventory, a shop or storage is open, or while an item's tooltip is in view. After each map change and every 30 seconds, it copies it to read the map's name. It never copies your whole screen.</li>
+                  <li>When the game is minimized or closed, it stops looking and waits.</li>
+                </ul>
+                <p>If you ever do notice a slowdown, turn on Safe mode in Settings and <a href="https://github.com/danielfang7/MesoVibe/issues">tell us on GitHub</a>.</p>
+              </div>
+            </details>
+            <details>
+              <summary><span>How big is MesoVibe?</span><svg class="faq-marker" viewBox="0 0 16 16" aria-hidden="true"><rect class="h" x="2" y="7" width="12" height="2"/><rect class="v" x="7" y="2" width="2" height="12"/></svg></summary>
+              <div class="answer">
+                <p>About 5 MB to download, the size of a photo from your phone.</p>
+                <p>Many desktop apps carry a whole web browser inside them. MesoVibe uses the one already built into Windows and macOS, so it stays small.</p>
+              </div>
+            </details>
+            <details>
+              <summary><span>Does MesoVibe run when I'm not playing?</span><svg class="faq-marker" viewBox="0 0 16 16" aria-hidden="true"><rect class="h" x="2" y="7" width="12" height="2"/><rect class="v" x="7" y="2" width="2" height="12"/></svg></summary>
+              <div class="answer">
+                <p>Yes, quietly, so it can open when the game does. "Open with MapleStory Classic" starts out on: MesoVibe waits as a small icon by the clock on Windows, and in the Dock on a Mac, and appears when the game opens. While it waits, it only checks every couple of seconds for the game, which costs next to nothing.</p>
+                <p>Turn that off in Settings, and MesoVibe runs only when you open it.</p>
+              </div>
+            </details>
+          </div>
+
+          <div class="faq-group">
+            <h3>Game settings</h3>
+            <details id="game-settings">
+              <summary><span>Which game sizes and screen modes work?</span><svg class="faq-marker" viewBox="0 0 16 16" aria-hidden="true"><rect class="h" x="2" y="7" width="12" height="2"/><rect class="v" x="7" y="2" width="2" height="12"/></svg></summary>
+              <div class="answer">
+                <p>Windowed is the surest way to play with MesoVibe. You pick the size and the mode in the game's Options &gt; Graphics.</p>
+                <ul class="points">
+                  <li>Windowed at any size: EXP tracking works on Windows and Mac.</li>
+                  <li>Full Screen at 1366×768: works on Windows and Mac.</li>
+                  <li>Full Screen at 1280×720 or 1024×768: works on a Mac. Not yet tested on Windows.</li>
+                  <li>Full Screen at 800×600: not yet tested.</li>
+                </ul>
+                <p>Your mesos, item prices and quick slots (for pot cost) are read at 1280×720 and 1366×768, and on Windows at 1920×1080 and 1920×1200 too. At other sizes the panel says what it can't read yet.</p>
+                <p>On a Mac, only EXP tracking has been tested in Full Screen so far.</p>
+                <p>With no room beside the game, as in Full Screen, a small card in a corner of the game shows your EXP per hour, time to level, mesos per hour and pot cost instead. On a Mac, click MesoVibe in the Dock to open the whole panel over the game; click back into the game to put it away.</p>
+                <p>Pick your size and screen mode before you open MesoVibe. If you switch while it's running, EXP can stop counting: quit MesoVibe and open it again. If MesoVibe can't read the game at all, its card over the game says so.</p>
+                <p>MesoVibe reads the game at its default UI Size.</p>
+              </div>
+            </details>
+          </div>
+
+          <div class="faq-group">
+            <h3>Bans and fair play</h3>
+            <details id="banned">
+              <summary><span>Will using MesoVibe get me banned?</span><svg class="faq-marker" viewBox="0 0 16 16" aria-hidden="true"><rect class="h" x="2" y="7" width="12" height="2"/><rect class="v" x="7" y="2" width="2" height="12"/></svg></summary>
+              <div class="answer">
+                <p>We don't believe Nexon would ban anyone for using a read-only tool like MesoVibe, but we can't promise anything.</p>
+                <p>What we can promise is how it works. Tools that get players banned generally change the game, look inside it, or play it for you. MesoVibe does none of that:</p>
+                <ul class="points">
+                  <li>It only looks at the game window, the way someone watching your stream would. It never changes the game or looks inside it.</li>
+                  <li>It never presses a key or clicks for you: no auto-potting, no macros, no botting. MesoVibe has no way to control the game at all.</li>
+                  <li>It never touches the connection between your game and Nexon's servers.</li>
+                  <li>It won't help with the Lie Detector, the game's anti-bot check.</li>
+                </ul>
+                <p>If Nexon ever asks us to remove a feature, we'll remove it. If you'd rather take no chances, turn on Safe mode in Settings. MesoVibe then stops looking at the game entirely, so EXP and loot tracking and chat tabs pause too.</p>
+              </div>
+            </details>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="band band-sky closing" aria-labelledby="get-title">
+      <div class="wrap">
+        <h2 id="get-title">Get MesoVibe</h2>
+        <p class="lede">Free and open source. Windows 10 or 11, macOS 12.3 or later.</p>
+        <div class="download-area" data-download>
+          <div class="download-choice">
+            <a class="button" data-os="windows" href="https://github.com/danielfang7/MesoVibe/releases/latest/download/MesoVibe-Setup.exe">
+              <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M7 1h2v8.6l2.8-2.8 1.4 1.4L8 13.4 2.8 8.2l1.4-1.4L7 9.6V1zM2 14h12v2H2z"/></svg>
+              Download for Windows
+            </a>
+            <a class="text-link" data-os="mac" href="https://github.com/danielfang7/MesoVibe/releases/latest/download/MesoVibe.dmg">
+              <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M7 1h2v8.6l2.8-2.8 1.4 1.4L8 13.4 2.8 8.2l1.4-1.4L7 9.6V1zM2 14h12v2H2z"/></svg>
+              Download for macOS
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
 
-  <footer class="site-footer wrap">
-    <p>Free, with no ads, and open source under the <a href="https://github.com/danielfang7/MesoVibe/blob/main/LICENSE">BSD-2-Clause license</a>. <a href="/docs/">Docs</a> · <a href="https://github.com/danielfang7/MesoVibe">GitHub</a></p>
-    <p class="disclaimer">Not affiliated with or endorsed by Nexon. MapleStory is a trademark of Nexon. The game pictures on this page, including the map name in the panel's screenshots, are from MapleStory Classic World and belong to Nexon. They're here only to show what MesoVibe reads and shows.</p>
-    <p>Own something on this page and want it removed? <a href="https://github.com/danielfang7/MesoVibe/issues/new?template=removal-request.yml">Open an issue on GitHub</a> and we'll take it down.</p>
+  <footer class="ink site-footer">
+    <div class="wrap">
+      <p>Free, with no ads, and open source under the <a href="https://github.com/danielfang7/MesoVibe/blob/main/LICENSE">BSD-2-Clause license</a>. <a href="/docs/">Docs</a> · <a href="https://github.com/danielfang7/MesoVibe">GitHub</a></p>
+      <p>Not affiliated with or endorsed by Nexon. MapleStory is a trademark of Nexon. The game pictures on this page, including the map name in the panel's pictures, are from MapleStory Classic World and belong to Nexon. They're here only to show what MesoVibe reads and shows.</p>
+      <p>Own something on this page and want it removed? <a href="https://github.com/danielfang7/MesoVibe/issues/new?template=removal-request.yml">Open an issue on GitHub</a> and we'll take it down.</p>
+    </div>
   </footer>
 </body>
 </html>
