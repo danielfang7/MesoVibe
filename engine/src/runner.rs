@@ -155,7 +155,7 @@ pub struct Runner<B> {
     /// Frames read since the last whole one, counted as the meso total counts them. With the price
     /// label on, at a size tooltips are read at, a whole frame is taken when the count reaches the
     /// meso total's once a second, to look for a tooltip: where the meso total looks too, that's
-    /// the same frame; at a size it doesn't read (1024x768), the label's look is the only one.
+    /// the same frame; at a size it doesn't read, the label's look is the only one.
     since_whole: u32,
     /// The last confirmed reading, which events are measured from.
     confirmed: Option<ExpReading>,
@@ -1533,9 +1533,9 @@ mod tests {
         }
     }
 
-    // At a size the meso total doesn't read, 1024x768, the price label still looks for a tooltip
-    // about once a second; where the meso total looks anyway, it's the same frame. Fails if a
-    // tooltip at 1024x768 goes unseen, or the label adds whole frames at 1366x768.
+    // The price label looks for a tooltip about once a second; where the meso total looks anyway,
+    // it's the same frame. Fails if a tooltip at 1024x768 goes unseen, or the label adds whole
+    // frames at 1366x768.
     #[test]
     fn the_label_looks_for_tooltips_about_once_a_second_at_any_size() {
         let hud = Hud::new();
@@ -1801,7 +1801,8 @@ mod tests {
     fn no_meso_frames_at_an_unchecked_size() {
         let hud = Hud::new();
         let window = GameWindow {
-            width: 1024,
+            width: 800,
+            height: 600,
             ..GAME
         };
         let mut runner = Runner::new(Fake {
@@ -1809,7 +1810,7 @@ mod tests {
             ..Fake::default()
         });
         for &exp in &GRIND {
-            runner.backend_mut().canvas = Some(hud_hp_at(&hud, (1024, 768), exp, 700, 600));
+            runner.backend_mut().canvas = Some(hud_hp_at(&hud, (800, 600), exp, 700, 600));
             let tick = runner.tick();
             assert!(!tick.whole.is_some_and(|w| w.mesos));
         }
