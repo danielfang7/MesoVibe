@@ -378,11 +378,11 @@ fn set_look(look: Look, app: AppHandle, store: State<'_, Store>) -> Result<Setti
     Ok(settings)
 }
 
-/// The look, for a mini-HUD that has just opened (capabilities/hud.json): Light until one is
-/// picked.
+/// The look, for a mini-HUD that has just opened (capabilities/hud.json): the one picked, or Dark on
+/// an install updated from before there was a choice until one is picked (store.rs).
 #[tauri::command]
 fn hud_look(store: State<'_, Store>) -> Look {
-    store.settings().look.unwrap_or_default()
+    store.settings().shown_look()
 }
 
 /// The panel's latest session summary, passed on to the mini-HUD.

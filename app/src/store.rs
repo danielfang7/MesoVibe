@@ -94,8 +94,8 @@ pub struct Settings {
     /// points at (label.rs). Off, no tooltip is read.
     pub price_label: bool,
     /// Light or Dark, for the panel and the mini-HUD (Settings > Display). None until the player
-    /// picks one or a first start sets Light, so an install set up before there was a choice can be
-    /// told once that a Dark look exists.
+    /// picks one or a first start sets Light. An install set up before there was a choice shows
+    /// Dark, the look it had, until then ([`Settings::shown_look`]).
     /// The panel says "MesoVibe has a brighter look." once while `first_run_done` is set and this
     /// is None (ui/src/main.ts); either of the line's buttons, or a pick in Settings, saves a look.
     pub look: Option<Look>,
@@ -118,6 +118,18 @@ impl Settings {
     pub fn finish_first_run(&mut self) {
         self.first_run_done = true;
         self.look.get_or_insert(Look::Light);
+    }
+
+    /// The look the panel and the mini-HUD show: the one picked, or with none picked, Dark on an
+    /// install set up before there was a choice, so an update doesn't change its colors before the
+    /// player is asked (a player who only sees the mini-HUD never sees the panel's question), and
+    /// Light before a first start. ui/src/look.ts follows the same rule.
+    pub fn shown_look(&self) -> Look {
+        self.look.unwrap_or(if self.first_run_done {
+            Look::Dark
+        } else {
+            Look::Light
+        })
     }
 }
 
@@ -618,9 +630,31 @@ mod tests {
         let updated = Store::open(dir.clone());
         assert!(due(updated.settings()), "updated from 0.9.0");
         assert!(!updated.settings().dock, "its other choices kept");
-        updated.update(|s| s.look = Some(Look::Light)).unwrap();
-        assert!(!due(Store::open(dir.clone()).settings()), "after Keep it");
+        updated.update(|s| s.look = Some(Look::Dark)).unwrap();
+        assert!(!due(Store::open(dir.clone()).settings()), "after Keep dark");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    // An updated install keeps the Dark look it had until the player picks one, so a player who
+    // only sees the mini-HUD isn't switched to Light without being asked; a new install shows
+    // Light from its first start. Fails if an update changes the look on its own, or a pick isn't
+    // what shows.
+    #[test]
+    fn an_updated_install_shows_dark_until_a_look_is_picked() {
+        let mut fresh = Settings::default();
+        assert_eq!(fresh.shown_look(), Look::Light, "before the first start");
+        fresh.finish_first_run();
+        assert_eq!(fresh.shown_look(), Look::Light, "a new install");
+
+        let mut updated = Settings {
+            first_run_done: true,
+            ..Settings::default()
+        };
+        assert_eq!(updated.shown_look(), Look::Dark, "updated, nothing picked");
+        updated.look = Some(Look::Light);
+        assert_eq!(updated.shown_look(), Look::Light, "after Try it");
+        updated.look = Some(Look::Dark);
+        assert_eq!(updated.shown_look(), Look::Dark, "after Keep dark");
     }
 
     // A copy first run from the disk image may already have a look picked when its first start

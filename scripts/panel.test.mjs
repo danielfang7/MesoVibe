@@ -679,57 +679,60 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     page.close();
   });
 
-  // An install set up before there was a choice of look is told once, with Use dark and Keep it; a
-  // new install and a player who already has a look never see it. Fails if the line shows to the
-  // wrong player, a button doesn't do what it says, or the line takes the keyboard.
-  await t.test("an updated install is told once about the Dark look", async () => {
+  // An install set up before there was a choice of look stays Dark, the look it had, and is offered
+  // the Light look once, with Try it and Keep dark; a new install and a player who already has a
+  // look never see the line. Fails if an update changes the look before the player answers, the
+  // line shows to the wrong player, a button doesn't do what it says, or the line takes the keyboard.
+  await t.test("an updated install stays Dark and is offered the Light look once", async () => {
     const line = textOf("strip-look");
+    const look = `document.documentElement.getAttribute("data-look")`;
     const page = await browser.open(at("updated"));
     await page.until(`${line}?.startsWith("MesoVibe has a brighter look.")`, "the one-time line");
+    assert.equal(await page.evaluate(look), "dark", "Dark until the player answers");
     assert.equal(await page.evaluate(`document.querySelector('[data-key="strip-look"]').contains(document.activeElement)`), false, "it doesn't take focus");
-    await page.evaluate(`document.querySelector('[data-key="look-use-dark"]').click()`);
-    await page.until(`document.documentElement.getAttribute("data-look") === "dark"`, "Dark at once");
-    assert.equal(await page.until(line, "the confirmation"), "Dark look on. Change it in Settings > Display.");
+    await page.evaluate(`document.querySelector('[data-key="look-try"]').click()`);
+    await page.until(`${look} === "light"`, "Light at once");
+    assert.equal(await page.until(line, "the confirmation"), "Light look on. Change it in Settings > Display.");
     await openSettings(page);
-    assert.equal(await page.until(checked("look-dark"), "the Look control"), "true", "kept as the choice");
+    assert.equal(await page.until(checked("look-light"), "the Look control"), "true", "kept as the choice");
     // The confirmation goes after ten seconds. Fails if it stays in the strip.
     await page.evaluate(`(() => { const now = Date.now; Date.now = () => now() + 11_000; return true; })()`);
     await page.until(`${line} === ""`, "the confirmation gone");
     assert.deepEqual(page.errors, []);
     page.close();
 
-    // Pressed from the keyboard, Keep it goes with the line and the keyboard stays on the strip.
+    // Pressed from the keyboard, Keep dark goes with the line and the keyboard stays on the strip.
     // Fails if focus falls back to the page's start.
     const keep = await browser.open(at("updated"));
     await keep.until(`${line}?.startsWith("MesoVibe has a brighter look.")`, "the one-time line");
-    await keep.evaluate(`(() => { const b = document.querySelector('[data-key="look-keep"]'); b.focus(); b.click(); return true; })()`);
+    await keep.evaluate(`(() => { const b = document.querySelector('[data-key="look-keep-dark"]'); b.focus(); b.click(); return true; })()`);
     await keep.until(`${line} === ""`, "gone for good");
-    assert.equal(await keep.evaluate(`document.documentElement.getAttribute("data-look")`), "light");
+    assert.equal(await keep.evaluate(look), "dark");
     assert.equal(await keep.evaluate(`document.activeElement === document.querySelector(".strip")`), true, "focus on the strip");
     keep.close();
 
-    // A pick in Settings answers the line too, so its Keep it can't undo the pick afterwards.
+    // A pick in Settings answers the line too, so its Keep dark can't undo the pick afterwards.
     // Fails if the line, or a confirmation, stays after the player chose in Settings.
     const picked = await browser.open(at("updated"));
     await picked.until(`${line}?.startsWith("MesoVibe has a brighter look.")`, "the one-time line");
     await openSettings(picked);
-    await picked.until(`document.querySelector('[data-key="look-dark"]')`, "the Look control");
-    await picked.evaluate(`document.querySelector('[data-key="look-dark"]').click()`);
-    await picked.until(`document.documentElement.getAttribute("data-look") === "dark"`, "Dark from Settings");
+    await picked.until(`document.querySelector('[data-key="look-light"]')`, "the Look control");
+    await picked.evaluate(`document.querySelector('[data-key="look-light"]').click()`);
+    await picked.until(`${look} === "light"`, "Light from Settings");
     assert.equal(await picked.evaluate(line), "", "no line, and no confirmation");
     assert.deepEqual(picked.errors, []);
     picked.close();
 
-    // Light shows as chosen while nothing is saved; picking it in Settings still saves it and ends
+    // Dark shows as chosen while nothing is saved; picking it in Settings still saves it and ends
     // the line. Fails if a pick of the look already shown does nothing there.
-    const light = await browser.open(at("updated"));
-    await light.until(`${line}?.startsWith("MesoVibe has a brighter look.")`, "the one-time line");
-    await openSettings(light);
-    await light.until(checked("look-light"), "the Look control");
-    await light.evaluate(`document.querySelector('[data-key="look-light"]').click(), true`);
-    await light.until(`${line} === ""`, "the line gone after picking Light");
-    assert.equal(await light.evaluate(`document.documentElement.getAttribute("data-look")`), "light");
-    light.close();
+    const dark = await browser.open(at("updated"));
+    await dark.until(`${line}?.startsWith("MesoVibe has a brighter look.")`, "the one-time line");
+    await openSettings(dark);
+    assert.equal(await dark.until(checked("look-dark"), "the Look control"), "true", "Dark shows as chosen");
+    await dark.evaluate(`document.querySelector('[data-key="look-dark"]').click(), true`);
+    await dark.until(`${line} === ""`, "the line gone after picking Dark");
+    assert.equal(await dark.evaluate(look), "dark");
+    dark.close();
 
     for (const scenario of ["first", "grind"]) {
       const other = await browser.open(at(scenario));
@@ -768,6 +771,9 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     await page.evaluate(`window.mockLook("dark"), true`);
     assert.equal(await page.evaluate(face), "rgb(30, 31, 27)");
     assert.deepEqual(await page.evaluate(`[${edge}.backgroundColor, ${edge}.paddingTop]`), ["rgb(58, 59, 52)", "1px"], "the Dark look's 1px line");
+    // Kept for the next time the card opens, for a player who never opens the panel. Fails if a
+    // card opened without the panel starts bright each time.
+    assert.equal(await page.evaluate(`localStorage.getItem("mesovibe.look")`), "dark", "kept");
     assert.deepEqual(page.errors, []);
     await page.evaluate(`localStorage.removeItem("mesovibe.look"), true`);
     page.close();
@@ -779,6 +785,15 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     assert.equal(await later.evaluate(face), "rgb(30, 31, 27)");
     assert.deepEqual(later.errors, []);
     later.close();
+
+    // An install updated from before there was a choice, with no look picked, gets Dark from the
+    // app: a player who only sees the card isn't switched to Light without being asked.
+    const updated = await browser.open(at("updated", "hud.html"));
+    await updated.until(`document.documentElement.getAttribute("data-look") === "dark" && document.querySelector(".hud")`, "Dark for an updated install");
+    assert.equal(await updated.evaluate(face), "rgb(30, 31, 27)");
+    assert.deepEqual(updated.errors, []);
+    await updated.evaluate(`localStorage.removeItem("mesovibe.look"), true`);
+    updated.close();
   });
 
   // A problem puts a pale band of its color behind the strip's status, keeping its words and dot.
