@@ -1,161 +1,26 @@
 // A smoke test of the panel (ui/src) in headless Chrome, against the development stand-in for the
 // host (ui/src/mock.ts): a new install reading straight away, the live session strip, End and
 // Reset with Undo, Safe mode's way back, the blocked state, the display and startup settings and
-// the mini-HUD, and the website's links to its questions. It drives Chrome over the DevTools
-// protocol with Node's own WebSocket, so it needs no browser package. It's skipped when no Chrome
-// is installed; set MESOVIBE_CHROME to point at one.
+// the mini-HUD, and the website's links to its questions. It drives Chrome through browser.mjs,
+// over the DevTools protocol with Node's own WebSocket, so it needs no browser package. It's
+// skipped when no Chrome is installed; set MESOVIBE_CHROME to point at one.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { CHROME, launch, serveUi } from "./browser.mjs";
+
 const REPO = fileURLToPath(new URL("../", import.meta.url));
-const CHROME = [
-  process.env.MESOVIBE_CHROME,
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-  "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-  "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
-  "/usr/bin/google-chrome",
-  "/usr/bin/chromium",
-].find((path) => path && existsSync(path));
-
-/** Resolves with the first match of `pattern` in a stream's text. */
-function waitFor(stream, pattern, what) {
-  return new Promise((resolve, reject) => {
-    let seen = "";
-    const timer = setTimeout(() => reject(new Error(`timed out waiting for ${what}: ${seen.slice(-500)}`)), 30_000);
-    stream.on("data", (chunk) => {
-      // Colors off, whatever the environment forces.
-      seen += String(chunk).replace(/\x1b\[[0-9;]*m/g, "");
-      const match = seen.match(pattern);
-      if (match) {
-        clearTimeout(timer);
-        resolve(match);
-      }
-    });
-  });
-}
-
-/** A minimal DevTools-protocol client for one page. */
-async function openPage(port, url) {
-  // Encoded, so a page URL with more than one query parameter reaches Chrome whole.
-  const target = await (await fetch(`http://127.0.0.1:${port}/json/new?${encodeURIComponent(url)}`, { method: "PUT" })).json();
-  const socket = new WebSocket(target.webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => {
-    socket.onopen = resolve;
-    socket.onerror = reject;
-  });
-  let id = 0;
-  const pending = new Map();
-  const errors = [];
-  socket.onmessage = ({ data }) => {
-    const message = JSON.parse(data);
-    if (message.method === "Runtime.exceptionThrown") errors.push(message.params.exceptionDetails.text);
-    const waiting = pending.get(message.id);
-    if (waiting) {
-      pending.delete(message.id);
-      if (message.error) waiting.reject(new Error(message.error.message));
-      else waiting.resolve(message.result);
-    }
-  };
-  const send = (method, params = {}) =>
-    new Promise((resolve, reject) => {
-      pending.set(++id, { resolve, reject });
-      socket.send(JSON.stringify({ id, method, params }));
-    });
-  await send("Runtime.enable");
-  await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 720, deviceScaleFactor: 1, mobile: false });
-  const evaluate = async (expression) => {
-    const { result, exceptionDetails } = await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
-    // Chrome's own text is just "Uncaught"; the description carries the actual error.
-    if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
-    return result.value;
-  };
-  /**
-   * Polls `expression` until it's truthy, and returns it. A page that is still loading can throw
-   * (no document.body yet, which a cold Vite start makes likely for the first page), so an error
-   * means "not yet" and only fails the wait at its deadline, where the last error is reported.
-   */
-  const until = async (expression, what, ms = 30_000) => {
-    const deadline = Date.now() + ms;
-    let lastError = null;
-    while (Date.now() < deadline) {
-      try {
-        const value = await evaluate(expression);
-        if (value) return value;
-        lastError = null;
-      } catch (error) {
-        lastError = error;
-      }
-      await new Promise((r) => setTimeout(r, 200));
-    }
-    const seen = await evaluate(`document.body?.innerText ?? "(no page body)"`).catch((error) => String(error));
-    throw new Error(`timed out waiting for ${what}${lastError ? ` (last error: ${lastError.message})` : ""}: ${seen}`);
-  };
-  const click = (text) =>
-    evaluate(
-      `(() => { const b = [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === ${JSON.stringify(text)}); if (!b) return false; b.click(); return true; })()`,
-    );
-  /** Moves the mouse onto the middle of the first element matching `selector`, as a player would. */
-  const hover = async (selector) => {
-    const { x, y } = await evaluate(
-      `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`,
-    );
-    await send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
-  };
-  /** Sizes the page's window, as the host sizes the mini-HUD's. */
-  const resize = (width, height) => send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
-  return { evaluate, until, click, hover, resize, errors, close: () => socket.close() };
-}
 
 test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME)", timeout: 180_000 }, async (t) => {
-  // The panel loads the Session Tracker's bundle from /plugins; build it from source.
-  const esbuild = createRequire(join(REPO, "plugins", "package.json"))("esbuild");
-  const plugins = join(REPO, "ui", "public", "plugins");
-  mkdirSync(plugins, { recursive: true });
-  await esbuild.build({
-    entryPoints: [join(REPO, "plugins/src/session-tracker/index.ts")],
-    outfile: join(plugins, "session-tracker.js"),
-    bundle: true,
-    format: "esm",
-    platform: "browser",
-    target: "es2022",
-    alias: { "@mesovibe/sdk": join(REPO, "sdk/src/index.ts") },
-    logLevel: "silent",
-  });
-
-  const viteDir = dirname(createRequire(join(REPO, "ui", "package.json")).resolve("vite/package.json"));
-  const viteBin = join(viteDir, JSON.parse(readFileSync(join(viteDir, "package.json"), "utf8")).bin.vite);
-  const port = 5300 + Math.floor(Math.random() * 400);
-  const vite = spawn(process.execPath, [viteBin, "--port", String(port), "--host", "127.0.0.1"], {
-    cwd: join(REPO, "ui"),
-    env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0" },
-  });
-  const profile = mkdtempSync(join(tmpdir(), "mesovibe-panel-"));
-  const chrome = spawn(CHROME, [
-    "--headless=new",
-    "--remote-debugging-port=0",
-    `--user-data-dir=${profile}`,
-    "--no-first-run",
-    "--no-default-browser-check",
-    "--disable-gpu",
-    "about:blank",
-  ]);
-  t.after(async () => {
-    vite.kill();
-    // Chrome keeps writing its profile while it shuts down: wait for it, then clean up.
-    const exited = new Promise((resolve) => chrome.once("exit", resolve));
-    chrome.kill();
-    await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 5_000))]);
-    rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-  });
-  await waitFor(vite.stdout, /Local:/, "vite");
-  const [, devtools] = await waitFor(chrome.stderr, /DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//, "Chrome");
-  const at = (scenario, page = "") => `http://127.0.0.1:${port}/${page}?mock=${scenario}`;
+  // The panel loads the Session Tracker's bundle from /plugins; the dev server builds it from source.
+  const ui = await serveUi();
+  t.after(() => ui.close());
+  const browser = await launch();
+  t.after(() => browser.close());
+  const at = (scenario, page = "") => `${ui.origin}/${page}?mock=${scenario}`;
 
   const checked = (key) => `document.querySelector('[data-key="${key}"]')?.getAttribute("aria-checked")`;
   const disabled = (key) => `document.querySelector('[data-key="${key}"]')?.disabled`;
@@ -170,7 +35,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
   // if a first-run choice comes back, Safe mode is offered outside Settings, or the switch starts
   // off.
   await t.test("a new install reads the game straight away, with Open with MapleStory Classic on", async () => {
-    const page = await openPage(devtools, at("first"));
+    const page = await browser.open(at("first"));
     const status = `document.querySelector(".status-text")?.textContent`;
     await page.until(`${status} && ${status} !== "Reading game"`, "looking for the game");
     const buttons = `[...document.querySelectorAll("button")].map((b) => b.textContent.trim())`;
@@ -192,7 +57,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
   // A reading no EXP gain has confirmed yet shows in the strip with what confirms it. Fails if
   // the strip says "Reading game" while the session can't count it yet.
   await t.test("an unconfirmed first reading shows with what confirms it", async () => {
-    const page = await openPage(devtools, at("checking"));
+    const page = await browser.open(at("checking"));
     const status = `document.querySelector(".status-text")?.textContent`;
     await page.until(`${status} === "Reading Lv 42, 64.62%. Your first few EXP gains confirm it. Only the first time."`, "checking");
     assert.deepEqual(page.errors, []);
@@ -202,7 +67,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
   // About also says how the last check went. Fails if the update line is missing, the click isn't
   // sent, a failure is hidden, or Check now does nothing.
   await t.test("a ready update is offered in the strip and installs only when clicked", async () => {
-    const page = await openPage(devtools, at("update"));
+    const page = await browser.open(at("update"));
     const line = `document.querySelector('[data-key="strip-update"]')?.textContent`;
     assert.equal(await page.until(line, "the update line"), "MesoVibe 0.2.0 is ready.Restart to update");
     assert.equal(await page.evaluate("window.__mockInstalls.count"), 0, "nothing installs on its own");
@@ -212,7 +77,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     assert.deepEqual(page.errors, []);
     page.close();
 
-    const failed = await openPage(devtools, at("updatefail"));
+    const failed = await browser.open(at("updatefail"));
     await openSettings(failed);
     const status = textOf("settings-update-status");
     assert.match(await failed.until(status, "About's update line"), /^Update check failed\. MesoVibe couldn't reach GitHub/);
@@ -228,7 +93,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
   // arrives from the host, is drawn without its mask, or the Mesos picked up or Loot sold rows are
   // missing.
   await t.test("This session shows the map's name picture, and Loot the mesos read from the inventory", async () => {
-    const page = await openPage(devtools, at("loot"));
+    const page = await browser.open(at("loot"));
     const picture = `document.querySelector('.view .game-text[aria-label^="Map first played"]')`;
     await page.until(`${picture}?.style.maskImage?.startsWith('url("data:image/png')`, "the map's picture");
     assert.ok(await page.evaluate(`${picture}.getBoundingClientRect().width > 0`), "drawn with a size");
@@ -278,7 +143,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
   // reason and Restart, and saves nothing over them. Fails if it starts with nothing (its first
   // save would replace the history) or if Restart doesn't read again.
   await t.test("saved sessions that can't be read keep the tracker off until Restart reads them", async () => {
-    const page = await openPage(devtools, at("unreadable"));
+    const page = await browser.open(at("unreadable"));
     const alert = `document.querySelector(".view .state.error")?.textContent`;
     assert.equal(
       await page.until(alert, "the read error"),
@@ -295,7 +160,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
   // and Restart. Fails if the Loot tab is blank or stale instead, or its Restart doesn't bring the
   // Loot page back.
   await t.test("the Loot tab shows the stopped tracker's reason and Restart too", async () => {
-    const page = await openPage(devtools, at("unreadable"));
+    const page = await browser.open(at("unreadable"));
     const alert = `document.querySelector(".view .state.error")?.textContent`;
     const reason = await page.until(alert, "the read error");
     // Marks the Session view's copy, so the one checked below is the Loot tab's own.
@@ -316,7 +181,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
   // A login item registered from the disk image would stop working, so the switch stays off and
   // says what to do instead. Fails if the switch is on or usable, or the reason is hidden.
   await t.test("run from the disk image, Open with MapleStory Classic says to move MesoVibe first", async () => {
-    const page = await openPage(devtools, at("moved"));
+    const page = await browser.open(at("moved"));
     await openSettings(page);
     assert.equal(await page.until(checked("settings-startup"), "the startup switch"), "false");
     await page.until(`${disabled("settings-startup")} === true`, "the startup switch, disabled");
@@ -330,14 +195,14 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
 
   // Fails if the OS's error is swallowed or the switch flips anyway.
   await t.test("Settings switches the opt-in, and says why when the OS refuses", async () => {
-    const page = await openPage(devtools, at("grind"));
+    const page = await browser.open(at("grind"));
     await openSettings(page);
     assert.equal(await page.until(checked("settings-startup"), "the startup switch"), "true", "on from the first start");
     await page.evaluate(`document.querySelector('[data-key="settings-startup"]').click()`);
     await page.until(`${checked("settings-startup")} === "false"`, "switched off");
     page.close();
 
-    const refused = await openPage(devtools, at("loginfail"));
+    const refused = await browser.open(at("loginfail"));
     await openSettings(refused);
     await refused.until(`${checked("settings-startup")} === "false"`, "the startup switch");
     await refused.evaluate(`document.querySelector('[data-key="settings-startup"]').click()`);
@@ -351,7 +216,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
   // The strip and Session view as the player sees them. Fails if host and plugin action names drift,
   // focus is lost, or a repeat returns.
   await t.test("the strip shows the live rate, End sits under Reset, and both can be undone", async () => {
-    const page = await openPage(devtools, at("grind"));
+    const page = await browser.open(at("grind"));
     const actions = `document.querySelector(".strip-actions")`;
     await page.until(`${actions}`, "the strip");
     assert.equal(await page.evaluate(`${actions}.hidden`), true, "nothing to end before the first gain");
@@ -417,7 +282,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
   // rate and no empty row pushing them down from the status. The game sends no EXP change here, so
   // this fails if the tracker only learns the bar from a change it may have missed.
   await t.test("before the first gain the strip shows the level, its bar and the EXP to go, without a rate", async () => {
-    const page = await openPage(devtools, at("idle"));
+    const page = await browser.open(at("idle"));
     await page.until(`document.querySelector(".status-text")?.textContent === "Reading game"`, "reading");
     assert.equal(await page.until(`document.querySelector(".to-level")?.textContent || null`, "the level"), "Lv 42");
     await page.until(`document.querySelector('.strip-progress [role="progressbar"]')`, "the level's bar");
@@ -440,7 +305,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
   // Pause and Resume are one button that keeps the keyboard focus. Fails if the host and plugin
   // action names drift, the strip doesn't say it's paused, or gains keep counting while paused.
   await t.test("Pause turns into Resume, and the session stops counting until it's pressed", async () => {
-    const page = await openPage(devtools, at("grind"));
+    const page = await browser.open(at("grind"));
     const pause = `document.querySelector('[data-key="strip-pause"]')`;
     await page.until(`!${pause}.hidden && ${pause}.textContent === "Pause"`, "Pause after the first gain");
     await page.evaluate(`${pause}.focus(); ${pause}.click()`);
@@ -463,7 +328,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
   // A past session goes with one click on its bin, with Undo like End. Fails if the button has no
   // name, focus is lost with its row instead of moving to Undo, or Undo doesn't bring the row back.
   await t.test("a past session's delete button removes its row, with Undo", async () => {
-    const page = await openPage(devtools, at("grind"));
+    const page = await browser.open(at("grind"));
     await page.until(`!document.querySelector(".strip-actions").hidden`, "End after the first gain");
     await page.evaluate(`document.querySelector('[data-key="strip-end"]').click()`);
     const bin = `document.querySelector(".view .row-action-button")`;
@@ -489,7 +354,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
   // put. Fails if the page grows with the view instead, which pushes the rail's last icons below
   // the window.
   await t.test("a long view scrolls inside the panel, and the rail stays in the window", async () => {
-    const page = await openPage(devtools, at("grind"));
+    const page = await browser.open(at("grind"));
     await openSettings(page);
     await page.until(checked("settings-startup"), "Settings");
     const layout = await page.evaluate(`(() => {
@@ -507,7 +372,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
   // Safe mode's switch lives in Settings. Fails if the strip's switch returns or Start reading does
   // nothing.
   await t.test("Safe mode has no switch in the strip, and Start reading turns reading back on", async () => {
-    const page = await openPage(devtools, at("safe"));
+    const page = await browser.open(at("safe"));
     await page.until(`document.querySelector(".status-text")?.textContent.startsWith("Safe mode")`, "Safe mode");
     assert.equal(await page.evaluate(`document.querySelectorAll(".strip [role=switch]").length`), 0);
     // Pressed from the keyboard: the button goes away with Safe mode, and focus stays in the strip.
@@ -522,7 +387,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
   // A black screen for a moment is a map change; for long, MesoVibe isn't seeing the game's picture.
   // Fails if a screen that stays black still reads as "Reading game".
   await t.test("a screen that stays black says the EXP bar can't be seen", async () => {
-    const page = await openPage(devtools, at("dark"));
+    const page = await browser.open(at("dark"));
     await page.until(
       `document.querySelector(".status-text")?.textContent === "Can't see the EXP bar. If you play in Full Screen, try windowed."`,
       "a long dark spell",
@@ -534,7 +399,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
   // At a Full Screen size MesoVibe can't read yet, nothing covers the bar: the player changes a
   // setting in the game. Fails if the panel doesn't say which.
   await t.test("Full Screen that can't be read says what to change in the game", async () => {
-    const page = await openPage(devtools, at("fullscreen"));
+    const page = await browser.open(at("fullscreen"));
     await page.until(
       `document.querySelector(".status-text")?.textContent === "Can't read the game in Full Screen at this size. In the game's Options > Graphics, try windowed or 1366×768."`,
       "the Full Screen hint",
@@ -546,7 +411,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
   // Safe mode is turned on only in Settings. Fails if the fix goes missing or the strip offers
   // Safe mode again.
   await t.test("a blocked capture says so and how to fix it", async () => {
-    const page = await openPage(devtools, at("blocked"));
+    const page = await browser.open(at("blocked"));
     await page.until(`document.querySelector(".status-text")?.textContent === "Can't capture the game window."`, "blocked");
     assert.ok(await page.click("How to fix"));
     await page.until(`document.querySelector(".help")?.textContent.includes("Screen Recording")`, "the fix");
@@ -557,7 +422,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
   });
 
   await t.test("Settings keeps MesoVibe with the game, and the mini-HUD can be switched off", async () => {
-    const page = await openPage(devtools, at("grind"));
+    const page = await browser.open(at("grind"));
     await page.until(`document.querySelector(".strip")`, "the panel");
     await page.evaluate(`document.querySelector('[aria-label="Settings"]').click()`);
     assert.equal(await page.until(checked("settings-dock"), "the dock switch"), "true");
@@ -575,7 +440,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
   // The Sessions switch is the Session Tracker's own setting: on at first, and a press goes to the
   // tracker and comes back in its summary. Fails if the action names drift or Settings doesn't follow.
   await t.test("Settings turns pausing and ending sessions on their own off and on", async () => {
-    const page = await openPage(devtools, at("grind"));
+    const page = await browser.open(at("grind"));
     await openSettings(page);
     const auto = `document.querySelector('[data-key="settings-auto"]')`;
     await page.until(`${auto} && !${auto}.disabled`, "the sessions switch, once the tracker runs");
@@ -593,7 +458,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
   // explanations show all the time again, a hint doesn't appear or blocks the next switch, or a
   // name that wraps is centered.
   await t.test("Settings explains each switch in a hint that shows on hover or keyboard focus", async () => {
-    const page = await openPage(devtools, at("grind"));
+    const page = await browser.open(at("grind"));
     await openSettings(page);
     await page.until(checked("settings-startup"), "the startup switch");
     const shown = (key) => `document.querySelector('[data-key="${key}"]').checkVisibility()`;
@@ -622,7 +487,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
   await t.test("the mini-HUD shows its band, the level and six figures, or what's wrong", async () => {
     const band = `document.querySelector(".hud-band")?.textContent`;
     const boxes = `[...document.querySelectorAll(".hud-box")].map((b) => b.children[0].textContent + "=" + b.children[1].textContent).join("|")`;
-    const page = await openPage(devtools, at("grind", "hud.html"));
+    const page = await browser.open(at("grind", "hud.html"));
     // Fails if a figure goes missing, moves box, or the time to level isn't at the 5-minute rate.
     // The hero row first: the 5-minute rate, mesos/hr and the time to level; then the quiet row.
     await page.until(
@@ -639,7 +504,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
 
     // The bar is read but nothing is gained yet: the band asks for the gain, and every box keeps its
     // place with a dash, while the level comes from the engine's own reading.
-    const idle = await openPage(devtools, at("idle", "hud.html"));
+    const idle = await browser.open(at("idle", "hud.html"));
     // The band says the same before the first status arrives, so wait for the reading's level.
     await idle.until(`${boxes} === "EXP/hr · 5m=—|Mesos/hr=—|To Lv 43=—|EXP/hr=—|This session=—|Pot cost/hr=—"`, "dashes under the read level");
     assert.equal(await idle.evaluate(band), "Earn more EXP to start");
@@ -648,7 +513,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     idle.close();
     // Paused on its own, with no potion counted: fails if the card looks live, shows an unknown
     // where the 5-minute rate is truly 0, or doesn't ask for the pet's potions in a quick slot.
-    const paused = await openPage(devtools, at("paused", "hud.html"));
+    const paused = await browser.open(at("paused", "hud.html"));
     await paused.until(`${band} === "Paused: no EXP"`, "the pause");
     assert.ok(await paused.evaluate(`document.querySelector(".hud.dim") !== null && document.querySelector(".dot.idle") !== null`));
     assert.equal(
@@ -661,10 +526,10 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
       "every figure muted, the colored ones too",
     );
     paused.close();
-    const learning = await openPage(devtools, at("learning", "hud.html"));
+    const learning = await browser.open(at("learning", "hud.html"));
     await learning.until(`${band} === "Learning your EXP bar…"`, "learning");
     learning.close();
-    const blocked = await openPage(devtools, at("blocked", "hud.html"));
+    const blocked = await browser.open(at("blocked", "hud.html"));
     await blocked.until(`${band} === "Can't capture the game"`, "blocked");
     assert.ok(await blocked.evaluate(`document.querySelector(".dot.danger") !== null`));
     // A problem tints the band behind its words.
@@ -672,14 +537,14 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     blocked.close();
     // A screen that stays black isn't a map change: fails if the mini-HUD stays green and waits
     // for EXP that will never be read.
-    const dark = await openPage(devtools, at("dark", "hud.html"));
+    const dark = await browser.open(at("dark", "hud.html"));
     await dark.until(`${band} === "Can't see the EXP bar"`, "a long dark spell");
     assert.ok(await dark.evaluate(`document.querySelector(".dot.warn") !== null`));
     assert.deepEqual(dark.errors, []);
     dark.close();
     // Full Screen at a size MesoVibe can't read: fails if the mini-HUD doesn't say what to change.
     // The problem takes the band and its fix a line under the level row, so the figures stay.
-    const full = await openPage(devtools, at("fullscreen", "hud.html"));
+    const full = await browser.open(at("fullscreen", "hud.html"));
     await full.until(`${band} === "Can't read Full Screen"`, "the Full Screen note");
     assert.equal(await full.evaluate(`document.querySelector(".hud-tip")?.textContent`), "Try windowed or 1366×768");
     assert.equal(await full.evaluate(`document.querySelector(".hud-level")?.nextElementSibling?.className`), "hud-tip", "the tip under the level row");
@@ -693,7 +558,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     const dock = readFileSync(join(REPO, "app", "src", "dock.rs"), "utf8");
     const [hudWidth, hudHeight] = ["HUD_WIDTH", "HUD_HEIGHT"].map((name) => Number(new RegExp(`const ${name}: f64 = ([\\d.]+);`).exec(dock)[1]));
     for (const scenario of ["grind", "fullscreen-grind", "paused"]) {
-      const small = await openPage(devtools, at(scenario, "hud.html"));
+      const small = await browser.open(at(scenario, "hud.html"));
       await small.resize(hudWidth, hudHeight);
       await small.until(`document.querySelector(".hud-grid") && window.innerHeight === ${hudHeight}`, `the card at the mini-HUD's size (${scenario})`);
       if (scenario === "fullscreen-grind") await small.until(`${band} === "Can't read Full Screen"`, "the Full Screen note under a rate");
@@ -735,7 +600,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
   // the next window to open in. Fails if the look doesn't change the page, isn't kept for /look.js,
   // or the keyboard loses its place in the control.
   await t.test("the Look switches the panel between Light and Dark, by click and by arrow keys", async () => {
-    const page = await openPage(devtools, at("grind"));
+    const page = await browser.open(at("grind"));
     const look = `document.documentElement.getAttribute("data-look")`;
     const ground = `getComputedStyle(document.body).backgroundColor`;
     await openSettings(page);
@@ -763,12 +628,12 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
 
     // A panel that opens later shows the look in the settings, whatever this browser kept: Dark
     // with nothing kept, Light over a stale "dark". Fails if the kept copy wins over the choice.
-    const later = await openPage(devtools, `${at("grind")}&look=dark`);
+    const later = await browser.open(`${at("grind")}&look=dark`);
     await later.until(`document.querySelector(".strip")`, "the panel");
     assert.equal(await later.evaluate(look), "dark", "the settings' Dark with nothing kept");
     assert.equal(await later.evaluate(`localStorage.getItem("mesovibe.look")`), "dark", "kept for the next window");
     later.close();
-    const stale = await openPage(devtools, at("grind"));
+    const stale = await browser.open(at("grind"));
     await stale.until(`document.querySelector(".strip")`, "the panel");
     assert.equal(await stale.evaluate(look), "light", "the settings' Light over a stale dark");
     assert.equal(await stale.evaluate(`localStorage.getItem("mesovibe.look")`), "light");
@@ -787,7 +652,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
       assert.ok(script !== -1 && script < html.indexOf("stylesheet") && script < html.indexOf('type="module"'), `${name} loads look.js first`);
     }
     for (const name of ["label.html", "chat.html"]) assert.ok(!readFileSync(join(REPO, "ui", name), "utf8").includes("look.js"), `${name} has no look`);
-    const page = await openPage(devtools, at("grind"));
+    const page = await browser.open(at("grind"));
     await page.until(`document.querySelector(".strip")`, "the panel");
     const start = (kept) => `(async () => {
       ${kept === null ? `localStorage.removeItem("mesovibe.look")` : `localStorage.setItem("mesovibe.look", ${JSON.stringify(kept)})`};
@@ -819,7 +684,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
   // wrong player, a button doesn't do what it says, or the line takes the keyboard.
   await t.test("an updated install is told once about the Dark look", async () => {
     const line = textOf("strip-look");
-    const page = await openPage(devtools, at("updated"));
+    const page = await browser.open(at("updated"));
     await page.until(`${line}?.startsWith("MesoVibe has a brighter look.")`, "the one-time line");
     assert.equal(await page.evaluate(`document.querySelector('[data-key="strip-look"]').contains(document.activeElement)`), false, "it doesn't take focus");
     await page.evaluate(`document.querySelector('[data-key="look-use-dark"]').click()`);
@@ -835,7 +700,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
 
     // Pressed from the keyboard, Keep it goes with the line and the keyboard stays on the strip.
     // Fails if focus falls back to the page's start.
-    const keep = await openPage(devtools, at("updated"));
+    const keep = await browser.open(at("updated"));
     await keep.until(`${line}?.startsWith("MesoVibe has a brighter look.")`, "the one-time line");
     await keep.evaluate(`(() => { const b = document.querySelector('[data-key="look-keep"]'); b.focus(); b.click(); return true; })()`);
     await keep.until(`${line} === ""`, "gone for good");
@@ -845,7 +710,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
 
     // A pick in Settings answers the line too, so its Keep it can't undo the pick afterwards.
     // Fails if the line, or a confirmation, stays after the player chose in Settings.
-    const picked = await openPage(devtools, at("updated"));
+    const picked = await browser.open(at("updated"));
     await picked.until(`${line}?.startsWith("MesoVibe has a brighter look.")`, "the one-time line");
     await openSettings(picked);
     await picked.until(`document.querySelector('[data-key="look-dark"]')`, "the Look control");
@@ -857,7 +722,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
 
     // Light shows as chosen while nothing is saved; picking it in Settings still saves it and ends
     // the line. Fails if a pick of the look already shown does nothing there.
-    const light = await openPage(devtools, at("updated"));
+    const light = await browser.open(at("updated"));
     await light.until(`${line}?.startsWith("MesoVibe has a brighter look.")`, "the one-time line");
     await openSettings(light);
     await light.until(checked("look-light"), "the Look control");
@@ -867,12 +732,12 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     light.close();
 
     for (const scenario of ["first", "grind"]) {
-      const other = await openPage(devtools, at(scenario));
+      const other = await browser.open(at(scenario));
       await other.until(`document.querySelector(".status-text")?.textContent`, scenario);
       assert.equal(await other.evaluate(line), "", `no line (${scenario})`);
       other.close();
     }
-    const cleanup = await openPage(devtools, at("grind"));
+    const cleanup = await browser.open(at("grind"));
     await cleanup.until(`document.querySelector(".strip")`, "the panel");
     await cleanup.evaluate(`localStorage.removeItem("mesovibe.look"), true`);
     cleanup.close();
@@ -881,7 +746,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
   // A look the app can't save goes back to the saved one, with no unhandled error, rather than
   // staying up until the next start drops it. Fails if a failed save leaves the new look showing.
   await t.test("a look that can't be saved goes back to the saved one", async () => {
-    const page = await openPage(devtools, at("lookfail"));
+    const page = await browser.open(at("lookfail"));
     await openSettings(page);
     assert.equal(await page.until(checked("look-light"), "the Look control"), "true");
     await page.evaluate(`document.querySelector('[data-key="look-dark"]').click(), true`);
@@ -894,7 +759,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
   // The mini-HUD takes the panel's look when the player picks it. Fails if the card stays in the
   // old look, or loses its navy edge in Light or the plain 1px edge in Dark.
   await t.test("the mini-HUD changes look with the panel", async () => {
-    const page = await openPage(devtools, at("grind", "hud.html"));
+    const page = await browser.open(at("grind", "hud.html"));
     await page.until(`window.mockLook && document.querySelector(".hud")`, "the card");
     const face = `getComputedStyle(document.querySelector(".hud")).backgroundColor`;
     const edge = `getComputedStyle(document.querySelector(".hud-edge"))`;
@@ -909,7 +774,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
 
     // A card that opens after the player chose Dark asks the app and starts Dark, with nothing
     // kept in this browser. Fails if it shows Light until the next change.
-    const later = await openPage(devtools, `${at("grind", "hud.html")}&look=dark`);
+    const later = await browser.open(`${at("grind", "hud.html")}&look=dark`);
     await later.until(`document.documentElement.getAttribute("data-look") === "dark" && document.querySelector(".hud")`, "the app's look");
     assert.equal(await later.evaluate(face), "rgb(30, 31, 27)");
     assert.deepEqual(later.errors, []);
@@ -919,7 +784,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
   // A problem puts a pale band of its color behind the strip's status, keeping its words and dot.
   // Fails if the band goes, or a problem shows by color alone.
   await t.test("a problem tints the strip's status row", async () => {
-    const page = await openPage(devtools, at("blocked"));
+    const page = await browser.open(at("blocked"));
     await page.until(`document.querySelector(".strip-status.danger")`, "the blocked status");
     assert.equal(await page.evaluate(`getComputedStyle(document.querySelector(".strip-status")).backgroundColor`), "rgb(253, 228, 225)");
     assert.equal(await page.evaluate(`document.querySelector(".status-text").textContent`), "Can't capture the game window.");
@@ -936,7 +801,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
   // Fails if lines land in the wrong tab, unread counts drift, the rest of a long line splits off, a
   // line that arrives twice shows twice, or the missing-lines marker or the overlay controls break.
   await t.test("the Chat view splits whisper, party and friend lines and counts what's unread", async () => {
-    const page = await openPage(devtools, at("levelup"));
+    const page = await browser.open(at("levelup"));
     await page.until(`document.querySelector(".strip") && window.mockChat`, "the panel");
     const lines = [
       chatLine(1, "whisper"),
@@ -1007,7 +872,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
   // loses its figures or chart sentence, the Cozy link opens nothing, or a world change leaves the
   // old world's price on screen.
   await t.test("the Prices tab finds an item, shows its price and chart, and keeps it in Recently checked", async () => {
-    const page = await openPage(devtools, at("prices"));
+    const page = await browser.open(at("prices"));
     await page.until(`document.querySelector(".strip")`, "the panel");
     await page.evaluate(`document.querySelector('[aria-label="Prices"]').click()`);
     const movers = `[...document.querySelectorAll('[data-key="price-movers-rows"] button.price-row')]`;
@@ -1085,7 +950,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
   // their NPC prices. Fails if old prices look current, the offline line is missing, or an item
   // without a market price shows a made-up one.
   await t.test("old prices are muted and dated, and with none yet search still gives NPC prices", async () => {
-    const old = await openPage(devtools, at("pricesold"));
+    const old = await browser.open(at("pricesold"));
     await old.until(`document.querySelector(".strip")`, "the panel");
     await old.evaluate(`document.querySelector('[aria-label="Prices"]').click()`);
     assert.match(await old.until(textOf("price-note"), "the age line"), /^Prices from [A-Z][a-z]{2} \d{1,2}, .+\. MesoVibe can't reach its price service\.$/);
@@ -1096,7 +961,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     assert.deepEqual(old.errors, []);
     old.close();
 
-    const offline = await openPage(devtools, at("pricesoffline"));
+    const offline = await browser.open(at("pricesoffline"));
     await offline.until(`document.querySelector(".strip")`, "the panel");
     await offline.evaluate(`document.querySelector('[aria-label="Prices"]').click()`);
     assert.equal(await offline.until(textOf("price-note"), "the offline line"), "Prices download when MesoVibe is online.");
@@ -1120,7 +985,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
   // but never while the player is typing a search; a name the game gives several items offers
   // them to pick from. Fails if the tab ignores pointing, or clears what the player typed.
   await t.test("the Prices tab follows the item pointed at in game, unless a search is being typed", async () => {
-    const page = await openPage(devtools, at("prices"));
+    const page = await browser.open(at("prices"));
     await page.until(`document.querySelector(".strip")`, "the panel");
     await page.evaluate(`document.querySelector('[aria-label="Prices"]').click()`);
     await page.until(textOf("price-how"), "the Prices tab");
@@ -1154,7 +1019,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
   // game's letters, the how-to line and What MesoVibe sees say so. Fails if a stuck name can't be
   // taught from the tab, or the first minutes go unexplained.
   await t.test("a name being learned is taught from the Prices tab, and learning is explained", async () => {
-    const page = await openPage(devtools, `${at("prices")}&tooltips=learning`);
+    const page = await browser.open(`${at("prices")}&tooltips=learning`);
     await page.until(`document.querySelector(".strip")`, "the panel");
     await page.evaluate(`document.querySelector('[aria-label="Prices"]').click()`);
     await page.until(`${textOf("price-how")}?.startsWith("Point at a few different items")`, "the learning how-to line");
@@ -1182,7 +1047,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
   // "Prices next to item tooltips" is on at first, and What MesoVibe sees lists the tooltips it reads
   // only while it's on. Fails if the switch or the disclosure drifts from what's read.
   await t.test("Settings switches the price label, and What MesoVibe sees lists tooltips only while it's on", async () => {
-    const page = await openPage(devtools, at("grind"));
+    const page = await browser.open(at("grind"));
     await page.until(`document.querySelector(".strip")`, "the panel");
     await page.evaluate(`document.querySelector('[aria-label="What MesoVibe sees"]').click()`);
     assert.match(await page.until(textOf("sees-tooltips"), "the tooltip line"), /^Item tooltips, while your inventory, equipment window, an NPC shop or storage is open/);
@@ -1200,7 +1065,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
   // old prices muted with their date; no market price, what an NPC shop pays. Fails if a state's
   // words or tone drift from the design.
   await t.test("the price label shows the price, move and world, muted and dated when old, or what an NPC pays", async () => {
-    const page = await openPage(devtools, at("label", "label.html"));
+    const page = await browser.open(at("label", "label.html"));
     await page.until(textOf("label-price"), "the label");
     assert.equal(await page.evaluate(textOf("label-price")), "21M");
     assert.equal(await page.evaluate(textOf("label-move")), "▲ 8% week");
@@ -1226,7 +1091,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     page.close();
 
     // Without a week of prices: the price in full digits and no move at all, never a "—".
-    const fresh = await openPage(devtools, at("labelnew", "label.html"));
+    const fresh = await browser.open(at("labelnew", "label.html"));
     await fresh.until(textOf("label-price"), "the label without a week");
     assert.equal(await fresh.evaluate(textOf("label-price")), "1,050");
     assert.equal(await fresh.evaluate(`document.querySelector('[data-key="label-move"]')`), null);
@@ -1234,7 +1099,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     fresh.close();
 
     // An untradable copy: what tradable copies sell for, muted, and the word in the move's place.
-    const untradable = await openPage(devtools, at("labeluntradable", "label.html"));
+    const untradable = await browser.open(at("labeluntradable", "label.html"));
     await untradable.until(textOf("label-price"), "the untradable label");
     assert.equal(await untradable.evaluate(textOf("label-price")), "1.33M");
     assert.equal(await untradable.evaluate(textOf("label-untradable")), "Untradable");
@@ -1251,7 +1116,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
       ["labelbelow", "Below avg"],
       ["labelmixed", "Mixed stats"],
     ]) {
-      const copy = await openPage(devtools, at(scenario, "label.html"));
+      const copy = await browser.open(at(scenario, "label.html"));
       await copy.until(textOf("label-price"), scenario);
       assert.equal(await copy.evaluate(textOf("label-price")), "1,999");
       assert.equal(await copy.evaluate(textOf("label-copy")), word);
@@ -1271,7 +1136,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
       ["labellearn", "Learning item names", "Point at a few more items"],
       ["labelpick", "Learning this name", "Pick it in the Prices tab"],
     ]) {
-      const learning = await openPage(devtools, at(scenario, "label.html"));
+      const learning = await browser.open(at(scenario, "label.html"));
       await learning.until(textOf("label-learning"), scenario);
       assert.equal(await learning.evaluate(textOf("label-learning")), top);
       assert.equal(await learning.evaluate(textOf("label-credit")), second);
@@ -1280,14 +1145,14 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
       learning.close();
     }
 
-    const old = await openPage(devtools, at("labelold", "label.html"));
+    const old = await browser.open(at("labelold", "label.html"));
     await old.until(textOf("label-price"), "the old label");
     assert.match(await old.evaluate(textOf("label-credit")), /^Windia · Cozy Markets · from [A-Z][a-z]{2} \d{1,2}$/);
     assert.equal(await old.evaluate(`document.querySelector(".label-frame").classList.contains("stale")`), true);
     assert.equal(await old.evaluate(`getComputedStyle(document.querySelector('[data-key="label-move"]')).color === getComputedStyle(document.querySelector(".label-credit")).color`), true, "the move muted, never re-colored");
     old.close();
 
-    const npc = await openPage(devtools, at("labelnpc", "label.html"));
+    const npc = await browser.open(at("labelnpc", "label.html"));
     await npc.until(textOf("label-price"), "the NPC label");
     assert.equal(await npc.evaluate(textOf("label-price")), "NPC pays 30");
     assert.equal(await npc.evaluate(textOf("label-credit")), "No Free Market price");
@@ -1295,7 +1160,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
   });
 
   await t.test("the rail lists Session, Loot, Prices and Chat, then Settings, then What MesoVibe sees", async () => {
-    const page = await openPage(devtools, at("grind"));
+    const page = await browser.open(at("grind"));
     await page.until(`document.querySelector(".rail")`, "the rail");
     assert.deepEqual(await page.evaluate(`[...document.querySelectorAll(".rail-item")].map((b) => b.getAttribute("title"))`), [
       "Session",
@@ -1312,7 +1177,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
   // Fails if the wash changes shade, covers more than the lines or leaves the box's edges, a line
   // that arrives twice shows twice, or a color change doesn't reach them.
   await t.test("the chat overlay shows the newest lines in their colors, each once, and nothing before one", async () => {
-    const page = await openPage(devtools, `${at("levelup", "chat.html")}&position=above-chat`);
+    const page = await browser.open(`${at("levelup", "chat.html")}&position=above-chat`);
     await page.until(`window.mockChat && window.mockChoice`, "the overlay");
     assert.equal(await page.evaluate(`document.querySelector(".split-chat")`), null, "nothing over the game yet");
     const lines = [chatLine(1, "whisper"), chatLine(2, "whisper", { continues: true }), chatLine(3, "party")];
@@ -1355,7 +1220,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
   // line wrapping at the box's width. Fails if the box leaves its edge, the text isn't the game's
   // size, or a long line runs past the box instead of wrapping.
   await t.test("the chat overlay in a box at the game's side keeps the game's text size and wraps long lines", async () => {
-    const page = await openPage(devtools, at("levelup", "chat.html"));
+    const page = await browser.open(at("levelup", "chat.html"));
     await page.until(`window.mockChat && window.mockChoice`, "the overlay");
     const choice = (position) =>
       `window.mockChoice({ channels: { whisper: true, party: true, friend: true }, colors: { whisper: "#00ffff", party: "#00ffff", friend: "#00ffff" }, position: "${position}" }), true`;
@@ -1401,13 +1266,13 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     const isOpen = `document.getElementById("what-it-sees").open`;
     const openCount = `document.querySelectorAll("details[open]").length`;
 
-    const arrived = await openPage(devtools, `${site}#what-it-sees`);
+    const arrived = await browser.open(`${site}#what-it-sees`);
     await arrived.until(loaded, "the website");
     assert.equal(await arrived.evaluate(isOpen), true, "open on arrival");
     assert.deepEqual(arrived.errors, []);
     arrived.close();
 
-    const page = await openPage(devtools, site);
+    const page = await browser.open(site);
     await page.until(loaded, "the website");
     assert.equal(await page.evaluate(isOpen), false, "closed until a link asks for it");
     await page.evaluate(`document.querySelector('a[href="#faq"]').click()`);
@@ -1423,7 +1288,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     assert.deepEqual(page.errors, []);
     page.close();
 
-    const broken = await openPage(devtools, `${site}#%E0`);
+    const broken = await browser.open(`${site}#%E0`);
     await broken.until(loaded, "the website at a broken address");
     assert.equal(await broken.evaluate(openCount), 0, "a broken address opens nothing");
     assert.deepEqual(broken.errors, [], "and throws nothing");
@@ -1439,7 +1304,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     const current = `document.querySelector(".doc-page.current").id`;
     const shown = `document.querySelectorAll(".doc-page").length - document.querySelectorAll(".doc-page:not(.current)").length`;
 
-    const first = await openPage(devtools, docs);
+    const first = await browser.open(docs);
     await first.until(loaded, "the Docs");
     assert.equal(await first.evaluate(current), "introduction", "no address: the first page");
     assert.equal(await first.evaluate(shown), 1, "and only that page");
@@ -1452,7 +1317,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
 
     // The toggle switches the steps and On this page; a link to a Mac heading then shows the macOS
     // steps again. Windows is picked first, so this holds on any computer the test runs on.
-    const setup = await openPage(devtools, `${docs}#setup`);
+    const setup = await browser.open(`${docs}#setup`);
     await setup.until(loaded, "the Docs' Setup page");
     const tocHas = (prefix) => setup.evaluate(`[...document.querySelectorAll(".toc-list a")].some((a) => a.getAttribute("href").startsWith(${JSON.stringify(prefix)}))`);
     await setup.evaluate(`document.getElementById("tab-windows").click()`);
@@ -1467,17 +1332,174 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     assert.deepEqual(setup.errors, []);
     setup.close();
 
-    const question = await openPage(devtools, `${docs}#no-price`);
+    const question = await browser.open(`${docs}#no-price`);
     await question.until(loaded, "the Docs at a question");
     assert.equal(await question.evaluate(current), "troubleshooting");
     assert.equal(await question.evaluate(`document.getElementById("no-price").open`), true, "its answer is open");
     assert.deepEqual(question.errors, []);
     question.close();
 
-    const broken = await openPage(devtools, `${docs}#%E0`);
+    const broken = await browser.open(`${docs}#%E0`);
     await broken.until(loaded, "the Docs at a broken address");
     assert.equal(await broken.evaluate(current), "introduction", "a broken address shows the first page");
     assert.deepEqual(broken.errors, [], "and throws nothing");
     broken.close();
+  });
+});
+
+// The home page's download area and the version line (web/main.js), and both website pages
+// against the accessibility checker, in headless Chrome. Pages are served from web/ by a small
+// server here, with a stand-in /api/release, so no network is needed.
+test("the website", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME)", timeout: 180_000 }, async (t) => {
+  const { createServer } = await import("node:http");
+  const { extname } = await import("node:path");
+  const WEB = join(REPO, "web");
+  const TYPES = { ".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".webp": "image/webp", ".woff2": "font/woff2" };
+  let release = () => ({ status: 502, body: "{}" });
+  const server = createServer((request, response) => {
+    const path = decodeURIComponent(new URL(request.url, "http://x").pathname);
+    if (path === "/api/release") {
+      const answer = release();
+      if (!answer) return; // Never answers, like a stalled request.
+      response.writeHead(answer.status, { "Content-Type": "application/json" });
+      return response.end(answer.body);
+    }
+    const file = join(WEB, path.endsWith("/") ? `${path}index.html` : path);
+    try {
+      const body = readFileSync(file);
+      response.writeHead(200, { "Content-Type": TYPES[extname(file)] ?? "application/octet-stream" });
+      response.end(body);
+    } catch {
+      response.writeHead(404).end();
+    }
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const browser = await launch();
+  t.after(async () => {
+    await browser.close();
+    server.closeAllConnections();
+    server.close();
+  });
+
+  const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+  const WINDOWS = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+  const LINUX = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+  const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
+  const IPAD = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
+  const ANDROID = "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+
+  // What each download area shows: the phone note, or its links in order with the primary one marked.
+  // The hero's is also recorded when the page first finishes parsing, before anything is shown, so a
+  // swap a visitor could see would fail here.
+  const RECORD = `document.addEventListener("DOMContentLoaded", () => {
+    const a = document.querySelector("[data-download]");
+    window.__atParse = a.querySelector(".download-phone") ? "phone" : [...a.querySelectorAll(".download-choice [data-os]")].map((l) => l.dataset.os + (l.classList.contains("button") ? "*" : "")).join(" ");
+  });`;
+  const areas = `[...document.querySelectorAll("[data-download]")].map((a) => a.querySelector(".download-phone") ? "phone" : [...a.querySelectorAll(".download-choice [data-os]")].map((l) => l.dataset.os + (l.classList.contains("button") ? "*" : "")).join(" "))`;
+  const loaded = `document.readyState === "complete" && document.querySelectorAll("[data-download]").length === 2`;
+
+  // Fails if Mac visitors stop getting macOS first, everyone else (and anyone without JavaScript)
+  // stops getting Windows first, or a phone or tablet gets download buttons it can't use.
+  await t.test("each kind of computer gets the right download first, and phones get the note", async () => {
+    const cases = [
+      ["Mac", { userAgent: MAC, platform: "MacIntel" }, "mac* windows"],
+      ["Windows", { userAgent: WINDOWS, platform: "Win32" }, "windows* mac"],
+      ["Linux", { userAgent: LINUX, platform: "Linux x86_64" }, "windows* mac"],
+      ["iPhone", { userAgent: IPHONE, platform: "iPhone", touch: 5 }, "phone"],
+      ["iPad", { userAgent: IPAD, platform: "MacIntel", touch: 5 }, "phone"],
+      ["Android", { userAgent: ANDROID, platform: "Linux armv8l", touch: 5 }, "phone"],
+    ];
+    for (const [name, options, expected] of cases) {
+      const page = await browser.open(`${origin}/`, { width: 1280, height: 900, ...options, init: RECORD });
+      await page.until(loaded, `the home page as ${name}`);
+      assert.deepEqual(await page.evaluate(areas), [expected, expected], name);
+      assert.equal(await page.evaluate("window.__atParse"), expected, `${name}: the hero is set before it's shown`);
+      if (expected === "phone") assert.equal(await page.evaluate(`document.querySelectorAll("[data-copy-link]").length`), 2, `${name}: Copy link`);
+      assert.deepEqual(page.errors, [], name);
+      await page.close();
+    }
+    const off = await browser.open(`${origin}/`, { width: 1280, height: 900, userAgent: MAC, platform: "MacIntel", javascript: false });
+    await off.until(`document.readyState === "complete"`, "the home page without JavaScript");
+    assert.deepEqual(await off.evaluate(areas), ["windows* mac", "windows* mac"], "without JavaScript, Windows first");
+    await off.close();
+  });
+
+  // Fails if starting a download stops showing that computer's next steps in the clicked area, with
+  // focus on them, or touches the other area.
+  await t.test("starting a download shows that computer's next steps where it was clicked", async () => {
+    for (const [name, options, os, file] of [
+      ["Windows", { userAgent: WINDOWS, platform: "Win32" }, "windows", "MesoVibe-Setup.exe"],
+      ["Mac", { userAgent: MAC, platform: "MacIntel" }, "mac", "MesoVibe.dmg"],
+    ]) {
+      const page = await browser.open(`${origin}/`, { width: 1280, height: 900, ...options });
+      await page.until(loaded, `the home page as ${name}`);
+      // Keep the tab on the page: the download link would otherwise leave it. Added after the page's
+      // own handler, so the page still sees an ordinary click.
+      await page.evaluate(`window.addEventListener("click", (e) => e.preventDefault())`);
+      await page.evaluate(`document.querySelector('[data-download] .download-choice a[data-os="${os}"]').click()`);
+      await page.until(`document.querySelector("[data-download] .download-steps")`, `${name}: the steps`);
+      assert.equal(await page.evaluate(`document.querySelector("[data-download] .download-steps").dataset.steps`), os);
+      assert.equal(await page.evaluate(`document.activeElement.tagName + " " + document.activeElement.textContent`), `H3 Downloading ${file}`);
+      assert.match(await page.evaluate(`document.querySelector("[data-download] .download-steps a[href^='#']").getAttribute("href")`), /^#(safe-to-install|mac-permission)$/);
+      assert.equal(await page.evaluate(`document.querySelectorAll("[data-download]")[1].querySelector(".download-steps")`), null, `${name}: the closing area is unchanged`);
+      assert.deepEqual(page.errors, [], name);
+      await page.close();
+    }
+  });
+
+  // Fails if the line under the download stops showing a newer release from /api/release, shows
+  // anything when the answer is an error, odd or slow, or leaves the version written into the page.
+  await t.test("the version line follows /api/release and keeps its own values otherwise", async () => {
+    const line = `document.querySelector("[data-release-version]").textContent + " " + document.querySelector("[data-release-date]").textContent`;
+    const written = await (async () => {
+      release = () => ({ status: 502, body: "{}" });
+      const page = await browser.open(`${origin}/`, { width: 1280, height: 900 });
+      await page.until(loaded, "the home page");
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const value = await page.evaluate(line);
+      await page.close();
+      return value;
+    })();
+    assert.match(written, /^\d+\.\d+\.\d+ [A-Z][a-z]{2} \d{1,2}$/, "the written-in version and date");
+
+    release = () => ({ status: 200, body: JSON.stringify({ version: "9.8.7", date: "2031-01-05T23:30:00.000Z" }) });
+    const newer = await browser.open(`${origin}/`, { width: 1280, height: 900 });
+    await newer.until(`document.querySelector("[data-release-version]").textContent === "9.8.7"`, "the newer release");
+    assert.equal(await newer.evaluate(line), "9.8.7 Jan 5, 2031", "a date from another year shows its year, in UTC");
+    await newer.close();
+
+    for (const [label, answer] of [
+      ["odd data", () => ({ status: 200, body: JSON.stringify({ version: "next", date: "soon" }) })],
+      ["no answer", () => null],
+    ]) {
+      release = answer;
+      const page = await browser.open(`${origin}/`, { width: 1280, height: 900 });
+      await page.until(loaded, `the home page (${label})`);
+      await new Promise((resolve) => setTimeout(resolve, label === "no answer" ? 3500 : 300));
+      assert.equal(await page.evaluate(line), written, label);
+      assert.deepEqual(page.errors, [], label);
+      await page.close();
+    }
+    release = () => ({ status: 502, body: "{}" });
+  });
+
+  // Fails when a change breaks a WCAG A or AA rule the checker can see on either page, in either
+  // color scheme, on a wide screen or a phone: a missing label or name, low contrast, a broken
+  // landmark or heading order.
+  await t.test("both pages pass the accessibility checker in both color schemes, wide and narrow", async () => {
+    const axe = readFileSync(join(REPO, "node_modules", "axe-core", "axe.min.js"), "utf8");
+    for (const path of ["/", "/docs/"]) {
+      for (const scheme of ["light", "dark"]) {
+        for (const width of [1440, 390]) {
+          const page = await browser.open(`${origin}${path}`, { width, height: 900, scheme, reducedMotion: true });
+          await page.until(`document.readyState === "complete"`, `${path} ${scheme} ${width}`);
+          await page.evaluate(axe);
+          const found = await page.evaluate(`axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] } }).then((r) => r.violations.map((v) => v.id + ": " + v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(", ")))`);
+          assert.deepEqual(found, [], `${path} ${scheme} ${width}px`);
+          await page.close();
+        }
+      }
+    }
   });
 });

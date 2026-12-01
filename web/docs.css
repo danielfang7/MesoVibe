@@ -1,29 +1,34 @@
 /* The Docs page (docs/index.html): a sidebar of pages, one page at a time in the middle, and the
-   page's headings on the right. It loads after style.css and uses its colors, fonts and buttons.
-   Without scripts, every page shows one after another. */
+   page's headings on the right. It loads after style.css and uses its colors, fonts and buttons:
+   the top bar sits on the ink ground like the home page header, and the rest on the white page,
+   which turns graphite under a dark system setting. Without scripts, every page shows one after
+   another. */
 
 :root {
   --top-h: 64px;
-  --nav-hover: #f6ead6;
-  --note-bg: #edf6fe;
-  --note-edge: #bfe0f8;
-  --tip-bg: #eef8e9;
-  --tip-edge: #c3e6b4;
-  --warn-bg: #fff2e3;
-  --warn-edge: #f6cf9f;
-  --backdrop: rgba(15, 33, 54, 0.45);
+
+  /* Colors only the Docs use. Each has a dark value below. */
+  --nav-hover: #eef5fb;
+  --nav-current: #e3f2e1;
+  --backdrop: rgba(21, 32, 43, 0.5);
+  --search-bg: #ffffff;
+  --search-mark: #cfe3f5;
+  --code-bg: #eef5fb;
+
+  /* The search field on the ink top bar. Ink looks the same in both color schemes, so these do
+     too. */
+  --ink-field: #1d2a37;
+  --ink-field-edge: #3a4858;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --nav-hover: #17304c;
-    --note-bg: #12324f;
-    --note-edge: #285a85;
-    --tip-bg: #163d26;
-    --tip-edge: #2e6b41;
-    --warn-bg: #3a2611;
-    --warn-edge: #7a4a1c;
-    --backdrop: rgba(3, 10, 20, 0.6);
+    --nav-hover: #2a2b25;
+    --nav-current: #2a3a30;
+    --backdrop: rgba(0, 0, 0, 0.6);
+    --search-bg: #272822;
+    --search-mark: #2f4a61;
+    --code-bg: #2a2b25;
   }
 }
 
@@ -33,6 +38,11 @@ html {
 
 body.docs {
   background: var(--page);
+}
+
+/* Over the sticky top bar and the folded-out menu, so it can be seen when it has focus. */
+.skip-link {
+  z-index: 50;
 }
 
 .sprite {
@@ -58,17 +68,18 @@ kbd,
 .search-key {
   display: inline-block;
   padding: 1px 6px;
-  border: 1px solid var(--card-edge);
+  border: 1px solid var(--line);
   border-bottom-width: 2px;
-  border-radius: 6px;
-  background: var(--page);
-  color: var(--ink-muted);
+  border-radius: 4px;
+  background: var(--code-bg);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: 0.75rem;
   line-height: 1.5;
 }
 
-/* Top bar: the name, the search box in the middle, links and the download on the right. */
+/* Top bar, on the ink ground: the name, the search box in the middle, links and the download on
+   the right. */
 
 .docs-top {
   position: sticky;
@@ -80,20 +91,20 @@ kbd,
   height: var(--top-h);
   padding: 0 24px;
   border-bottom: 1px solid var(--line);
-  background: var(--page);
 }
 .docs-top .wordmark {
   font-size: 1.25rem;
 }
 
+/* "Docs" after the name, set off by a thin rule rather than a tag. */
 .docs-badge {
-  padding: 1px 10px;
-  border-radius: 9999px;
-  background: var(--tag-green-bg);
-  color: var(--tag-green-ink);
+  padding-left: 12px;
+  border-left: 1px solid var(--ink-field-edge);
+  color: var(--text-muted);
   font-family: var(--font-display);
-  font-size: 0.8125rem;
-  font-weight: 800;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.5;
 }
 
 .search-open {
@@ -104,21 +115,17 @@ kbd,
   height: 40px;
   margin-inline: auto;
   padding: 0 10px 0 14px;
-  border: 1px solid var(--card-edge);
-  border-radius: 12px;
-  background: var(--card);
-  color: var(--ink-muted);
+  border: 1px solid var(--ink-field-edge);
+  border-radius: 6px;
+  background: var(--ink-field);
+  color: var(--text-muted);
   font: inherit;
   font-size: 0.9375rem;
   cursor: pointer;
   transition: border-color 80ms ease-out;
 }
 .search-open:hover {
-  border-color: var(--button-edge);
-}
-.search-open:focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: 2px;
+  border-color: var(--text-muted);
 }
 .search-open .i {
   width: 18px;
@@ -127,6 +134,11 @@ kbd,
 .search-open-text {
   flex: 1;
   text-align: left;
+}
+.search-open .search-key {
+  border-color: var(--ink-field-edge);
+  background: transparent;
+  color: var(--text-muted);
 }
 html:not(.js) .search-open {
   visibility: hidden;
@@ -138,13 +150,6 @@ html:not(.js) .search-open {
   gap: 20px;
 }
 
-.button-small {
-  min-height: 40px;
-  padding: 0 14px;
-  border-bottom-width: 3px;
-  border-radius: 11px;
-  font-size: 0.9375rem;
-}
 .button-small .i {
   width: 18px;
   height: 18px;
@@ -180,38 +185,37 @@ html:not(.js) .search-open {
   display: flex;
   align-items: center;
   gap: 12px;
-  margin-bottom: 24px;
+  margin-bottom: 28px;
   padding: 6px 12px 6px 8px;
-  border-radius: 10px;
-  color: var(--ink-muted);
+  border-radius: 4px;
+  color: var(--text-muted);
   font-size: 0.9375rem;
   font-weight: 600;
   text-decoration: none;
 }
 .nav-back:hover {
   background: var(--nav-hover);
-  color: var(--ink);
+  color: var(--text);
 }
 .nav-back-icon {
   display: grid;
   place-items: center;
   width: 28px;
   height: 28px;
-  border: 1px solid var(--card-edge);
-  border-radius: 8px;
-  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 4px;
 }
 
 .nav-group + .nav-group {
-  margin-top: 24px;
+  margin-top: 28px;
 }
 .nav-group-title {
   margin-bottom: 6px;
-  padding: 0 12px;
-  color: var(--ink);
+  padding: 0 12px 0 15px;
+  color: var(--text);
   font-family: var(--font-display);
   font-size: 0.9375rem;
-  font-weight: 800;
+  font-weight: 700;
 }
 .nav-group ul {
   margin: 0;
@@ -221,23 +225,26 @@ html:not(.js) .search-open {
 .nav-group li + li {
   margin-top: 2px;
 }
+/* Each link keeps a clear left edge, so the current page's green rule doesn't shift its text. */
 .nav-group a,
 .nav-group a:visited {
   display: block;
   padding: 7px 12px;
-  border-radius: 10px;
-  color: var(--ink-muted);
+  border-left: 3px solid transparent;
+  border-radius: 0 4px 4px 0;
+  color: var(--text-muted);
   font-size: 0.9375rem;
   line-height: 1.4;
   text-decoration: none;
 }
 .nav-group a:hover {
   background: var(--nav-hover);
-  color: var(--ink);
+  color: var(--text);
 }
 .nav-group a[aria-current="page"] {
-  background: var(--tag-green-bg);
-  color: var(--tag-green-ink);
+  border-left-color: var(--action);
+  background: var(--nav-current);
+  color: var(--text);
   font-weight: 700;
 }
 .nav-backdrop {
@@ -250,7 +257,7 @@ html:not(.js) .search-open {
   min-width: 0;
   padding: 44px 48px 64px;
   font-size: 1.0625rem;
-  line-height: 1.7;
+  line-height: 1.65;
 }
 .docs-main > * {
   max-width: 760px;
@@ -266,10 +273,11 @@ html:not(.js) .search-open {
 html:not(.js) .doc-page + .doc-page {
   margin-top: 72px;
   padding-top: 48px;
-  border-top: 2px solid var(--line);
+  border-top: 1px solid var(--line);
 }
 
-/* Even spacing between blocks; headings sit closer to what follows them. */
+/* Even spacing between blocks; headings get more room above than below, so each sits with what
+   follows it. */
 .doc-page > * + *,
 .tab-panel > * + *,
 .steps > li > * + *,
@@ -279,51 +287,48 @@ html:not(.js) .doc-page + .doc-page {
 }
 
 .eyebrow {
-  color: var(--link);
+  color: var(--text-muted);
   font-family: var(--font-display);
   font-size: 0.9375rem;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .doc-page h1 {
   max-width: none;
   margin: 6px 0 0;
   font-size: clamp(2rem, 4vw, 2.5rem);
-  line-height: 1.15;
-  text-wrap: balance;
+  line-height: 1.1;
+  letter-spacing: -0.012em;
 }
 
 .doc-page .doc-lede {
-  margin-top: 14px;
-  color: var(--ink-muted);
+  margin-top: 16px;
+  color: var(--text-muted);
   font-size: 1.1875rem;
-  line-height: 1.6;
+  line-height: 1.55;
   text-wrap: pretty;
 }
 
 .doc-page h2 {
-  margin-top: 48px;
-  font-family: var(--font-display);
+  margin-top: 56px;
   font-size: 1.5rem;
-  font-weight: 900;
-  line-height: 1.25;
+  line-height: 1.2;
+  letter-spacing: -0.006em;
 }
 .doc-page h3 {
-  margin: 28px 0 0;
-  font-family: var(--font-display);
+  margin: 32px 0 0;
   font-size: 1.1875rem;
-  font-weight: 800;
-  line-height: 1.35;
+  line-height: 1.3;
 }
 .doc-page h2 + *,
 .doc-page h3 + * {
-  margin-top: 10px;
+  margin-top: 12px;
 }
 
 .anchor,
 .anchor:visited {
   margin-left: 8px;
-  color: var(--ink-muted);
+  color: var(--text-muted);
   font-weight: 700;
   text-decoration: none;
   opacity: 0;
@@ -344,18 +349,19 @@ html:not(.js) .doc-page + .doc-page {
   margin-top: 8px;
 }
 .doc-page li::marker {
-  color: var(--green);
+  color: var(--action);
 }
 
-/* Callouts: a note, a tip or a warning, each with its icon. */
+/* Callouts: a note, a tip or a warning, each with its icon. The tint says which: sky for a note,
+   green for a tip, and amber with a rule down the left for a warning. */
 
 .callout {
   display: flex;
   align-items: flex-start;
   gap: 12px;
   padding: 14px 18px;
-  border: 1px solid;
-  border-radius: 14px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
   font-size: 1rem;
   line-height: 1.6;
 }
@@ -365,25 +371,24 @@ html:not(.js) .doc-page + .doc-page {
   margin-top: 3px;
 }
 .callout.note {
-  border-color: var(--note-edge);
   background: var(--note-bg);
 }
 .callout.note > .i {
-  color: var(--tag-sky-ink);
+  color: var(--exp);
 }
 .callout.tip {
-  border-color: var(--tip-edge);
   background: var(--tip-bg);
 }
 .callout.tip > .i {
-  color: var(--tag-green-ink);
+  color: var(--link);
 }
 .callout.warning {
-  border-color: var(--warn-edge);
+  padding-left: 15px;
+  border-left: 4px solid var(--warn-edge);
   background: var(--warn-bg);
 }
 .callout.warning > .i {
-  color: var(--tag-orange-ink);
+  color: var(--warn-edge);
 }
 .callout > div > * + * {
   margin-top: 8px;
@@ -409,8 +414,8 @@ html:not(.js) .doc-page + .doc-page {
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  background: var(--tag-green-bg);
-  color: var(--tag-green-ink);
+  background: var(--tip-bg);
+  color: var(--link);
   font-family: var(--font-display);
   font-size: 1rem;
   font-weight: 800;
@@ -424,7 +429,6 @@ html:not(.js) .doc-page + .doc-page {
   bottom: 8px;
   left: 15px;
   width: 2px;
-  border-radius: 2px;
   background: var(--line);
 }
 .steps > li:last-child {
@@ -440,7 +444,7 @@ html:not(.js) .doc-page + .doc-page {
   margin-top: 6px;
 }
 
-/* Cards that link to pages. */
+/* Links to pages: a thin edge, no shadow. */
 
 .card-grid {
   display: grid;
@@ -453,36 +457,40 @@ html:not(.js) .doc-page + .doc-page {
   flex-direction: column;
   gap: 4px;
   padding: 20px;
-  border: 2px solid var(--card-edge);
-  border-radius: 16px;
-  background: var(--card);
-  box-shadow: 0 3px 0 var(--card-edge);
-  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--page);
+  color: var(--text);
   text-decoration: none;
   transition: border-color 80ms ease-out;
 }
 .doc-card:hover {
-  border-color: var(--green);
+  border-color: var(--link);
+}
+.doc-card:hover .doc-card-title {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.18em;
 }
 .doc-card .i {
   width: 24px;
   height: 24px;
   margin-bottom: 8px;
-  color: var(--green);
+  color: var(--link);
 }
 .doc-card-title {
   font-family: var(--font-display);
   font-size: 1.0625rem;
-  font-weight: 800;
+  font-weight: 700;
   line-height: 1.3;
 }
 .doc-card-text {
-  color: var(--ink-muted);
+  color: var(--text-muted);
   font-size: 0.9375rem;
   line-height: 1.5;
 }
 
-/* Product pictures, with the same stepped corners as on the home page. */
+/* Product pictures, with small corners and a thin edge as on the home page. */
 
 .doc-figure {
   margin: 0;
@@ -495,14 +503,15 @@ html:not(.js) .doc-page + .doc-page {
   width: 100%;
   max-width: 448px;
   height: auto;
-  clip-path: var(--step);
+  border: 1px solid var(--line);
+  border-radius: 4px;
 }
 .doc-figure.narrow img {
   max-width: 360px;
 }
 .doc-figure figcaption {
   margin-top: 10px;
-  color: var(--ink-muted);
+  color: var(--text-muted);
   font-size: 0.875rem;
   line-height: 1.5;
 }
@@ -519,44 +528,40 @@ html:not(.js) .doc-page + .doc-page {
   display: inline-flex;
   gap: 4px;
   padding: 4px;
-  border: 2px solid var(--card-edge);
-  border-radius: 14px;
-  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--band);
 }
 .tab-button {
   min-width: 112px;
   min-height: 40px;
   padding: 0 20px;
   border: 0;
-  border-radius: 10px;
+  border-radius: 4px;
   background: transparent;
-  color: var(--ink-muted);
+  color: var(--text-muted);
   font-family: var(--font-display);
   font-size: 1rem;
-  font-weight: 800;
+  font-weight: 700;
   cursor: pointer;
   transition: background-color 80ms ease-out, color 80ms ease-out;
 }
 .tab-button:hover {
-  color: var(--ink);
+  color: var(--text);
 }
 .tab-button[aria-selected="true"] {
-  background: var(--green);
-  color: var(--on-green);
-}
-.tab-button:focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: 2px;
+  background: var(--action);
+  color: var(--on-action);
 }
 .tab-panel {
   margin-top: 24px;
 }
 .panel-title {
   padding-top: 16px;
-  border-top: 2px solid var(--line);
+  border-top: 1px solid var(--line);
   font-family: var(--font-display);
   font-size: 1.25rem;
-  font-weight: 900;
+  font-weight: 800;
 }
 .js .panel-title {
   display: none;
@@ -566,9 +571,9 @@ html:not(.js) .doc-page + .doc-page {
 
 .table-wrap {
   overflow-x: auto;
-  border: 2px solid var(--card-edge);
-  border-radius: 14px;
-  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--page);
 }
 .table-wrap table {
   width: 100%;
@@ -585,11 +590,11 @@ html:not(.js) .doc-page + .doc-page {
 }
 .table-wrap thead th {
   border-top: 0;
-  background: var(--page);
-  color: var(--ink-muted);
+  background: var(--band);
+  color: var(--text-muted);
   font-family: var(--font-display);
   font-size: 0.9375rem;
-  font-weight: 800;
+  font-weight: 700;
 }
 .table-wrap tbody th {
   width: 36%;
@@ -598,30 +603,30 @@ html:not(.js) .doc-page + .doc-page {
 
 .setting-list {
   margin: 0;
-  border-top: 2px solid var(--line);
+  border-top: 1px solid var(--line);
 }
 .setting-list > div {
   display: grid;
   grid-template-columns: minmax(0, 15rem) minmax(0, 1fr);
   gap: 4px 24px;
   padding: 14px 0;
-  border-bottom: 2px solid var(--line);
+  border-bottom: 1px solid var(--line);
 }
 .setting-list dt {
   font-weight: 700;
 }
 .setting-list dd {
   margin: 0;
-  color: var(--ink-muted);
+  color: var(--text-muted);
 }
 
 /* Questions that open in place. */
 
 .accordion details {
-  border-top: 2px solid var(--line);
+  border-top: 1px solid var(--line);
 }
 .accordion details:last-child {
-  border-bottom: 2px solid var(--line);
+  border-bottom: 1px solid var(--line);
 }
 .accordion summary {
   display: flex;
@@ -630,7 +635,7 @@ html:not(.js) .doc-page + .doc-page {
   gap: 16px;
   min-height: 52px;
   padding-block: 10px;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1.4;
   list-style: none;
   cursor: pointer;
@@ -640,16 +645,12 @@ html:not(.js) .doc-page + .doc-page {
 }
 .accordion summary:hover span {
   text-decoration: underline;
-  text-underline-offset: 0.15em;
-}
-.accordion summary:focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: 2px;
+  text-underline-offset: 0.18em;
 }
 .accordion-marker {
   width: 18px;
   height: 18px;
-  color: var(--green);
+  color: var(--action);
   transition: transform 120ms ease-out;
 }
 .accordion details[open] > summary .accordion-marker {
@@ -674,16 +675,19 @@ html:not(.js) .doc-page + .doc-page {
   flex-direction: column;
   gap: 2px;
   padding: 14px 20px;
-  border: 2px solid var(--card-edge);
-  border-radius: 14px;
-  background: var(--card);
-  box-shadow: 0 3px 0 var(--card-edge);
-  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--text);
   text-decoration: none;
   transition: border-color 80ms ease-out;
 }
 .pager a:hover {
-  border-color: var(--green);
+  border-color: var(--link);
+}
+.pager a:hover .pager-title {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.18em;
 }
 .pager .next {
   grid-column: 2;
@@ -691,7 +695,7 @@ html:not(.js) .doc-page + .doc-page {
   text-align: right;
 }
 .pager-label {
-  color: var(--ink-muted);
+  color: var(--text-muted);
   font-size: 0.8125rem;
 }
 .pager .prev .pager-label::before {
@@ -701,16 +705,17 @@ html:not(.js) .doc-page + .doc-page {
   content: " →";
 }
 .pager-title {
+  color: var(--link);
   font-family: var(--font-display);
   font-size: 1.0625rem;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .docs-footer {
   margin-top: 48px;
   padding-top: 24px;
   border-top: 1px solid var(--line);
-  color: var(--ink-muted);
+  color: var(--text-muted);
   font-size: 0.875rem;
   line-height: 1.6;
 }
@@ -719,7 +724,7 @@ html:not(.js) .doc-page + .doc-page {
 }
 .docs-footer a,
 .docs-footer a:visited {
-  color: var(--ink-muted);
+  color: var(--text-muted);
 }
 
 /* On this page */
@@ -739,7 +744,7 @@ html:not(.js) .doc-page + .doc-page {
   margin-bottom: 10px;
   font-family: var(--font-display);
   font-size: 0.875rem;
-  font-weight: 800;
+  font-weight: 700;
 }
 .toc-list {
   margin: 0;
@@ -753,17 +758,17 @@ html:not(.js) .doc-page + .doc-page {
   margin-left: -2px;
   padding: 5px 0 5px 14px;
   border-left: 2px solid transparent;
-  color: var(--ink-muted);
+  color: var(--text-muted);
   font-size: 0.875rem;
   line-height: 1.4;
   text-decoration: none;
 }
 .toc-list a:hover {
-  color: var(--ink);
+  color: var(--text);
 }
 .toc-list a.active {
-  border-left-color: var(--link);
-  color: var(--link);
+  border-left-color: var(--action);
+  color: var(--text);
   font-weight: 700;
 }
 
@@ -774,11 +779,10 @@ html:not(.js) .doc-page + .doc-page {
   max-height: min(560px, 80vh);
   margin: 12vh auto auto;
   padding: 0;
-  border: 2px solid var(--card-edge);
-  border-radius: 16px;
-  background: var(--card);
-  color: var(--ink);
-  box-shadow: 0 24px 60px var(--shadow);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--search-bg);
+  color: var(--text);
   overflow: hidden;
 }
 .search[open] {
@@ -793,15 +797,15 @@ html:not(.js) .doc-page + .doc-page {
   align-items: center;
   gap: 10px;
   padding: 10px 16px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 2px solid var(--line);
 }
 .search-box:focus-within {
-  box-shadow: inset 0 -2px 0 var(--green);
+  border-bottom-color: var(--action);
 }
 .search-box > .i {
   width: 20px;
   height: 20px;
-  color: var(--ink-muted);
+  color: var(--text-muted);
 }
 .search-input {
   flex: 1;
@@ -810,7 +814,7 @@ html:not(.js) .doc-page + .doc-page {
   border: 0;
   outline: 0;
   background: transparent;
-  color: var(--ink);
+  color: var(--text);
   font: inherit;
   font-size: 1.0625rem;
   appearance: none;
@@ -828,16 +832,16 @@ html:not(.js) .doc-page + .doc-page {
 .search-results a:visited {
   display: block;
   padding: 10px 12px;
-  border-radius: 10px;
-  color: var(--ink);
+  border-radius: 4px;
+  color: var(--text);
   text-decoration: none;
 }
 .search-results a[aria-selected="true"] {
-  background: var(--tag-green-bg);
+  background: var(--nav-current);
 }
 .result-crumb {
   display: block;
-  color: var(--ink-muted);
+  color: var(--text-muted);
   font-size: 0.8125rem;
 }
 .result-title {
@@ -847,19 +851,19 @@ html:not(.js) .doc-page + .doc-page {
 .result-text {
   display: block;
   overflow: hidden;
-  color: var(--ink-muted);
+  color: var(--text-muted);
   font-size: 0.875rem;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 .search mark {
-  border-radius: 3px;
-  background: var(--tag-orange-bg);
+  border-radius: 2px;
+  background: var(--search-mark);
   color: inherit;
 }
 .search-empty {
   padding: 20px 16px;
-  color: var(--ink-muted);
+  color: var(--text-muted);
 }
 
 /* Narrower screens: first the headings column goes, then the sidebar folds behind a menu. */
@@ -888,7 +892,15 @@ html:not(.js) .doc-page + .doc-page {
     padding: 0;
     justify-content: center;
   }
-  .search-open-text,
+  /* Only the icon shows; the words stay for screen readers, so the button keeps its name. */
+  .search-open-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
   .search-open .search-key {
     display: none;
   }
@@ -910,25 +922,24 @@ html:not(.js) .doc-page + .doc-page {
     width: 40px;
     height: 40px;
     border: 0;
-    border-radius: 10px;
+    border-radius: 6px;
     background: transparent;
-    color: var(--ink);
+    color: var(--text);
     cursor: pointer;
+  }
+  .menu-toggle:hover {
+    background: var(--nav-hover);
   }
   .menu-toggle .i {
     width: 22px;
     height: 22px;
-  }
-  .menu-toggle:focus-visible {
-    outline: 3px solid var(--focus);
-    outline-offset: 0;
   }
   .subbar-crumb {
     display: flex;
     align-items: center;
     gap: 6px;
     min-width: 0;
-    color: var(--ink-muted);
+    color: var(--text-muted);
     font-size: 0.9375rem;
   }
   .subbar-crumb .i {
@@ -940,7 +951,7 @@ html:not(.js) .doc-page + .doc-page {
   }
   .subbar-title {
     overflow: hidden;
-    color: var(--ink);
+    color: var(--text);
     font-weight: 700;
     white-space: nowrap;
     text-overflow: ellipsis;
@@ -976,7 +987,7 @@ html:not(.js) .doc-page + .doc-page {
   html:not(.js) .docs-nav {
     position: static;
     height: auto;
-    border-bottom: 2px solid var(--line);
+    border-bottom: 1px solid var(--line);
   }
   .docs-main {
     padding: 32px 24px 56px;

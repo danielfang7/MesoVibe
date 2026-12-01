@@ -12,7 +12,8 @@
 // minutes in), `updated` (an install set up before there was a choice of look: the strip's
 // one-time "brighter look" line shows), and `lookfail` (a look that can't be saved). The panel and the mini-HUD start in the Light look, or in
 // Dark with `&look=dark`.
-// The mini-HUD page (hud.html) takes `grind`, `paused`, `learning` and `blocked`; the chat overlay page
+// The mini-HUD page (hud.html) takes `grind`, `paused`, `learning`, `blocked`, and `site` (the summary
+// the panel's own `site` session last shared in this browser); the chat overlay page
 // (chat.html) takes `grind`; the price label page (label.html) takes `label`, `labelold`,
 // `labelnpc`, `labelwide`, `labelnew`, `labeluntradable`, `labelscrolled`, `labelabove`, `labelbelow`,
 // `labelmixed`, `labellearn` and `labelpick`. During play, whisper, party and friend lines arrive every few
@@ -39,9 +40,25 @@ import type {
   Status,
   UpdateStatus,
 } from "./ipc.js";
+import { hudSummary } from "./ipc.js";
 import { mockPrices } from "./mock-prices.js";
 
 const NEEDED = 356_916;
+
+/**
+ * Where the stand-in keeps the summary the panel last shared, as the host keeps it for the
+ * mini-HUD, so the card's `site` scenario shows the panel's `site` session.
+ */
+const SHARED_SUMMARY_KEY = "mesovibe.mock.summary";
+
+/** The summary the panel last shared in this browser, as the host hands it to the mini-HUD. */
+function sharedSummary(): HudSummary | null {
+  try {
+    return JSON.parse(localStorage.getItem(SHARED_SUMMARY_KEY) ?? "null") as HudSummary | null;
+  } catch {
+    return null;
+  }
+}
 
 /** What the stand-in's friends say, in turn. */
 const SAID: [ChatChannel, string][] = [
@@ -364,7 +381,13 @@ export function mockHost(scenario: string): Host {
       if (scenario === "lookfail") throw new Error("MesoVibe couldn't save its settings: Access is denied. (os error 5)");
       return (settings = { ...settings, look });
     },
-    shareSummary: async () => {},
+    shareSummary: async (summary) => {
+      try {
+        localStorage.setItem(SHARED_SUMMARY_KEY, JSON.stringify(summary === null ? null : hudSummary(summary)));
+      } catch {
+        // Storage turned off: the mini-HUD's `site` scenario has nothing to show.
+      }
+    },
     onStatus: async (handler) => statusHandlers.push(handler),
     onGameEvent: async (handler) => eventHandlers.push(handler),
     onSnapshot: async () => {},
@@ -539,8 +562,9 @@ function namePicture(name: string): GamePicture {
 /**
  * The mini-HUD's stand-in: a steady grind, a session that paused itself after a while without EXP,
  * still learning, blocked, a screen that stays dark, or Full Screen at a size MesoVibe can't read
- * (`fullscreen-grind`: after a session's rate came in). Any other scenario, like `idle`, reads the
- * bar before the first gain.
+ * (`fullscreen-grind`: after a session's rate came in), or `site`, the session the panel's `site`
+ * scenario last shared in this browser. Any other scenario, like `idle`, reads the bar before the
+ * first gain.
  */
 export function mockHudHost(scenario: string): HudHost {
   // 126,276 EXP to go at 43,412/hr: 2h 55m.
@@ -599,10 +623,16 @@ export function mockHudHost(scenario: string): HudHost {
     for (const handler of statusHandlers) handler(s);
   }, 250);
   return {
-    latestSummary: async () => summary,
+    latestSummary: async () => (scenario === "site" ? sharedSummary() : summary),
     look: async () => mockLook(),
     onStatus: async (handler) => statusHandlers.push(handler),
-    onSummary: async () => {},
+    // A panel open in another tab shares each new summary through browser storage.
+    onSummary: async (handler) => {
+      if (scenario !== "site") return;
+      window.addEventListener("storage", (event) => {
+        if (event.key === SHARED_SUMMARY_KEY) handler(sharedSummary());
+      });
+    },
     // The panel's pick, played by the panel tests (`window.mockLook("dark")`).
     onLook: async (handler) => {
       (window as unknown as { mockLook?: (look: Look) => void }).mockLook = handler;

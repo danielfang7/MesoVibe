@@ -1,6 +1,8 @@
-/* MesoVibe site: a bright sky-and-meadow theme for the web pages, with a night sky when the OS is
-   in dark mode. The app itself stays dark, so the product pictures (.panel and .app) always use
-   the app's own colors. */
+/* MesoVibe site. A deep ink header, hero, read-only band and footer around a white page with
+   pale-sky bands for pictures. The ink bands look the same in both color schemes; under a dark
+   system setting the white and pale-sky bands turn graphite, the app's Dark look. Color comes from
+   the real game and app pictures, so the page itself keeps to one action color (green), sky for
+   EXP and green for mesos. */
 
 @font-face {
   font-family: "Atkinson Hyperlegible Next";
@@ -20,94 +22,109 @@
   font-weight: 400 700;
   font-display: swap;
 }
+/* Archivo, trimmed to what the site uses (one width, weights 700 to 800, Latin) so the headline
+   font is about 20 KB instead of Google's 90 KB variable file. Made with fontTools:
+     fonttools varLib.instancer Archivo[wdth,wght].woff2 wdth=110 wght=700:800 -o archivo-110.ttf
+     pyftsubset archivo-110.ttf --flavor=woff2 --no-hinting \
+       --unicodes="U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2190-2193,U+2212,U+FEFF,U+FFFD" \
+       --layout-features="kern,liga,calt,ccmp,locl,mark,mkmk,tnum,lnum" --output-file=archivo.woff2 */
 @font-face {
-  font-family: "Nunito";
-  src: url("fonts/nunito.woff2") format("woff2");
-  font-weight: 700 900;
+  font-family: "Archivo";
+  src: url("fonts/archivo.woff2") format("woff2");
+  font-weight: 700 800;
   font-display: swap;
 }
 
 :root {
-  --page: #fff8ec;
-  --card: #ffffff;
-  --card-edge: #efdcbc;
-  --ink: #1b2a3a;
-  --ink-muted: #4a5867;
-  --line: #efe0c6;
+  color-scheme: light;
+
+  /* White and pale-sky bands. */
+  --page: #ffffff;
+  --band: #eef5fb;
+  --text: #15202b;
+  --text-muted: #4a5867;
+  --line: #d3dee8;
   --link: #1d6a2a;
   --visited: #7a4b12;
-  --green: #2b7f38;
-  --green-hover: #246d30;
-  --green-edge: #1a5523;
-  --on-green: #ffffff;
-  --button-edge: #3d6b94;
+  --action: #22702e;
+  --action-hover: #2b7f38;
+  --action-edge: #1a5523;
+  --on-action: #ffffff;
   --focus: #1d6a2a;
-  --sky-top: #6ec3f7;
-  --sky-mid: #a9dcfb;
-  --sky-low: #e3f4ff;
-  --cloud: #ffffff;
-  --cloud-opacity: 0.95;
-  --hill-back: #8fd16a;
-  --hill-front: #5cb547;
-  --frame: #ffffff;
-  --shadow: rgba(31, 72, 112, 0.25);
-  --tag-sky-bg: #d9efff;
-  --tag-sky-ink: #0f4c7a;
-  --tag-orange-bg: #ffe2c2;
-  --tag-orange-ink: #833c00;
-  --tag-green-bg: #dbf2d0;
-  --tag-green-ink: #1f5f27;
-  --tag-pink-bg: #ffdfe9;
-  --tag-pink-ink: #8a1d43;
+  --exp: #17609f;
+  --meso: #22702e;
+  --note-bg: #e3f0fb;
+  --tip-bg: #e3f2e1;
+  --warn-bg: #fff1d1;
+  --warn-edge: #8a5a00;
 
-  /* The app's own colors, for the product pictures. */
-  --app-surface: #1e1f1b;
-  --app-line: #3a3b34;
-  --app-text: #ece8dc;
-  --app-muted: #a9a596;
-  --app-accent: #8cc5a8;
-  --app-on-accent: #14231b;
+  /* Ink bands (header, hero, Read-only by design, footer): the same in both color schemes. */
+  --ink-ground: #15202b;
+  --on-ink: #ffffff;
+  --on-ink-muted: #b9c4cf;
+  --ink-line: #2a3644;
+  --ink-action: #8cc5a8;
+  --ink-action-hover: #9dd1b6;
+  --ink-action-edge: #5e957a;
+  --on-ink-action: #14231b;
+  --ink-link: #8cc5a8;
+  --ink-visited: #c9b48a;
+  --ink-focus: #8cc5a8;
+
+  /* The app's accent, for the outlines of the spots MesoVibe reads in the game picture. */
+  --spot: #8cc5a8;
+  --spot-ground: #15202b;
 
   --font-body: "Atkinson Hyperlegible Next", system-ui, sans-serif;
-  --font-display: "Nunito", var(--font-body);
+  --font-display: "Archivo", var(--font-body);
   --font-mono: "Atkinson Hyperlegible Mono", ui-monospace, monospace;
   --font-pixel: "Pixelify Sans", var(--font-body);
-  --step: polygon(2px 0, calc(100% - 2px) 0, 100% 2px, 100% calc(100% - 2px), calc(100% - 2px) 100%, 2px 100%, 0 calc(100% - 2px), 0 2px);
+
+  --content: 1200px;
+  --gutter: 24px;
 }
 
+/* Dark system setting: the body bands take the app's graphite Dark look. */
 @media (prefers-color-scheme: dark) {
   :root {
-    --page: #0f2136;
-    --card: #15304d;
-    --card-edge: #0a1828;
-    --ink: #eef4fb;
-    --ink-muted: #b3c4d6;
-    --line: #26486c;
-    --link: #8fdc98;
-    --visited: #e3c38a;
-    --green: #6fcf7a;
-    --green-hover: #85d98f;
-    --green-edge: #3f9a4b;
-    --on-green: #0b2412;
-    --button-edge: #7d9fc2;
-    --focus: #8fdc98;
-    --sky-top: #081a30;
-    --sky-mid: #10304f;
-    --sky-low: #183f66;
-    --cloud-opacity: 0.08;
-    --hill-back: #1f5a37;
-    --hill-front: #174a2c;
-    --frame: #23476d;
-    --shadow: rgba(0, 0, 0, 0.45);
-    --tag-sky-bg: #173f63;
-    --tag-sky-ink: #c4e6ff;
-    --tag-orange-bg: #4a2d12;
-    --tag-orange-ink: #ffcd96;
-    --tag-green-bg: #1c4a2a;
-    --tag-green-ink: #bcefc3;
-    --tag-pink-bg: #4c1f33;
-    --tag-pink-ink: #ffc4d8;
+    color-scheme: dark;
+    --page: #1e1f1b;
+    --band: #272822;
+    --text: #ece8dc;
+    --text-muted: #a9a596;
+    --line: #3a3b34;
+    --link: #8cc5a8;
+    --visited: #c9b48a;
+    --action: #8cc5a8;
+    --action-hover: #9dd1b6;
+    --action-edge: #5e957a;
+    --on-action: #14231b;
+    --focus: #8ec9f2;
+    --exp: #8ec9f2;
+    --meso: #8cc5a8;
+    --note-bg: #22313d;
+    --tip-bg: #24302a;
+    --warn-bg: #3a2f17;
+    --warn-edge: #e6b450;
   }
+}
+
+/* An ink band re-points the shared color names, so links, buttons and focus rings inside it use
+   the colors made for the dark ink ground. */
+.ink {
+  --text: var(--on-ink);
+  --text-muted: var(--on-ink-muted);
+  --line: var(--ink-line);
+  --link: var(--ink-link);
+  --visited: var(--ink-visited);
+  --focus: var(--ink-focus);
+  --action: var(--ink-action);
+  --action-hover: var(--ink-action-hover);
+  --action-edge: var(--ink-action-edge);
+  --on-action: var(--on-ink-action);
+  color-scheme: dark;
+  background: var(--ink-ground);
+  color: var(--text);
 }
 
 *,
@@ -118,16 +135,18 @@
 
 html {
   -webkit-text-size-adjust: 100%;
+  scroll-padding-top: 16px;
 }
 
-/* The top of the page is the sky's color, so the header above the sky band shares it. */
 body {
   margin: 0;
-  background: linear-gradient(var(--sky-top), var(--sky-top)) top / 100% 240px no-repeat var(--page);
-  color: var(--ink);
+  background: var(--page);
+  color: var(--text);
   font-family: var(--font-body);
   font-size: 1.125rem;
-  line-height: 1.6;
+  line-height: 1.55;
+  accent-color: var(--action);
+  caret-color: var(--action);
 }
 
 ::selection {
@@ -137,22 +156,35 @@ body {
 
 h1,
 h2,
+h3,
 p,
 ul,
-ol {
+ol,
+figure {
   margin: 0;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  font-weight: 800;
+  text-wrap: balance;
 }
 
 a {
   color: var(--link);
-  text-underline-offset: 0.15em;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
 }
 a:visited {
   color: var(--visited);
 }
-a:focus-visible,
-.button:focus-visible {
-  outline: 3px solid var(--focus);
+a:hover {
+  text-decoration-thickness: 2px;
+}
+:focus-visible {
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -165,9 +197,9 @@ a:focus-visible,
 
 .wrap {
   width: 100%;
-  max-width: 1120px;
+  max-width: calc(var(--content) + 2 * var(--gutter));
   margin-inline: auto;
-  padding-inline: 24px;
+  padding-inline: var(--gutter);
 }
 
 .sr-only {
@@ -179,32 +211,52 @@ a:focus-visible,
   white-space: nowrap;
 }
 
-/* Header: on the sky's color, above the sky band. It wraps (links under the name) when a large
-   text size leaves no room for both on one line. */
+/* First in the page for keyboard users; shows only when focused. */
+.skip-link {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 10;
+  padding: 8px 14px;
+  border-radius: 6px;
+  background: var(--ink-action);
+  color: var(--on-ink-action);
+  font-weight: 600;
+  transform: translateY(-200%);
+}
+.skip-link:visited {
+  color: var(--on-ink-action);
+}
+.skip-link:focus-visible {
+  transform: none;
+  outline-color: var(--on-ink);
+}
+
+/* Header. It wraps (links under the name) when a large text size leaves no room for both. */
 
 .site-header {
-  position: relative;
-  z-index: 3;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 4px 24px;
-  min-height: 76px;
-  padding-block: 8px;
+  gap: 8px 32px;
+  min-height: 72px;
+  padding-block: 12px;
 }
 
 .brand {
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  color: var(--ink);
+  color: var(--text);
   text-decoration: none;
 }
 .brand:visited {
-  color: var(--ink);
+  color: var(--text);
 }
-
+.mark {
+  display: block;
+}
 .wordmark {
   font-family: var(--font-pixel);
   font-weight: 600;
@@ -214,202 +266,346 @@ a:focus-visible,
 
 .header-links {
   display: flex;
-  gap: 24px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 28px;
 }
-
 .header-link,
 .header-link:visited {
-  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--text);
   font-family: var(--font-display);
-  font-weight: 800;
-  font-size: 1.0625rem;
+  font-weight: 700;
+  font-size: 1rem;
   text-decoration: none;
 }
 .header-link:hover {
   text-decoration: underline;
+  text-decoration-thickness: 2px;
 }
 
-/* The sky: a soft gradient with our own clouds, and hills along the bottom. */
+/* Buttons: a solid fill on a darker bottom edge, small corners, no shadow. */
 
-.sky {
-  position: relative;
-  overflow: hidden;
-  background: linear-gradient(180deg, var(--sky-top) 0%, var(--sky-mid) 45%, var(--sky-low) 85%);
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 20px;
+  border: 0;
+  border-bottom: 3px solid var(--action-edge);
+  border-radius: 6px;
+  background: var(--action);
+  color: var(--on-action);
+  font-family: var(--font-display);
+  font-size: 1.0625rem;
+  font-weight: 700;
+  line-height: 1.2;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 80ms ease-out;
 }
-
-.cloud-defs {
-  position: absolute;
-  width: 0;
-  height: 0;
+.button:visited {
+  color: var(--on-action);
 }
-/* Clouds keep to the edges, clear of the headline and buttons. */
-.cloud {
-  position: absolute;
-  height: auto;
-  fill: var(--cloud);
-  opacity: var(--cloud-opacity);
-  pointer-events: none;
+.button:hover {
+  background: var(--action-hover);
 }
-.c1 {
-  top: 44px;
-  left: 2%;
-  width: 150px;
+.button:active {
+  border-bottom-width: 1px;
+  transform: translateY(2px);
 }
-.c2 {
-  top: 8px;
-  right: 3%;
-  width: 210px;
-}
-.c3 {
-  top: 394px;
-  left: -40px;
-  width: 170px;
-  opacity: calc(var(--cloud-opacity) * 0.8);
-}
-.c4 {
-  top: 354px;
-  right: -30px;
-  width: 150px;
-  opacity: calc(var(--cloud-opacity) * 0.8);
+.button-small {
+  min-height: 44px;
+  padding: 0 16px;
+  font-size: 1rem;
 }
 
-.hills {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  width: 100%;
-  height: 220px;
-  pointer-events: none;
+/* The second download, the source link and other quiet actions. */
+.text-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  font-weight: 600;
 }
-.hill-back {
-  fill: var(--hill-back);
+.text-link .icon {
+  display: none;
 }
-.hill-front {
-  fill: var(--hill-front);
+.button .icon {
+  display: block;
 }
 
-/* Hero */
+/* Hero: text on the left, MesoVibe's own output on the right, running to the window's edge. */
 
 .hero {
-  position: relative;
-  z-index: 1;
-  padding-block: 56px 0;
-  text-align: center;
+  display: grid;
+  grid-template-columns:
+    [edge-start] minmax(var(--gutter), 1fr)
+    [text-start] minmax(0, 520px) [text-end] 64px
+    [media-start] minmax(0, 616px) [content-end] minmax(var(--gutter), 1fr) [edge-end];
+  align-items: center;
+  padding-block: 40px 88px;
+}
+
+.hero-text {
+  grid-column: text;
 }
 
 h1 {
-  max-width: 16em;
-  margin-inline: auto;
-  font-family: var(--font-display);
-  font-size: clamp(2.25rem, 5vw, 3.5rem);
-  font-weight: 900;
-  line-height: 1.08;
-  letter-spacing: -0.01em;
-  text-wrap: balance;
+  font-size: clamp(2.5rem, 4.2vw, 3.5rem);
+  line-height: 1.04;
+  letter-spacing: -0.012em;
 }
 
 .lede {
-  max-width: 34em;
-  margin: 16px auto 0;
+  max-width: 30em;
+  margin-top: 20px;
+  color: var(--text-muted);
   font-size: 1.25rem;
   line-height: 1.5;
   text-wrap: pretty;
 }
 
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 16px 24px;
+.download-area {
   margin-top: 32px;
 }
 
-.downloads {
+.download-choice {
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
-  gap: 12px;
-}
-
-/* Chunky buttons with a darker bottom edge, so they look pressable. */
-.button {
-  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  min-height: 52px;
-  padding: 0 22px;
-  border: 2px solid transparent;
-  border-bottom-width: 4px;
-  border-radius: 14px;
-  font-family: var(--font-display);
-  font-size: 1.0625rem;
-  font-weight: 800;
-  text-decoration: none;
-  transition: background-color 80ms ease-out;
-}
-.button:active {
-  border-bottom-width: 2px;
-  transform: translateY(2px);
-}
-.button.primary,
-.button.primary:visited {
-  border-color: var(--green-edge);
-  background: var(--green);
-  color: var(--on-green);
-}
-.button.primary:hover {
-  background: var(--green-hover);
-}
-.button.secondary,
-.button.secondary:visited {
-  border-color: var(--button-edge);
-  background: var(--card);
-  color: var(--ink);
-}
-.button.secondary:hover {
-  background: var(--page);
+  gap: 8px 24px;
 }
 
-.source-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-family: var(--font-display);
-  font-weight: 800;
-}
-.source-link,
-.source-link:visited {
-  color: var(--ink);
-}
-
-.meta {
+.facts {
   margin-top: 20px;
+  color: var(--text-muted);
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The phone note, shown in place of the downloads on a phone or tablet. */
+.download-phone p {
+  max-width: 28em;
+}
+.download-phone .button {
+  margin-top: 16px;
+}
+.download-phone .phone-links {
+  margin-top: 12px;
+  color: var(--text-muted);
   font-size: 0.9375rem;
 }
 
-/* MesoVibe beside the game: the game picture and a screenshot of the panel at their real sizes
-   (1366 and 360 pixels wide), scaled together. */
-
-.beside-figure.wrap {
-  position: relative;
-  z-index: 1;
-  max-width: 1240px;
-  margin: 48px auto 0;
-  padding-bottom: 64px;
+/* The next steps that replace a download area once a download starts. */
+.download-steps h3 {
+  font-size: 1.25rem;
+  line-height: 1.3;
+}
+.download-steps h3:focus {
+  outline: none;
+}
+.download-steps h3:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 4px;
+}
+.download-steps ol {
+  max-width: 32em;
+  margin-top: 12px;
+  padding-left: 1.4em;
+}
+.download-steps li + li {
+  margin-top: 6px;
+}
+.download-steps li::marker {
+  color: var(--action);
+  font-family: var(--font-display);
+  font-weight: 700;
+}
+.download-steps .again {
+  margin-top: 12px;
+  font-size: 0.9375rem;
 }
 
+/* The clip on top; the EXP card under its lower left, overlapping only the clip's bottom edge so it
+   covers no part of a tooltip, with the caption beside the card. */
+.hero-media {
+  display: grid;
+  grid-template-columns: 288px minmax(0, 1fr);
+  column-gap: 24px;
+  align-items: start;
+  grid-column: media-start / edge-end;
+}
+.hero-media > .clip {
+  grid-column: 1 / -1;
+}
+
+/* The slot for the clip of the price label on real tooltips. Until it is recorded it holds a
+   still: a real tooltip with the label under it, shown at whole-number scale so its pixels stay
+   sharp. */
+.clip {
+  position: relative;
+  width: min(100%, 672px);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #000;
+}
+.clip img,
+.clip video {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.clip .pixel {
+  image-rendering: pixelated;
+}
+.clip-pause {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--ink-line);
+  border-radius: 6px;
+  background: var(--ink-ground);
+  color: var(--on-ink);
+  font: 600 0.875rem/1 var(--font-body);
+  cursor: pointer;
+}
+
+/* MesoVibe's EXP card, as it floats over a corner of the game. Its picture keeps the app window's
+   8px of clear room around the 288px card, so the margins count that in. */
+.hero-card {
+  position: relative;
+  display: block;
+  width: 304px;
+  height: auto;
+  margin: -20px 0 0 -48px;
+}
+
+.hero-media figcaption {
+  max-width: 30em;
+  margin-top: 16px;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+/* Bands below the hero: full width, no boxes. */
+
+.band {
+  padding-block: 96px;
+}
+.band-sky {
+  background: var(--band);
+}
+
+.band-head {
+  max-width: 44em;
+}
+.band h2,
+.readonly h2 {
+  font-size: clamp(1.75rem, 2.8vw, 2.375rem);
+  line-height: 1.12;
+  letter-spacing: -0.006em;
+}
+.band-head p,
+.feature-text p {
+  max-width: 34em;
+  margin-top: 14px;
+  color: var(--text-muted);
+}
+
+/* A feature: one large picture and a short text, picture sides alternating. */
+.feature {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 48px 80px;
+  align-items: center;
+}
+.feature.flip .feature-media {
+  order: 2;
+}
+/* These app pictures are saved at three times their size, so they stay sharp up to about 450px. */
+.feature-media {
+  justify-self: center;
+  width: min(100%, 440px);
+}
+.feature-media img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* A feature's link to its page in the Docs. */
+.more-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  margin-top: 12px;
+  font-family: var(--font-display);
+  font-weight: 700;
+}
+.more-link::after {
+  content: "→";
+  transition: transform 80ms ease-out;
+}
+.more-link:hover::after {
+  transform: translateX(2px);
+}
+
+/* A figure (a real tooltip from the game) under its own small caption. */
+.shot-caption {
+  margin-top: 10px;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+.game-shot {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+/* Chat: one row under the profit band. */
+.chat-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+  margin-top: 72px;
+  padding-top: 28px;
+  border-top: 1px solid var(--line);
+}
+.chat-row h3 {
+  font-size: 1.25rem;
+}
+.chat-row p {
+  color: var(--text-muted);
+}
+.chat-row .more-link {
+  margin-top: 0;
+}
+
+/* MesoVibe beside the game: the game picture and the panel at their real sizes (1366 and 360
+   pixels wide), scaled together. */
+
+.beside-figure {
+  margin-top: 48px;
+}
 .beside {
   display: grid;
   grid-template-columns: 1366fr 360fr;
   overflow: hidden;
-  border: 4px solid var(--frame);
-  border-radius: 16px;
-  background: var(--app-surface);
-  box-shadow: 0 14px 36px var(--shadow);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--page);
 }
-
 .beside-game {
   position: relative;
 }
@@ -418,12 +614,11 @@ h1 {
   width: 100%;
   height: auto;
 }
-
-/* The panel's screenshot fills its column, as tall as the game picture beside it (360 by 768,
-   the game's height). On a phone its column is shorter, and it shows the top. */
+/* The panel's picture fills its column, as tall as the game picture beside it (360 by 768, the
+   game's height). On a phone its column is shorter, and it shows the top. */
 .beside-panel {
   position: relative;
-  background: var(--app-surface);
+  border-left: 1px solid var(--line);
 }
 .beside-panel img {
   position: absolute;
@@ -433,34 +628,23 @@ h1 {
   object-fit: cover;
   object-position: top;
 }
-
 .beside-figure figcaption {
-  max-width: 46rem;
-  margin: 20px auto 0;
-  padding: 12px 20px;
-  border: 2px solid var(--card-edge);
-  border-radius: 14px;
-  background: var(--card);
-  box-shadow: 0 3px 0 var(--card-edge);
-  text-align: center;
-}
-.caption-lead {
-  display: block;
-  font-weight: 600;
-}
-.caption-credit {
-  display: block;
-  margin-top: 4px;
-  color: var(--ink-muted);
+  max-width: 46em;
+  margin-top: 16px;
+  color: var(--text-muted);
   font-size: 0.9375rem;
+}
+.beside-figure figcaption .caption-lead {
+  display: block;
+  color: var(--text);
+  font-size: 1rem;
 }
 
 /* The spots MesoVibe reads, outlined in the app's accent so they read as MesoVibe's marks. */
-
 .spot {
   position: absolute;
-  border: 2px solid var(--app-accent);
-  box-shadow: 0 0 0 1px var(--app-surface), inset 0 0 0 1px var(--app-surface);
+  border: 2px solid var(--spot);
+  box-shadow: 0 0 0 1px var(--spot-ground), inset 0 0 0 1px var(--spot-ground);
 }
 .spot-map {
   top: 3.39%;
@@ -480,12 +664,11 @@ h1 {
   width: 8.93%;
   height: 4.43%;
 }
-
 .spot-label {
   position: absolute;
   padding: 1px 6px;
-  background: var(--app-surface);
-  color: var(--app-text);
+  background: var(--spot-ground);
+  color: #ffffff;
   font-family: var(--font-pixel);
   font-size: 0.8125rem;
   font-weight: 500;
@@ -507,280 +690,62 @@ h1 {
   left: calc(100% + 2px);
 }
 
-/* Content: white cards on a warm page. */
+/* Read-only by design: three promises on the ink ground. */
 
-.content {
-  display: flex;
-  flex-direction: column;
-  gap: 32px;
-  padding-block: 56px 32px;
+.readonly {
+  padding-block: 96px;
 }
-
-.wrap-card {
-  width: calc(100% - 48px);
-  max-width: 1072px;
-  margin-inline: auto;
-}
-
-.card {
-  border: 2px solid var(--card-edge);
-  border-radius: 20px;
-  background: var(--card);
-  box-shadow: 0 4px 0 var(--card-edge);
-}
-
-.feature-lead {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 420px);
-  gap: 32px 56px;
-  align-items: center;
-  padding: 40px 48px;
-}
-.feature-lead.flip {
-  grid-template-columns: minmax(0, 420px) minmax(0, 1fr);
-}
-
-.feature h2 {
-  font-family: var(--font-display);
-  font-size: 1.625rem;
-  font-weight: 900;
-  line-height: 1.2;
-}
-.feature-lead h2 {
-  font-size: 2rem;
-}
-
-.feature p {
-  max-width: 36em;
-  margin-top: 12px;
-}
-
-.feature .tag {
-  display: inline-block;
-  margin: 0 0 10px;
-  padding: 2px 12px;
-  border-radius: 9999px;
-  font-family: var(--font-display);
-  font-size: 0.875rem;
-  font-weight: 800;
-  letter-spacing: 0.02em;
-}
-.tag-sky {
-  background: var(--tag-sky-bg);
-  color: var(--tag-sky-ink);
-}
-.tag-orange {
-  background: var(--tag-orange-bg);
-  color: var(--tag-orange-ink);
-}
-.tag-green {
-  background: var(--tag-green-bg);
-  color: var(--tag-green-ink);
-}
-.tag-pink {
-  background: var(--tag-pink-bg);
-  color: var(--tag-pink-ink);
-}
-
-.points {
-  max-width: 36em;
-  margin-top: 20px;
-  padding-left: 1.25em;
-  list-style: square;
-}
-.points li + li {
-  margin-top: 8px;
-}
-.points li::marker {
-  color: var(--green);
-}
-
-/* A feature's link to its page in the Docs, under its few lines. */
-.more-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 16px;
-  font-family: var(--font-display);
-  font-weight: 800;
-  text-decoration: none;
-}
-.more-link::after {
-  content: "→";
-  transition: transform 80ms ease-out;
-}
-.more-link:hover {
-  text-decoration: underline;
-}
-.more-link:hover::after {
-  transform: translateX(2px);
-}
-
-/* The two features share rows (subgrid), so their pictures are the same height and the
-   headings below them line up, however the text inside a picture wraps. */
-.feature-pair {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-template-rows: auto auto;
-  gap: 0 32px;
-}
-.feature-pair > .feature {
-  display: grid;
-  grid-row: span 2;
-  grid-template-rows: subgrid;
-  row-gap: 24px;
-  align-content: start;
-  padding: 32px;
-}
-
-/* Product pictures: screenshots of the panel and the price label, taken at twice their size so
-   they stay sharp when scaled, with the same stepped corners as the drawn Chat view. */
-
-.shot {
-  display: block;
-  width: 100%;
-  height: auto;
-  clip-path: var(--step);
-}
-.shot-figure {
-  margin: 0;
-}
-.shot-figure figcaption {
-  margin-top: 10px;
-  color: var(--ink-muted);
-  font-size: 0.875rem;
-}
-
-/* The Chat view is drawn in HTML, so its tabs work. */
-
-.panel {
-  position: relative;
-  padding: 16px;
-  background: var(--app-surface);
-  color: var(--app-text);
-  font-size: 1rem;
-  line-height: 1.45;
-  clip-path: var(--step);
-}
-
-.panel-label {
-  color: var(--app-muted);
-  font-family: var(--font-pixel);
-  font-size: 0.8125rem;
-  font-weight: 500;
-  letter-spacing: 0.02em;
-}
-
-.tabs {
+.promises {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 4px;
-  margin-top: 8px;
-  border-bottom: 1px solid var(--app-line);
-}
-.tab {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  min-height: 36px;
-  margin: 0 0 -1px;
-  padding: 4px 8px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: transparent;
-  color: var(--app-muted);
-  font: inherit;
-  font-size: 0.875rem;
-  cursor: pointer;
-  transition: color 80ms ease-out;
-}
-.tab:hover {
-  color: var(--app-text);
-}
-.tab:focus-visible {
-  outline: 2px solid var(--app-accent);
-  outline-offset: 2px;
-}
-.tab[aria-selected="true"] {
-  border-bottom-color: var(--app-accent);
-  color: var(--app-text);
-}
-
-/* The tabs' message lists share one grid cell, so switching tabs never changes the panel's height. */
-.chat-body {
-  display: grid;
-}
-.chat-body > .chat-lines {
-  grid-area: 1 / 1;
-}
-.chat-body > .chat-lines[hidden] {
-  display: flex;
-  visibility: hidden;
-}
-.count {
-  min-width: 18px;
-  padding: 0 5px;
-  border-radius: 9999px;
-  background: var(--app-accent);
-  color: var(--app-on-accent);
-  font-family: var(--font-mono);
-  font-size: 0.6875rem;
-  font-weight: 600;
-  line-height: 18px;
-  text-align: center;
-}
-
-.chat-lines {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 12px;
+  gap: 32px 48px;
+  margin-top: 48px;
   padding: 0;
   list-style: none;
 }
-.chat-lines li {
-  overflow-wrap: anywhere;
+.promises li {
+  padding-top: 20px;
+  border-top: 1px solid var(--ink-line);
 }
-.who {
-  color: var(--app-muted);
+.promises h3 {
+  font-size: 1.25rem;
+  line-height: 1.3;
+}
+.promises p {
+  margin-top: 8px;
+  color: var(--text-muted);
+}
+.readonly-close {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 24px;
+  margin-top: 48px;
+  color: var(--text);
+  font-weight: 600;
 }
 
-/* FAQ: one reading column in a card; each question opens in place (native <details>). */
+/* FAQ: one reading column; each question opens in place (native <details>). */
 
-.faq {
-  padding: 40px 48px;
+.faq-list {
+  max-width: 50rem;
+  margin-top: 40px;
 }
-.faq.wrap-card {
-  max-width: 860px;
-}
-.faq h2 {
-  font-family: var(--font-display);
-  font-size: 2rem;
-  font-weight: 900;
-  line-height: 1.2;
-}
-
-.faq-group {
-  max-width: 46rem;
-  margin-top: 32px;
+.faq-group + .faq-group {
+  margin-top: 40px;
 }
 .faq-group h3 {
-  margin: 0 0 8px;
-  color: var(--ink-muted);
-  font-family: var(--font-display);
-  font-size: 1.0625rem;
-  font-weight: 800;
+  margin-bottom: 8px;
+  color: var(--text-muted);
+  font-size: 1rem;
   line-height: 1.4;
 }
-
 .faq details {
-  border-top: 2px solid var(--line);
+  border-top: 1px solid var(--line);
 }
 .faq details:last-child {
-  border-bottom: 2px solid var(--line);
+  border-bottom: 1px solid var(--line);
 }
-
 .faq summary {
   display: flex;
   align-items: center;
@@ -788,7 +753,7 @@ h1 {
   gap: 16px;
   min-height: 56px;
   padding-block: 12px;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1.35;
   list-style: none;
   cursor: pointer;
@@ -798,25 +763,19 @@ h1 {
 }
 .faq summary:hover span {
   text-decoration: underline;
-  text-underline-offset: 0.15em;
+  text-underline-offset: 0.18em;
 }
-.faq summary:focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: 2px;
-}
-
 .faq-marker {
   width: 1rem;
   height: 1rem;
   flex: none;
-  fill: var(--green);
+  fill: var(--action);
 }
 .faq details[open] .faq-marker .v {
   display: none;
 }
-
 .answer {
-  max-width: 40em;
+  max-width: 42em;
   padding-bottom: 24px;
 }
 .answer p + p,
@@ -824,47 +783,70 @@ h1 {
 .answer .points {
   margin-top: 12px;
 }
+.points {
+  padding-left: 1.25em;
+  list-style: square;
+}
+.points li + li {
+  margin-top: 8px;
+}
+.points li::marker {
+  color: var(--action);
+}
 
-/* Footer */
+/* The closing download. */
+
+.closing .download-area {
+  margin-top: 28px;
+}
+
+/* Footer: on the ink ground. */
 
 .site-footer {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding-block: 24px 48px;
-  color: var(--ink-muted);
+  padding-block: 40px 56px;
+  color: var(--text-muted);
   font-size: 0.9375rem;
 }
 .site-footer p {
   max-width: 46rem;
 }
-.site-footer a,
-.site-footer a:visited {
-  color: var(--ink-muted);
+.site-footer p + p {
+  margin-top: 6px;
 }
 
-/* Smaller screens */
+/* Tablets and narrow windows: one column, text first in the hero, pictures first in the bands. */
 
-@media (max-width: 860px) {
-  .feature-lead,
-  .feature-lead.flip,
-  .feature-pair {
+@media (max-width: 1023px) {
+  .hero {
+    grid-template-columns: [edge-start text-start media-start] minmax(0, 1fr) [text-end content-end edge-end];
+    row-gap: 48px;
+    padding-inline: var(--gutter);
+    padding-bottom: 72px;
+  }
+  .hero-media {
+    grid-column: 1;
+    width: min(100%, 640px);
+  }
+  .hero-card {
+    margin-left: -8px;
+  }
+  .feature,
+  .feature.flip {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 32px;
+  }
+  .feature.flip .feature-media {
+    order: 0;
+  }
+  .feature-media {
+    justify-self: start;
+  }
+  .promises {
     grid-template-columns: minmax(0, 1fr);
   }
-  .feature-pair {
-    row-gap: 32px;
-  }
-  .feature-pair > .feature {
-    display: block;
-    grid-row: auto;
-  }
-  .feature-pair .shot,
-  .feature-pair .shot-figure {
-    margin-bottom: 24px;
-  }
-  .feature-lead .panel,
-  .feature-lead .shot {
-    max-width: 420px;
+  .band,
+  .readonly {
+    padding-block: 72px;
   }
 }
 
@@ -876,49 +858,62 @@ h1 {
   }
   .beside-panel {
     aspect-ratio: 360 / 470;
+    border-left: 0;
+    border-top: 1px solid var(--line);
   }
 }
 
-@media (max-width: 560px) {
-  .wrap {
-    padding-inline: 16px;
-  }
-  .wrap-card {
-    width: calc(100% - 32px);
+@media (max-width: 599px) {
+  :root {
+    --gutter: 16px;
   }
   .site-header {
     min-height: 64px;
   }
-  .cloud {
+  .header-download {
     display: none;
   }
   .hero {
-    padding-top: 32px;
+    padding-top: 24px;
   }
   .lede {
     font-size: 1.125rem;
   }
-  .downloads,
-  .button {
+  .download-choice .button {
     width: 100%;
   }
-  .button {
-    justify-content: center;
+  /* The clip and pictures run edge to edge; text keeps its gutters. */
+  .hero-media,
+  .feature-media,
+  .beside-figure .beside {
+    width: auto;
+    margin-inline: calc(-1 * var(--gutter));
   }
-  .beside-figure.wrap {
-    margin-top: 32px;
-    padding-bottom: 48px;
+  .clip,
+  .beside {
+    border-inline: 0;
+    border-radius: 0;
   }
-  .feature-lead,
-  .faq {
-    padding: 28px 20px;
+  .clip .pixel {
+    image-rendering: auto;
   }
-  .feature-pair > .feature {
-    padding: 28px 20px;
+  /* Under the clip, not over it: the card would cover too much of a phone-width clip. */
+  .hero-media {
+    grid-template-columns: minmax(0, 1fr);
   }
-  .feature-lead h2,
-  .faq h2 {
-    font-size: 1.75rem;
+  .hero-card {
+    width: 260px;
+    margin: 8px 0 0 calc(var(--gutter) - 7px);
+  }
+  .hero-media figcaption {
+    margin-inline: var(--gutter);
+  }
+  .band,
+  .readonly {
+    padding-block: 56px;
+  }
+  .chat-row {
+    margin-top: 48px;
   }
 }
 

@@ -70,3 +70,106 @@ test("every link to a part of the Docs names a part that exists", () => {
   assert.deepEqual(broken, []);
   assert.ok(ids.has("setup") && ids.has("prices"), "the Docs have their Setup and prices pages");
 });
+
+// Fails when a link on the home page jumps to a part of it that doesn't exist (a "Why?" link after a
+// download, or "See everything it reads"); the visitor would land at the top instead of the answer.
+test("every link within the home page names a part that exists", () => {
+  const home = read("index.html");
+  const ids = new Set([...home.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
+  const broken = [...home.matchAll(/\shref="#([^"]+)"/g)].map((m) => m[1]).filter((id) => !ids.has(id));
+  assert.deepEqual(broken, []);
+});
+
+// Fails when a download link (the hero, the closing section, the phone note, "Download again" or the
+// Docs) names a file a release doesn't upload under its stable name: the download would 404.
+test("every download link names one of the two files each release uploads", () => {
+  const stable = new Set(["MesoVibe-Setup.exe", "MesoVibe.dmg"]);
+  const links = PAGES.flatMap((page) =>
+    [...read(page).matchAll(/https:\/\/github\.com\/danielfang7\/MesoVibe\/releases\/([^"]+)"/g)].map((m) => `${page}: ${m[1]}`)
+  );
+  assert.ok(links.length >= 8, `expected the download links on both pages, found ${links.length}`);
+  const wrong = links.filter((link) => {
+    const path = link.split(": ")[1];
+    return !(path.startsWith("latest/download/") && stable.has(path.slice("latest/download/".length)));
+  });
+  assert.deepEqual(wrong, []);
+});
+
+/** A WebP file's pixel size, read from its header (lossy VP8, lossless VP8L or extended VP8X). */
+function webpSize(file) {
+  const b = readFileSync(file);
+  const kind = b.toString("ascii", 12, 16);
+  if (kind === "VP8X") return [1 + b.readUIntLE(24, 3), 1 + b.readUIntLE(27, 3)];
+  if (kind === "VP8L") {
+    const bits = b.readUInt32LE(21);
+    return [1 + (bits & 0x3fff), 1 + ((bits >> 14) & 0x3fff)];
+  }
+  if (kind === "VP8 ") return [b.readUInt16LE(26) & 0x3fff, b.readUInt16LE(28) & 0x3fff];
+  throw new Error(`${file} is not a WebP file`);
+}
+
+// Fails when a picture of MesoVibe's own screens has no Dark-look twin, or the twin's size differs:
+// a visitor with a dark system setting would get a missing picture or one that jumps in size.
+// Rerun `node scripts/site-pictures.mjs` to remake both.
+test("every app picture has a Dark-look twin of the same size", () => {
+  const html = read("index.html");
+  const dark = new Set();
+  for (const [, list] of html.matchAll(/<source [^>]*srcset="([^"]+)"[^>]*media="\(prefers-color-scheme: dark\)"/g)) {
+    for (const candidate of list.split(",")) dark.add(candidate.trim().split(/\s+/)[0]);
+  }
+  for (const [, list] of html.matchAll(/<source [^>]*media="\(prefers-color-scheme: dark\)"[^>]*srcset="([^"]+)"/g)) {
+    for (const candidate of list.split(",")) dark.add(candidate.trim().split(/\s+/)[0]);
+  }
+  assert.ok(dark.size >= 6, `expected the app pictures' dark twins, found ${dark.size}`);
+  for (const twin of dark) {
+    assert.match(twin, /-dark\.webp$/, twin);
+    const light = twin.replace(/-dark\.webp$/, ".webp");
+    assert.ok(existsSync(join(WEB, twin)), `missing ${twin}`);
+    assert.ok(existsSync(join(WEB, light)), `missing ${light}`);
+    assert.deepEqual(webpSize(join(WEB, twin)), webpSize(join(WEB, light)), `${twin} and ${light} differ in size`);
+  }
+});
+
+// Fails when the FAQ's structured data stops matching the visible questions and answers, so search
+// and AI answer tools would quote an old answer. Run `node scripts/faq-markup.mjs` after a FAQ edit.
+test("the FAQ's structured data matches the visible FAQ", async () => {
+  const { faqFromHtml, faqJsonLd, writtenJsonLd } = await import("./faq-markup.mjs");
+  const html = read("index.html");
+  assert.ok(faqFromHtml(html).length >= 10, "the FAQ's questions are found");
+  assert.deepEqual(writtenJsonLd(html), faqJsonLd(html));
+});
+
+/** The `--name: #rrggbb` colors in the first block that opens with `selector {` in a stylesheet. */
+function colors(css, selector) {
+  const start = css.indexOf(`${selector} {`);
+  assert.notEqual(start, -1, `no ${selector} block`);
+  const block = css.slice(start, css.indexOf("\n}", start));
+  return Object.fromEntries([...block.matchAll(/--([a-z-]+):\s*(#[0-9a-f]{6})\s*;/gi)].map(([, name, hex]) => [name, hex.toLowerCase()]));
+}
+
+// Fails when an app color changes and the website's copy of it doesn't: the site's buttons, EXP and
+// mesos colors and its dark grounds would stop matching the app pictures shown on it.
+test("the website's copies of app colors match the app", () => {
+  const app = readFileSync(join(REPO, "ui", "src", "style.css"), "utf8");
+  const appLight = colors(app, ":root");
+  const appDark = { ...appLight, ...colors(app, ':root[data-look="dark"]') };
+  const site = read("style.css");
+  const siteLight = colors(site, ":root");
+  const darkStart = site.indexOf("@media (prefers-color-scheme: dark)");
+  const siteDark = colors(site.slice(darkStart), "  :root");
+  const copies = [
+    // [website color, app color] in the light page and the app's Light look
+    [siteLight, appLight, [["action", "accent"], ["action-hover", "accent-hover"], ["action-edge", "accent-edge"], ["on-action", "on-accent"], ["exp", "exp"], ["meso", "meso"], ["line", "line"], ["text-muted", "text-muted"]]],
+    // the graphite page under a dark system setting and the app's Dark look
+    [siteDark, appDark, [["page", "surface"], ["band", "surface-raised"], ["text", "text"], ["text-muted", "text-muted"], ["line", "line"], ["action", "accent"], ["action-hover", "accent-hover"], ["action-edge", "accent-edge"], ["on-action", "on-accent"], ["exp", "exp"], ["meso", "meso"]]],
+    // the ink bands' action color is the app's Dark-look accent
+    [siteLight, appDark, [["ink-action", "accent"], ["ink-action-hover", "accent-hover"], ["ink-action-edge", "accent-edge"], ["on-ink-action", "on-accent"]]],
+  ];
+  const differ = [];
+  for (const [siteColors, appColors, pairs] of copies) {
+    for (const [mine, theirs] of pairs) {
+      if (siteColors[mine] !== appColors[theirs]) differ.push(`--${mine} ${siteColors[mine]} vs app --${theirs} ${appColors[theirs]}`);
+    }
+  }
+  assert.deepEqual(differ, []);
+});

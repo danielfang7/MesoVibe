@@ -104,6 +104,13 @@ with Rust, Node 24, pnpm and the Visual Studio C++ build tools.
    comes back as the new version with the panel open (on Windows, "Open with MapleStory Classic"
    still on). If anything fails, mark the previous release Latest again (see Rolling back) and fix.
    Within a day, installed copies show "Restart to update"; watch bug reports for the first hours.
+8. **Website:** the site deploys whenever a change to `web/` merges to `main`, so anything that
+   describes the new version goes in one pull request merged right after publishing. If the panel,
+   the mini-HUD or the Prices tab changed, run `node scripts/site-pictures.mjs` (it needs Chrome;
+   `MESOVIBE_CHROME` points at one) to remake the pictures of the app in both looks. Update the
+   version and date written into the line under the home page's download button (`0.9.0, released
+   Nov 28`): the page also asks `/api/release` for the latest version, but visitors without
+   JavaScript see what's written in.
 
 ### When the previous release has no updater
 
