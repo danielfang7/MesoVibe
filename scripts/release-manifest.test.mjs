@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { ASSETS, cargoVersion, draftArgs, linkedAssets, stageRelease } from "./release-manifest.mjs";
+import { ASSETS, WINDOWS_CI, cargoVersion, draftArgs, linkedAssets, parseArgs, stageRelease, windowsInstallerName, windowsRunFor } from "./release-manifest.mjs";
 
 const REPO = fileURLToPath(new URL("../", import.meta.url));
 const CONFIG = JSON.parse(readFileSync(join(REPO, "app/tauri.conf.json"), "utf8"));
@@ -102,4 +102,37 @@ test("the website links only files a release uploads", () => {
   const linked = linkedAssets(WEB);
   assert.ok(linked.length >= 2, "the page links the installers");
   for (const name of linked) assert.ok(Object.values(ASSETS).includes(name), name);
+});
+
+// The Windows installer CI built is taken only from the release commit's own push to main, once that
+// run has succeeded, never from a pull request's run or another commit's. Fails if another build
+// could ship, or a build still running or failed is taken.
+test("the Windows installer from CI is the release commit's finished build on main", () => {
+  const commit = "9635f9108f70d134e83b629c4a42929b4bd47c43";
+  const run = (databaseId, change = {}) => ({ databaseId, event: "push", headBranch: "main", headSha: commit, status: "completed", conclusion: "success", ...change });
+  assert.equal(windowsRunFor([run(3, { conclusion: "cancelled" }), run(2)], commit), 2);
+  assert.throws(() => windowsRunFor([run(4, { event: "pull_request", headBranch: "feat/x" })], commit), /no Windows build of 9635f91 on main/);
+  assert.throws(() => windowsRunFor([run(5, { headSha: "0".repeat(40) })], commit), /no Windows build of 9635f91 on main/);
+  assert.throws(() => windowsRunFor([run(6, { status: "in_progress", conclusion: "" })], commit), /still building .*gh run watch 6/);
+  assert.throws(() => windowsRunFor([run(7, { conclusion: "failure" })], commit), /didn't succeed \(failure\)/);
+  assert.equal(windowsInstallerName("0.10.0"), "MesoVibe_0.10.0_x64-setup.exe");
+});
+
+// A release takes its Windows installer one way: CI's build or a file. Fails if neither, or both,
+// are accepted.
+test("a release takes the Windows installer from CI or from a file, not both", () => {
+  const base = ["--version", "0.10.0", "--notes", "notes.md", "--mac", "MesoVibe.app.tar.gz", "--dmg", "MesoVibe.dmg"];
+  assert.equal(parseArgs([...base, "--windows-from-ci"]).windowsFromCi, true);
+  assert.equal(parseArgs([...base, "--windows", "setup.exe"]).windows, "setup.exe");
+  assert.throws(() => parseArgs(base), /one way/);
+  assert.throws(() => parseArgs([...base, "--windows", "setup.exe", "--windows-from-ci"]), /one way/);
+});
+
+// Fails if CI's Windows workflow stops building on pushes to main or renames its artifact, which
+// would leave --windows-from-ci nothing to download.
+test("CI's Windows workflow uploads the installer a release takes", () => {
+  const workflow = readFileSync(join(REPO, ".github", "workflows", WINDOWS_CI.workflow), "utf8");
+  assert.match(workflow, new RegExp(`name: ${WINDOWS_CI.artifact}\\r?\\n`));
+  assert.match(workflow, /push:\r?\n\s+branches: \[main\]/);
+  assert.match(workflow, /pnpm tauri build --bundles nsis/);
 });
