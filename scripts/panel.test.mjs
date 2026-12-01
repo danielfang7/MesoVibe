@@ -1491,8 +1491,9 @@ test("the website", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHRO
     const state = `(${video}.paused ? "paused" : "playing") + " " + document.querySelector(".clip-pause").textContent`;
     const settle = () => new Promise((resolve) => setTimeout(resolve, 400));
     // What the page and the clip were doing, for the message when the clip never plays.
-    const clip = `JSON.stringify({ page: document.visibilityState, file: ${video}.currentSrc.split("/").pop(), readyState: ${video}.readyState, networkState: ${video}.networkState, error: ${video}.error?.code ?? null, paused: ${video}.paused, time: ${video}.currentTime })`;
-    const page = await browser.open(`${origin}/`, { width: 1440, height: 900 });
+    const clip = `JSON.stringify({ page: document.visibilityState, lessMotion: matchMedia("(prefers-reduced-motion: reduce)").matches, button: document.querySelector(".clip-pause")?.textContent ?? null, file: ${video}.currentSrc.split("/").pop(), readyState: ${video}.readyState, networkState: ${video}.networkState, error: ${video}.error?.code ?? null, paused: ${video}.paused, time: ${video}.currentTime })`;
+    // No preference for motion, whatever the computer is set to: CI machines often ask for less.
+    const page = await browser.open(`${origin}/`, { width: 1440, height: 900, reducedMotion: false });
     try {
       await page.until(`document.querySelector(".clip-pause") && ${video}.currentTime > 0.2`, "the clip playing");
     } catch (error) {
