@@ -1354,7 +1354,7 @@ test("the website", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHRO
   const { createServer } = await import("node:http");
   const { extname } = await import("node:path");
   const WEB = join(REPO, "web");
-  const TYPES = { ".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".webp": "image/webp", ".woff2": "font/woff2" };
+  const TYPES = { ".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".webp": "image/webp", ".woff2": "font/woff2", ".webm": "video/webm", ".mp4": "video/mp4" };
   let release = () => ({ status: 502, body: "{}" });
   const server = createServer((request, response) => {
     const path = decodeURIComponent(new URL(request.url, "http://x").pathname);
@@ -1482,6 +1482,47 @@ test("the website", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHRO
       await page.close();
     }
     release = () => ({ status: 502, body: "{}" });
+  });
+
+  // Fails if the hero clip stops playing on screen, keeps playing (and using battery) scrolled away,
+  // ignores a Pause when it scrolls back, or plays or downloads for a visitor who asked for less motion.
+  await t.test("the hero clip plays on screen, Pause holds, and less motion keeps it still", async () => {
+    const video = `document.querySelector("[data-clip] video")`;
+    const state = `(${video}.paused ? "paused" : "playing") + " " + document.querySelector(".clip-pause").textContent`;
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 400));
+    // What the page and the clip were doing, for the message when the clip never plays.
+    const clip = `JSON.stringify({ page: document.visibilityState, lessMotion: matchMedia("(prefers-reduced-motion: reduce)").matches, button: document.querySelector(".clip-pause")?.textContent ?? null, file: ${video}.currentSrc.split("/").pop(), readyState: ${video}.readyState, networkState: ${video}.networkState, error: ${video}.error?.code ?? null, paused: ${video}.paused, time: ${video}.currentTime })`;
+    // No preference for motion, whatever the computer is set to: CI machines often ask for less.
+    const page = await browser.open(`${origin}/`, { width: 1440, height: 900, reducedMotion: false });
+    try {
+      await page.until(`document.querySelector(".clip-pause") && ${video}.currentTime > 0.2`, "the clip playing");
+    } catch (error) {
+      throw new Error(`the clip never played: ${await page.evaluate(clip)}`, { cause: error });
+    }
+    assert.equal(await page.evaluate(state), "playing Pause");
+    await page.evaluate(`window.scrollTo(0, document.body.scrollHeight)`);
+    await page.until(`${video}.paused`, "the clip pausing off screen");
+    await page.evaluate(`window.scrollTo(0, 0)`);
+    await page.until(`!${video}.paused`, "the clip playing again on screen");
+    await page.evaluate(`document.querySelector(".clip-pause").click()`);
+    assert.equal(await page.evaluate(state), "paused Play");
+    await page.evaluate(`window.scrollTo(0, document.body.scrollHeight)`);
+    await settle();
+    await page.evaluate(`window.scrollTo(0, 0)`);
+    await settle();
+    assert.equal(await page.evaluate(state), "paused Play", "Pause holds when the clip scrolls back");
+    await page.evaluate(`document.querySelector(".clip-pause").click()`);
+    await page.until(`!${video}.paused`, "Play starts it again");
+    assert.deepEqual(page.errors, []);
+    await page.close();
+
+    const calm = await browser.open(`${origin}/`, { width: 1440, height: 900, reducedMotion: true });
+    await calm.until(`document.querySelector(".clip-pause")`, "the clip's button");
+    await settle();
+    assert.equal(await calm.evaluate(state), "paused Play", "less motion: the still, with Play");
+    assert.equal(await calm.evaluate(`performance.getEntriesByType("resource").filter((e) => /\\.(webm|mp4)$/.test(e.name)).length`), 0, "less motion: the clip isn't downloaded");
+    assert.deepEqual(calm.errors, []);
+    await calm.close();
   });
 
   // Fails when a change breaks a WCAG A or AA rule the checker can see on either page, in either

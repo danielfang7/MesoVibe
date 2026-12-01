@@ -166,7 +166,8 @@ function platformName(platform) {
  * the page's own code runs:
  * - `width`, `height` (CSS pixels, 360×720 unless given) and `scale` (device pixels per CSS pixel);
  * - `scheme`: "light" or "dark", as the system's prefers-color-scheme;
- * - `reducedMotion`: true for prefers-reduced-motion, so no animation is caught halfway;
+ * - `reducedMotion`: true for prefers-reduced-motion, so no animation is caught halfway; false for
+ *   no preference, whatever the computer is set to (CI machines often ask for less motion);
  * - `userAgent`, and `platform` as navigator.platform says it (e.g. "MacIntel", "Win32");
  * - `touch`: true, or a number of touch points, for a touch screen;
  * - `javascript`: false to load the page with scripts turned off;
@@ -220,7 +221,7 @@ async function openPage(port, url, options = {}) {
   await metrics(width, height);
   const media = [];
   if (scheme) media.push({ name: "prefers-color-scheme", value: scheme });
-  if (reducedMotion) media.push({ name: "prefers-reduced-motion", value: "reduce" });
+  if (reducedMotion !== undefined) media.push({ name: "prefers-reduced-motion", value: reducedMotion ? "reduce" : "no-preference" });
   if (media.length > 0) await send("Emulation.setEmulatedMedia", { features: media });
   if (userAgent || platform) {
     const override = { userAgent: userAgent ?? (await evaluate("navigator.userAgent")) };

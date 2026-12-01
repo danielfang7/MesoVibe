@@ -195,17 +195,22 @@
         <script src="main.js"></script>
       </div>
 
-      <!-- The price label on a real tooltip, and MesoVibe's EXP card. The tooltip is a real game
-           picture; the card is a picture of the app drawn over it, as it floats over the game. -->
+      <!-- The price label on real tooltips, and MesoVibe's EXP card. The clip is a screen recording
+           of the game with MesoVibe running, cropped to the inventory and cut from one take; its
+           still is the clip's first frame, so nothing jumps when it starts. The card is a picture of
+           the app drawn over it, as it floats over the game. -->
       <figure class="hero-media" aria-labelledby="hero-caption">
         <div class="clip" data-clip>
-          <img class="pixel" src="img/price-kumbi.webp" width="672" height="392" decoding="async" alt="An item tooltip in the game for Kumbi Throwing Stars, with MesoVibe's label under it: usually 850K mesos on Windia, up 7% this week. Prices from Cozy Markets.">
+          <video muted loop playsinline preload="none" poster="img/price-clip.webp" width="864" height="550" aria-label="A recording from the game: the cursor rests on Kumbi Throwing Stars in the inventory, then on Icicle. Under each tooltip MesoVibe's label shows the item's usual price on Windia from Cozy Markets: 1.15M mesos, then 1.54M.">
+            <source src="img/price-clip.webm" type='video/webm; codecs="av01.0.04M.08"'>
+            <source src="img/price-clip.mp4" type="video/mp4">
+          </video>
         </div>
         <picture>
           <source srcset="img/hud-card-dark.webp" media="(prefers-color-scheme: dark)">
           <img class="hero-card" src="img/hud-card.webp" width="304" height="194" decoding="async" alt="MesoVibe's EXP card for an example session at level 41, 39.39% of the way to 42: 150K EXP per hour over the last 5 minutes, 70.2K mesos per hour, level 42 in 1 hour 27 minutes; 149K EXP per hour overall, 116K EXP this session and 17.3K mesos per hour on potions.">
         </picture>
-        <figcaption id="hero-caption">MesoVibe's price label under a real game tooltip, and its EXP card. The session is an example.</figcaption>
+        <figcaption id="hero-caption">MesoVibe's price label under real game tooltips, and its EXP card. The EXP session is an example.</figcaption>
       </figure>
     </section>
   </div>

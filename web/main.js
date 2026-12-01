@@ -137,9 +137,10 @@ const MV_DEVICE = (function () {
   });
 })();
 
-// The hero clip, once it is recorded: it loads and plays only while it's on screen and the
-// visitor hasn't asked for less motion, pauses when scrolled away, and a Pause button stops it for
-// good. Until then the slot holds a still picture and this does nothing.
+// The hero clip: it loads and plays only while it's on screen and the visitor hasn't asked for less
+// motion, and pauses when scrolled away. Its button says what a press does, Pause or Play, and the
+// visitor's choice holds when the clip scrolls back into view. Without scripts the clip's first
+// frame shows as a still.
 (function () {
   document.addEventListener("DOMContentLoaded", function () {
     const video = document.querySelector("[data-clip] video");
@@ -148,14 +149,11 @@ const MV_DEVICE = (function () {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "clip-pause";
-    button.setAttribute("aria-pressed", "false");
-    button.textContent = "Pause";
     video.parentNode.appendChild(button);
     let stopped = calm.matches;
     let visible = false;
 
     function update() {
-      button.setAttribute("aria-pressed", String(stopped));
       button.textContent = stopped ? "Play" : "Pause";
       if (!stopped && visible) {
         if (video.preload === "none") video.preload = "auto";
