@@ -7,17 +7,18 @@
 //   node scripts/release-manifest.mjs --version 0.2.0 --notes notes.md \
 //     --mac target/release/bundle/macos/MesoVibe.app.tar.gz \
 //     --dmg target/release/bundle/dmg/MesoVibe_0.2.0_aarch64.dmg \
-//     --windows MesoVibe_0.2.0_x64-setup.exe [--out <folder>] [--publish]
+//     (--windows-from-ci | --windows MesoVibe_0.2.0_x64-setup.exe) [--out <folder>] [--publish]
 //
-// The Mac update package comes with its .sig from the release build. The Windows installer, built
-// on the PC, is signed here with the update key (TAURI_SIGNING_PRIVATE_KEY_PATH and
-// TAURI_SIGNING_PRIVATE_KEY_PASSWORD), so the key never leaves this Mac. --publish drafts the
-// GitHub release with `gh`; it becomes visible to installed copies only once it's published and
-// marked Latest, after the draft's files are tested on both OSes.
+// The Mac update package comes with its .sig from the release build. The Windows installer is
+// either the one CI built when this commit landed on main (--windows-from-ci, downloaded with
+// `gh`), or one built on a PC (--windows). Either way it's signed here with the update key, so the
+// key never leaves this Mac. --publish drafts the GitHub release with `gh`; it becomes visible to
+// installed copies only once it's published and marked Latest, after the draft's files are tested
+// on both OSes.
 
 import { spawnSync } from "node:child_process";
 import { createHash, createPublicKey, verify } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -32,6 +33,14 @@ export const ASSETS = {
   manifest: "latest.json",
   checksums: "SHA256SUMS",
 };
+
+/** The CI workflow that builds the Windows installer on every push to main, and its artifact. */
+export const WINDOWS_CI = { workflow: "app-windows.yml", artifact: "mesovibe-windows-installer" };
+
+/** The Windows installer's name as `pnpm tauri build --bundles nsis` writes it. */
+export function windowsInstallerName(version) {
+  return `MesoVibe_${version}_x64-setup.exe`;
+}
 
 /** The updater targets (tauri-plugin-updater: `<os>-<arch>`). */
 const TARGETS = { mac: "darwin-aarch64", windows: "windows-x86_64" };
@@ -203,25 +212,68 @@ function releaseCommit() {
   return commit;
 }
 
-function parseArgs(argv) {
-  const args = { publish: false };
+/**
+ * The CI run that built the Windows installer for `commit` when it was pushed to main, from
+ * `gh run list --json databaseId,event,headBranch,headSha,status,conclusion`. Throws, saying what
+ * to do, when there's none, it's still going, or it didn't succeed.
+ */
+export function windowsRunFor(runs, commit) {
+  const ours = runs.filter((run) => run.headSha === commit && run.event === "push" && run.headBranch === "main");
+  const built = ours.find((run) => run.status === "completed" && run.conclusion === "success");
+  if (built) return built.databaseId;
+  const short = commit.slice(0, 7);
+  const going = ours.find((run) => run.status !== "completed");
+  if (going) throw new Error(`CI is still building the Windows installer for ${short}. Wait for it (gh run watch ${going.databaseId}), then run this again.`);
+  if (ours.length > 0) throw new Error(`CI's Windows build for ${short} didn't succeed (${ours[0].conclusion}). Rerun it from the Actions tab, or pass --windows with an installer built on the PC.`);
+  throw new Error(`CI has no Windows build of ${short} on main. Release from a commit pushed to main, or pass --windows with an installer built on the PC.`);
+}
+
+/**
+ * Downloads the Windows installer CI built for `commit` (the release commit, already on main) into
+ * a new folder and returns its path. Its name must carry `version`, so an installer built before
+ * the version bump can't ship. CI keeps it for 30 days.
+ */
+function windowsFromCi(commit, version) {
+  const gh = (...args) => spawnSync("gh", args, { cwd: REPO, encoding: "utf8" });
+  const list = gh("run", "list", "--workflow", WINDOWS_CI.workflow, "--commit", commit, "--json", "databaseId,event,headBranch,headSha,status,conclusion");
+  if (list.status !== 0) throw new Error(`Couldn't list CI's runs: ${list.stderr.trim()}`);
+  const run = windowsRunFor(JSON.parse(list.stdout), commit);
+  const dir = mkdtempSync(join(tmpdir(), "mesovibe-windows-"));
+  const got = gh("run", "download", String(run), "--name", WINDOWS_CI.artifact, "--dir", dir);
+  if (got.status !== 0) throw new Error(`Couldn't download CI's Windows installer from run ${run}: ${got.stderr.trim()}`);
+  const name = windowsInstallerName(version);
+  const found = readdirSync(dir);
+  if (!found.includes(name)) throw new Error(`CI's run ${run} has ${found.join(", ") || "no files"}, not ${name}.`);
+  console.log(`Windows installer: ${name}, built by CI run ${run} from ${commit.slice(0, 7)}.`);
+  return join(dir, name);
+}
+
+export function parseArgs(argv) {
+  const args = { publish: false, windowsFromCi: false };
   for (let i = 0; i < argv.length; i += 1) {
     const flag = argv[i];
     if (flag === "--publish") args.publish = true;
+    else if (flag === "--windows-from-ci") args.windowsFromCi = true;
     else if (["--version", "--notes", "--mac", "--dmg", "--windows", "--out"].includes(flag)) args[flag.slice(2)] = argv[(i += 1)];
     else throw new Error(`Unknown argument: ${flag}`);
   }
-  for (const required of ["version", "notes", "mac", "dmg", "windows"]) {
+  for (const required of ["version", "notes", "mac", "dmg"]) {
     if (!args[required]) throw new Error(`--${required} is required. See the top of scripts/release-manifest.mjs.`);
+  }
+  if (Boolean(args.windows) === args.windowsFromCi) {
+    throw new Error("Give the Windows installer one way: --windows-from-ci for CI's build of this commit, or --windows <file>.");
   }
   return args;
 }
 
 function main() {
   const args = parseArgs(process.argv.slice(2));
+  const cargoToml = readFileSync(join(REPO, "Cargo.toml"), "utf8");
+  if (args.version !== cargoVersion(cargoToml)) throw new Error(`--version ${args.version} isn't the app's version in Cargo.toml (${cargoVersion(cargoToml)}).`);
   // Checked first, so a commit that can't be released fails before the key's password is asked.
-  const commit = args.publish ? releaseCommit() : null;
-  const files = { mac: args.mac, dmg: args.dmg, windows: args.windows };
+  const commit = args.publish || args.windowsFromCi ? releaseCommit() : null;
+  const windows = args.windowsFromCi ? windowsFromCi(commit, args.version) : args.windows;
+  const files = { mac: args.mac, dmg: args.dmg, windows };
   const out = args.out ?? mkdtempSync(join(tmpdir(), `mesovibe-${args.version}-`));
   const staged = stageRelease({
     version: args.version,
@@ -229,7 +281,7 @@ function main() {
     files,
     signatures: { mac: signatureFor(files.mac, { sign: false }), windows: signatureFor(files.windows, { sign: true }) },
     config: JSON.parse(readFileSync(join(REPO, "app/tauri.conf.json"), "utf8")),
-    cargoToml: readFileSync(join(REPO, "Cargo.toml"), "utf8"),
+    cargoToml,
     webHtml: readFileSync(join(REPO, "web/index.html"), "utf8"),
     out,
   });

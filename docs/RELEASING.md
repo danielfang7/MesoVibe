@@ -18,10 +18,11 @@ The check sends nothing about the player or the game: a GET of a static file wit
 Settings > About says.
 
 ```
+ CI:   every push to main ──► MesoVibe_<v>_x64-setup.exe ("Windows app" run's artifact)
  Mac:  scripts/release-macos.sh ──► MesoVibe.app.tar.gz + .sig, MesoVibe_<v>_aarch64.dmg
- PC:   pnpm tauri build --bundles nsis ──► MesoVibe_<v>_x64-setup.exe ──► copied to the Mac
- Mac:  scripts/release-manifest.mjs ──► signs the Windows installer, checks every signature,
-         latest.json + SHA256SUMS + stable names ──► gh release create v<v> --draft
+ Mac:  scripts/release-manifest.mjs --windows-from-ci ──► downloads and signs the Windows
+         installer, checks every signature, latest.json + SHA256SUMS + stable names
+         ──► gh release create v<v> --draft
  You:  test the draft's files on both machines ──► publish it, marked Latest
 ```
 
@@ -37,8 +38,8 @@ Update packages are signed with the update key, a minisign key made by `tauri si
 separate from the Apple Developer ID and any Windows code-signing certificate.
 
 - **Where it lives:** `~/.mesovibe/updater.key` on the maintainer's Mac, locked with a password.
-  Only that Mac signs. Windows installers are built elsewhere and signed there at release time, so
-  the key never sits on the Windows machine or in CI.
+  Only that Mac signs. Windows installers are built by CI (or on a PC) and signed on that Mac at
+  release time, so the key never sits on the Windows machine or in CI.
 - **Backup:** the key file and its password, in a password manager. A lost Mac must not strand
   every install.
 - **Public half:** `plugins.updater.pubkey` in `app/tauri.conf.json`. A unit test
@@ -72,8 +73,8 @@ through this repository's GitHub releases (the endpoint is fixed in every copy).
 ## Making a release
 
 Prerequisites: the Apple credentials file (`~/.mesovibe/apple.env` or `MESOVIBE_APPLE_ENV`; see
-`scripts/release-macos.sh`), the update key and its password, `gh` signed in, and a Windows machine
-with Rust, Node 24, pnpm and the Visual Studio C++ build tools.
+`scripts/release-macos.sh`), the update key and its password, `gh` signed in, and a Windows PC to
+test the installer on.
 
 1. **Bump the version** in Cargo.toml (`[workspace.package]`) and merge it to `main`. If the game
    was patched since the last release, first run `node scripts/game-data.mjs` and commit the item
@@ -81,17 +82,25 @@ with Rust, Node 24, pnpm and the Visual Studio C++ build tools.
 2. **Mac:** `scripts/release-macos.sh`. It asks for the update key's
    password, builds, signs and notarizes the app, the DMG and the update package, and checks the
    app inside the update package too.
-3. **Windows:** on the Windows machine, at the same commit:
-   `pnpm install --frozen-lockfile`, `pnpm build`, then `pnpm tauri build --bundles nsis`. Copy
-   `target\release\bundle\nsis\MesoVibe_<version>_x64-setup.exe` to the Mac.
+3. **Windows:** nothing to build. Every push to `main` runs CI's "Windows app" workflow, which builds
+   the installer at that commit and keeps it for 30 days; step 5 downloads the one for the commit
+   the Mac built. Check it finished: `gh run list --workflow app-windows.yml --branch main --limit 3`.
+   A push to `main` that lands while it runs cancels it, so if the release commit's run was
+   cancelled or failed, rerun it from the Actions tab. If CI can't build it, build it on a PC at the
+   same commit (Rust, Node 24, pnpm and the Visual Studio C++ build tools):
+   `pnpm install --frozen-lockfile`, `pnpm build`, then `pnpm tauri build --bundles nsis`, copy
+   `target\release\bundle\nsis\MesoVibe_<version>_x64-setup.exe` to the Mac, and give step 5
+   `--windows <that file>` in place of `--windows-from-ci`.
 4. **Notes:** write the release notes, in players' words, to a file.
 5. **Stage and draft:**
    ```
-   node scripts/release-manifest.mjs --version <version> --notes <notes file> --mac target/release/bundle/macos/MesoVibe.app.tar.gz --dmg target/release/bundle/dmg/MesoVibe_<version>_aarch64.dmg --windows <path to the setup.exe> --publish
+   node scripts/release-manifest.mjs --version <version> --notes <notes file> --mac target/release/bundle/macos/MesoVibe.app.tar.gz --dmg target/release/bundle/dmg/MesoVibe_<version>_aarch64.dmg --windows-from-ci --publish
    ```
-   It signs the Windows installer with the update key (asking for the password), checks every
-   signature against the public key in `app/tauri.conf.json`, checks that the website's download
-   links name files it uploads, and drafts release `v<version>` with `MesoVibe.dmg`,
+   It downloads the Windows installer CI built from this checkout's commit, refusing one that's
+   from another commit, still building, or named for another version. It signs it with the update
+   key (asking for the password), checks every signature against the public key in
+   `app/tauri.conf.json`, checks that the website's download links name files it uploads, and
+   drafts release `v<version>` with `MesoVibe.dmg`,
    `MesoVibe-Setup.exe`, `MesoVibe.app.tar.gz`, `latest.json` and `SHA256SUMS`. The draft names
    this checkout's commit, which must be on `origin/main`, and GitHub makes the tag there when
    it's published. Leave out `--publish` to stage only.
@@ -138,6 +147,7 @@ took the bad release update to it.
 
 ## Building releases in CI
 
-Releases are built on the maintainer's machines for now, and every release publishes `SHA256SUMS`.
-Moving the builds into GitHub Actions changes where the update key lives, so it needs its own plan
-for keeping the key safe.
+The Mac app is built, signed and notarized on the maintainer's Mac. The Windows installer is built
+by GitHub Actions on every push to `main`, from the same commands as a PC build, and signed with the
+update key on the Mac at release time. Every release publishes `SHA256SUMS`. Signing in GitHub
+Actions would change where the update key lives, so it needs its own plan for keeping the key safe.
