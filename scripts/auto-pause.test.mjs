@@ -20,14 +20,6 @@ const action = (name, atMs) => ({ type: "action", action: name, atMs });
 const last = (sent, type) => sent.filter((m) => m.type === type).at(-1);
 const summary = (sent) => last(sent, "summary").summary;
 const history = (sent) => last(sent, "save").data.history;
-const lootFigures = (sent) =>
-  Object.fromEntries(
-    sent
-      .filter((m) => m.type === "render" && m.page === undefined)
-      .at(-1)
-      .view.find((node) => node.title === "Loot")
-      ?.children.find((n) => n.kind === "keyValue")?.items ?? [],
-  );
 
 /**
  * A plugin reading on map "aaaa" from `saved`, a second at a time: `kill` gains 63 EXP, `idle`
@@ -211,8 +203,8 @@ test("mesos picked up across a pause on its own still count as picked up", () =>
   game.kill();
   game.grind(60);
   game.total(1_050_000);
-  const figures = lootFigures(game.sent);
-  assert.deepEqual([figures["Mesos picked up"], figures["Loot sold"]], ["50,000", "—"]);
+  const books = summary(game.sent).books;
+  assert.deepEqual([books.pickedUp, books.sold], [50_000, null], "picked up, nothing sold");
 });
 
 // A player who kills a slow mob about once every 70 seconds is paused between kills, but each

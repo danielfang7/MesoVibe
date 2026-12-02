@@ -15,7 +15,7 @@ import type { Event, HpMpState } from "./generated/events.js";
 
 export type { Event, HpMpState, NoticeState } from "./generated/events.js";
 export { SCHEMA_VERSION } from "./generated/events.js";
-export { formatCompact, formatDigits, formatDuration, formatMinutes, formatPercent } from "./format.js";
+export { formatCompact, formatDigits, formatDuration, formatExpRate, formatMinutes, formatPercent } from "./format.js";
 
 /** Semantic variants; the host maps them to its color tokens and owns contrast. */
 export type Variant = "default" | "accent" | "warn" | "danger" | "muted";
@@ -85,8 +85,28 @@ export interface RowAction {
   action: string;
 }
 
+/**
+ * An icon before a section's title, as the panel's own sections have: a clock turning back, coins,
+ * or a potion flask.
+ */
+export type SectionIcon = "history" | "loot" | "potion";
+
+/**
+ * A section: its title over its children. With `fold`, its title is a divider heading with a Hide
+ * details / Show details button, open or closed at first ("closed" for something the player looks
+ * at now and then, like Past sessions); the panel keeps the player's choice after that, by title.
+ * Folding only hides: the plugin carries on as before.
+ */
+export interface SectionNode {
+  kind: "section";
+  title: string;
+  children: ViewNode[];
+  icon?: SectionIcon;
+  fold?: "open" | "closed";
+}
+
 export type ViewNode =
-  | { kind: "section"; title: string; children: ViewNode[] }
+  | SectionNode
   | { kind: "row"; children: ViewNode[] }
   | { kind: "divider" }
   | StatNode
@@ -202,6 +222,60 @@ export interface SessionSummary {
    * @experimental May change as more potions are counted.
    */
   potsUncounted?: boolean;
+  /** Level-ups counted this session. */
+  levelUps?: number;
+  /** EXP lost this session (a death), never taken from EXP gained. */
+  expLost?: number;
+  /**
+   * The session's mesos in and out, for the Session overview's bookkeeping; null before the
+   * session's first gain, and from a host that reads no meso total while none was read.
+   *
+   * @experimental May change as more of the session's mesos are counted.
+   */
+  books?: SessionBooks | null;
+}
+
+/**
+ * A session's mesos as a sum that reads top to bottom: mesos picked up, plus loot sold and any big
+ * jumps the player counted, less what potions cost, gives the net. Each figure is null while it
+ * isn't known, never 0 in its place.
+ *
+ * @experimental May change as more of the session's mesos are counted.
+ */
+export interface SessionBooks {
+  /** Mesos picked up, once two meso totals were read; null before. A picked-up 0 is a real 0. */
+  pickedUp: number | null;
+  /** What shops paid for loot; null before a sale. */
+  sold: number | null;
+  /** Rises held out as too big for farming that the player counted in; 0 for none. */
+  counted: number;
+  /**
+   * What the potions used cost, while potions are counted; null where they aren't, or before any
+   * time was counted.
+   */
+  potions: number | null;
+  /** `potions` is a lower bound: some uses were only maybe potions. */
+  potionsAtLeast: boolean;
+  /**
+   * What potions cost per hour of counting, 0 with none used; null where they aren't counted, or
+   * before a minute of counting.
+   */
+  potionsPerHour: number | null;
+  /** Picked up, sold and counted, less `potions` when known; null before any mesos were read. */
+  net: number | null;
+  /** `net` has the potions taken out; false when their cost isn't known. */
+  netAfterPotions: boolean;
+  /**
+   * The last meso total is over 15 minutes old, or another character's first is awaited: mesos/hr
+   * is shown muted, never as current.
+   */
+  mesosStale: boolean;
+  /**
+   * MesoVibe reads the meso total, the session is running, and none was read for two minutes (or
+   * another character's first is awaited): the bookkeeping asks the player to open their inventory
+   * so Mesos picked up catches up.
+   */
+  mesosDue?: boolean;
 }
 
 /**

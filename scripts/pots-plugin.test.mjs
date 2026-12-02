@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 
 import { bundleTracker, run } from "./session-tracker-harness.mjs";
 import { load as load070 } from "./fixtures/session-tracker-0.7.0-load.mjs";
+import { formatCompact, formatDigits } from "../sdk/src/format.ts";
 
 const shipped = await bundleTracker();
 const synthetic = await bundleTracker({ synthetic: true });
@@ -36,7 +37,18 @@ const section = (sent, title, page) =>
     .at(-1)
     .view.find((node) => node.title === title);
 const potions = (sent) => section(sent, "Potions");
-const headline = (sent) => potions(sent).children[0];
+/**
+ * Pot cost/hr and the potions' cost as the Session overview's bookkeeping shows them, from the
+ * summary: "+" after a lower bound, null while not known.
+ */
+const headline = (sent) => {
+  const books = last(sent, "summary").summary.books;
+  const atLeast = books.potionsAtLeast ? "+" : "";
+  return {
+    perHour: books.potionsPerHour === null ? null : `${formatCompact(books.potionsPerHour)}${atLeast}`,
+    cost: books.potions === null ? null : `${formatDigits(books.potions)}${atLeast}`,
+  };
+};
 const potTable = (sent) => potions(sent).children.find((n) => n.kind === "table");
 const potLines = (sent) => potions(sent).children.filter((n) => n.kind === "partial" || n.kind === "empty").map((n) => n.text);
 const lootTable = (sent) => section(sent, "Past sessions", "loot").children.find((n) => n.kind === "table");
@@ -126,7 +138,7 @@ test("as shipped, no potions are counted or shown without the quick slots", () =
 // the running session's potions.
 test("potions cost their shop price, and pot cost/hr is over the time they were counted", () => {
   const { sent } = grind();
-  assert.deepEqual(headline(sent), { kind: "stat", label: "Pot cost/hr", value: "9.3K", detail: "9,300 mesos on potions per hour" });
+  assert.deepEqual(headline(sent), { perHour: "9.3K", cost: "1,550" });
   const table = potTable(sent);
   assert.deepEqual(table.columns, ["Item", "Used", "Cost"]);
   assert.deepEqual(table.rows, [
@@ -139,8 +151,10 @@ test("potions cost their shop price, and pot cost/hr is over the time they were 
     text: "Counted from your HP and MP numbers going up. Only Meat, Lemon, Orange Potion, White Potion and Blue Potion are counted.",
     variant: "muted",
   });
-  const order = sent.filter((m) => m.type === "render" && m.page === undefined).at(-1).view.map((node) => node.title);
-  assert.deepEqual(order.slice(-3), ["Loot", "Potions", "Past sessions"], "Potions sits after Loot");
+  const view = sent.filter((m) => m.type === "render" && m.page === undefined).at(-1).view;
+  assert.deepEqual(view.slice(-3).map((node) => node.title), ["Potions", "Loot", "Past sessions"], "Potions sits above Loot");
+  // Each with its icon on a divider heading, open, as the overview's own sections are.
+  assert.deepEqual(view.slice(-3).map((node) => [node.icon, node.fold]), [["potion", "open"], ["loot", "open"], ["history", "closed"]]);
   assert.equal(allTime(sent)["Pot cost"], "−1.55K", "All time counts the running session's potions");
 });
 
@@ -151,6 +165,12 @@ test("Loot gives mesos/hr after potions once both are known", () => {
   const { sent } = grind({ also: { 60: (at) => [total(1_000_000, at)], 600: (at) => [total(1_018_000, at)] } });
   // 18,000 mesos over nine minutes of play is 120K/hr, less 9.3K/hr on potions.
   assert.equal(net(sent), "111K/hr after 9.3K/hr on potions");
+  // Value: protects=the Session overview's bookkeeping takes the potions' cost out of the net once
+  // it's known, and says so; fails_when=the net leaves the potions in, takes them out twice, or
+  // keeps reading "before potions"; why_new=the loot tests' nets have no potion cost (null), and
+  // the panel's mock counts none (0); seam=none; no_claim=how the panel draws the sum (panel.test)
+  const books = last(sent, "summary").summary.books;
+  assert.deepEqual([books.pickedUp, books.sold, books.potions, books.net, books.netAfterPotions], [18_000, null, 1_550, 16_450, true]);
   const unread = grind();
   assert.equal(net(unread.sent), undefined, "no net without a mesos rate");
 });
@@ -175,22 +195,23 @@ test("All time sits under Past sessions and adds up to the profit after pots", (
   assert.ok(lootTable(sent).details[0].includes("Profit 30K"));
 });
 
-// Pot cost/hr is one stat in every state, with a visible line saying why there's no rate yet.
-// Fails if a state changes the node, shows a rate early, or the line is missing, hidden or untrue.
-test("the headline is pot cost/hr in every state, with or without loot/hr", () => {
+// Pot cost/hr is in the bookkeeping in every state, and the Potions section opens with a visible
+// line saying why there's no rate yet. Fails if a rate shows early, or the line is missing, hidden
+// or untrue.
+test("pot cost/hr is in the bookkeeping in every state, with or without loot/hr", () => {
   const early = play({ seconds: 40, meat: [20] });
-  assert.deepEqual(headline(early.sent), { kind: "stat", label: "Pot cost/hr", value: null });
-  assert.deepEqual(potions(early.sent).children[1], { kind: "empty", text: "Pot cost/hr shows after a minute." });
+  assert.equal(headline(early.sent).perHour, null);
+  assert.deepEqual(potions(early.sent).children[0], { kind: "empty", text: "Pot cost/hr shows after a minute." });
   // While HP and MP aren't read the minute never comes, and the reading line says why.
   const unread = play({ seconds: 40, meat: [20], readers: { ...READING, hpMp: "learning" } });
   assert.deepEqual(potLines(unread.sent), ["Learning your HP and MP digits from your EXP gains."]);
   assert.deepEqual(potTable(early.sent).details, [["+160 HP each"]], "no uses/hr before a minute either");
   const learning = grind({ readers: { ...READING, mesos: "learning" } });
-  assert.deepEqual(headline(learning.sent), { kind: "stat", label: "Pot cost/hr", value: "9.3K", detail: "9,300 mesos on potions per hour" });
-  assert.equal(potions(learning.sent).children[1].kind, "table", "no waiting line once there's a rate");
+  assert.equal(headline(learning.sent).perHour, "9.3K");
+  assert.equal(potions(learning.sent).children[0].kind, "table", "no waiting line once there's a rate");
   const none = play({ seconds: 120 });
-  assert.deepEqual(headline(none.sent), { kind: "stat", label: "Pot cost/hr", value: "0" });
-  assert.deepEqual(potions(none.sent).children[1], { kind: "empty", text: "No potions used yet." });
+  assert.deepEqual(headline(none.sent), { perHour: "0", cost: "0" }, "a real 0, not an unknown");
+  assert.deepEqual(potions(none.sent).children[0], { kind: "empty", text: "No potions used yet." });
   assert.equal(potTable(none.sent), undefined);
 });
 
@@ -216,12 +237,7 @@ test("the summary carries pot cost/hr, or asks for the pet's potions in a quick 
 test("maybe uses make pot cost a lower bound, and heals from others say so", () => {
   const { send, sent, now } = grind();
   send(event({ type: "TestMaybe", item: MEAT, count: 2 }, now));
-  assert.deepEqual(headline(sent), {
-    kind: "stat",
-    label: "Pot cost/hr",
-    value: "9.3K+",
-    detail: "At least 9,300 mesos on potions per hour",
-  });
+  assert.deepEqual(headline(sent), { perHour: "9.3K+", cost: "1,550+" });
   assert.deepEqual(potTable(sent).rows[0], ["Meat", "×10", "800"]);
   assert.deepEqual(potTable(sent).details[0], ["+160 HP each · 60/hr · +2 maybe"]);
   send(event({ type: "TestHealing", resource: "hp", on: true }, now));
@@ -398,7 +414,7 @@ test("Undo after End keeps potions counted in its window", () => {
   send(action("undo-end", now + 2_000));
   assert.deepEqual(potTable(sent).rows[0], ["Meat", "×11", "880"]);
   assert.deepEqual(potTable(sent).details[1], ["+150 MP each · 30/hr · +1 maybe"]);
-  assert.equal(headline(sent).value, "9.78K+");
+  assert.equal(headline(sent).perHour, "9.78K+");
   send(action("end", now + 2_000));
   const entry = last(sent, "save").data.history[0].maps[0];
   assert.equal(entry.h, 600_000);
