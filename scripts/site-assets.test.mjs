@@ -3,7 +3,7 @@
 // link to a part of the Docs names a part that exists.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 
@@ -56,6 +56,42 @@ test("every file the website points at exists", () => {
   const forms = PAGES.flatMap((page) => [...read(page).matchAll(/issues\/new\?template=([\w.-]+)/g)].map((m) => m[1]));
   assert.ok(forms.length > 0, "the footer links an issue form");
   for (const form of forms) assert.ok(existsSync(join(REPO, ".github", "ISSUE_TEMPLATE", form)), form);
+});
+
+// Value: protects=the app's own fonts and the mini-HUD's logo ship with it, and every font, the
+// app's and the website's, ships with its license; fails_when=a commit leaves out a font or picture
+// the app's pages, stylesheet or code point at, a font is removed while the stylesheet still names
+// it, or a font is added without its license; why_new=the test above checks only web/, and the
+// app's build doesn't fail on a missing public file (the panel just falls back to another font);
+// seam=none; no_claim=that a font loads and draws (panel.test)
+test("every file the app points at exists, and every font has its license", () => {
+  const UI = join(REPO, "ui");
+  const refs = [];
+  for (const page of ["index.html", "hud.html", "chat.html", "label.html"]) {
+    for (const [, ref] of readFileSync(join(UI, page), "utf8").matchAll(/\s(?:src|href)="(\/[^"]+)"/g)) refs.push([page, ref]);
+  }
+  for (const [, ref] of readFileSync(join(UI, "src", "style.css"), "utf8").matchAll(/url\("?(\/[^")]+)"?\)/g)) refs.push(["src/style.css", ref]);
+  // Pictures and fonts the app's code takes from its public folder, like the logo on the mini-HUD.
+  for (const file of readdirSync(join(UI, "src")).filter((name) => name.endsWith(".ts"))) {
+    for (const [, ref] of readFileSync(join(UI, "src", file), "utf8").matchAll(/["'`](\/[\w./-]+\.(?:svg|png|webp|woff2))["'`]/g)) {
+      refs.push([`src/${file}`, ref]);
+    }
+  }
+  assert.ok(refs.length >= 12, `expected the app's scripts, stylesheet, fonts and logo, found ${refs.length}`);
+  assert.ok(refs.some(([, ref]) => ref === "/logo.svg"), "the mini-HUD's logo is among them");
+  // From the app's root: its public folder, or its own files (/src/...).
+  const missing = refs.filter(([, ref]) => !existsSync(join(UI, "public", ref)) && !existsSync(join(UI, ref)));
+  assert.deepEqual(missing.map(([from, ref]) => `${from}: ${ref}`), []);
+
+  // Each font's SIL Open Font License beside it: "dm-mono-400.woff2" in licenses/dmmono-OFL.txt.
+  const unlicensed = [];
+  for (const fonts of [join(UI, "public", "fonts"), join(WEB, "fonts")]) {
+    for (const font of readdirSync(fonts).filter((name) => name.endsWith(".woff2"))) {
+      const family = font.replace(/(-\d+)?\.woff2$/, "").replaceAll("-", "");
+      if (!existsSync(join(fonts, "licenses", `${family}-OFL.txt`))) unlicensed.push(join(fonts, font));
+    }
+  }
+  assert.deepEqual(unlicensed, []);
 });
 
 // Fails when a Docs heading or page is renamed or removed while a link still points at it, from
@@ -168,7 +204,8 @@ function colors(css, selector) {
 }
 
 // Fails when an app color changes and the website's copy of it doesn't: the site's buttons, EXP and
-// mesos colors and its dark grounds would stop matching the app pictures shown on it.
+// mesos colors, its paper and green bands and its dark grounds would stop matching the app pictures
+// shown on it.
 test("the website's copies of app colors match the app", () => {
   const app = readFileSync(join(REPO, "ui", "src", "style.css"), "utf8");
   const appLight = colors(app, ":root");
@@ -179,7 +216,9 @@ test("the website's copies of app colors match the app", () => {
   const siteDark = colors(site.slice(darkStart), "  :root");
   const copies = [
     // [website color, app color] in the light page and the app's Light look
-    [siteLight, appLight, [["action", "accent"], ["action-hover", "accent-hover"], ["action-edge", "accent-edge"], ["on-action", "on-accent"], ["exp", "exp"], ["meso", "meso"], ["line", "line"], ["text-muted", "text-muted"]]],
+    [siteLight, appLight, [["page", "surface"], ["band", "surface-raised"], ["text", "text"], ["text-muted", "text-muted"], ["line", "line"], ["action", "accent"], ["action-hover", "accent-hover"], ["action-edge", "accent-edge"], ["on-action", "on-accent"], ["exp", "exp"], ["meso", "meso"], ["pace-rule", "pace-rule"]]],
+    // the forest bands and the mini-HUD's card
+    [siteLight, appLight, [["ink-ground", "hud-surface"], ["ink-line", "hud-rule"]]],
     // the graphite page under a dark system setting and the app's Dark look
     [siteDark, appDark, [["page", "surface"], ["band", "surface-raised"], ["text", "text"], ["text-muted", "text-muted"], ["line", "line"], ["action", "accent"], ["action-hover", "accent-hover"], ["action-edge", "accent-edge"], ["on-action", "on-accent"], ["exp", "exp"], ["meso", "meso"]]],
     // the ink bands' action color is the app's Dark-look accent

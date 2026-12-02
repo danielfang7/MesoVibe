@@ -1,7 +1,7 @@
 // Renders the website's pictures of MesoVibe's own screens (web/img) from the real panel and
-// mini-HUD, so they never drift from the app: the whole panel beside the game, its session strip,
-// its Loot section, an item in its Prices tab and the mini-HUD card, each in the Light look and
-// in the Dark look (the "-dark" files). They show the development stand-in's `site` session
+// mini-HUD, so they never drift from the app: the whole panel beside the game, its Session
+// overview, its bookkeeping, an item in its Prices tab and the mini-HUD card, each in the Light
+// look and in the Dark look (the "-dark" files; the mini-HUD's forest card is the same in both). They show the development stand-in's `site` session
 // (ui/src/mock.ts) 46 minutes in, on a clock this script steps itself, so a rerun draws the same
 // numbers. Run it before each release, and after any change to how the panel or the mini-HUD
 // looks, then check the website's alt text still states the numbers in the pictures:
@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { CHROME, launch, serveUi } from "./browser.mjs";
+import { clockScript } from "./stepped-clock.mjs";
 
 const REPO = fileURLToPath(new URL("../", import.meta.url));
 const OUT = join(REPO, "web", "img");
@@ -35,116 +36,7 @@ const PRICE_ITEM = 2070006;
 /** WebP quality: high enough that small text keeps its edges. */
 const QUALITY = 92;
 
-/**
- * Runs in each page before its own code: a clock that stands still until the script steps it, and
- * a Math.random that rolls the same numbers every run, so the stand-in plays the same session.
- * Timers due now still run, so the page draws as usual; a timer due later waits for
- * `window.__clock.advance(ms)`, which runs every timer due in that time in order, each in a task of
- * its own, so the page and its plugin's worker see the same steps as in real time.
- */
-function steppedClock(start, seed) {
-  const RealDate = Date;
-  const realTimeout = window.setTimeout.bind(window);
-  /** Lets the page's other work run before the next timer, as between two real timers. */
-  const yieldTask = () =>
-    new Promise((resolve) => {
-      const { port1, port2 } = new MessageChannel();
-      port1.onmessage = () => {
-        port1.close();
-        resolve();
-      };
-      port2.postMessage(null);
-    });
-
-  let now = start;
-  let order = 0;
-  let nextId = 1;
-  const timers = new Map();
-  /** The timer to run next: the earliest, and of those due together, the one set first. */
-  const next = () => {
-    let first = null;
-    for (const entry of timers) {
-      if (first === null || entry[1].at < first[1].at || (entry[1].at === first[1].at && entry[1].order < first[1].order)) first = entry;
-    }
-    return first;
-  };
-  const run = ([id, timer]) => {
-    if (timer.every === null) timers.delete(id);
-    else {
-      timer.at += timer.every;
-      timer.order = order++;
-    }
-    try {
-      if (typeof timer.callback === "function") timer.callback(...timer.args);
-    } catch (error) {
-      reportError(error);
-    }
-  };
-  let busy = false;
-  /** Runs the timers already due, as a real clock would at once. */
-  const wake = () => {
-    if (busy) return;
-    const first = next();
-    if (first === null || first[1].at > now) return;
-    busy = true;
-    realTimeout(async () => {
-      for (let due = next(); due !== null && due[1].at <= now; due = next()) {
-        run(due);
-        await yieldTask();
-      }
-      busy = false;
-    }, 0);
-  };
-  const add = (callback, ms, args, repeat) => {
-    const delay = Math.max(0, Number(ms) || 0);
-    const id = nextId++;
-    timers.set(id, { callback, args, at: now + delay, every: repeat ? Math.max(1, delay) : null, order: order++ });
-    wake();
-    return id;
-  };
-  window.setTimeout = (callback, ms, ...args) => add(callback, ms, args, false);
-  window.setInterval = (callback, ms, ...args) => add(callback, ms, args, true);
-  window.clearTimeout = window.clearInterval = (id) => timers.delete(id);
-
-  class SteppedDate extends RealDate {
-    constructor(...args) {
-      if (args.length === 0) super(now);
-      else super(...args);
-    }
-    static now() {
-      return now;
-    }
-  }
-  window.Date = SteppedDate;
-  performance.now = () => now - start;
-
-  // mulberry32: small, and the same sequence from the same seed everywhere.
-  let state = seed >>> 0;
-  Math.random = () => {
-    state = (state + 0x6d2b79f5) | 0;
-    let t = Math.imul(state ^ (state >>> 15), 1 | state);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
-  };
-
-  window.__clock = {
-    async advance(ms) {
-      while (busy) await yieldTask();
-      busy = true;
-      const end = now + ms;
-      for (let due = next(); due !== null && due[1].at <= end; due = next()) {
-        now = Math.max(now, due[1].at);
-        run(due);
-        await yieldTask();
-      }
-      now = end;
-      busy = false;
-      wake();
-      return now - start;
-    },
-  };
-}
-const CLOCK = `(${steppedClock})(${START_MS}, ${SEED});`;
+const CLOCK = clockScript(START_MS, SEED);
 
 /** Fails with `what` in the message, so a broken picture says which one and why. */
 async function step(what, work) {
@@ -203,7 +95,7 @@ function save(name, buffer) {
 /** The section of the Session view headed `heading`. */
 const section = (heading) => `[...document.querySelectorAll(".view section.block")].find((s) => s.querySelector("h2")?.textContent === ${JSON.stringify(heading)})`;
 
-/** The panel during the session, then its Prices tab: panel-360/720, exp-strip, loot-block and prices-tab. */
+/** The panel during the session, then its Prices tab: panel-360/720, exp-overview, loot-block and prices-tab. */
 async function panelPictures(browser, origin, look) {
   const suffix = look === "dark" ? "-dark" : "";
   const url = `${origin}/?mock=site${look === "dark" ? "&look=dark" : ""}`;
@@ -215,30 +107,33 @@ async function panelPictures(browser, origin, look) {
       // The tracker's first view means its worker runs, with its clock set: only then step time.
       await page.until(`document.querySelector(".strip") && document.querySelector(".view section.block")`, "the Session Tracker's view");
       await page.evaluate(`window.__clock.advance(${SESSION_MS})`);
-      await page.until(`document.querySelector(".number-hero")?.textContent`, "the EXP/hr");
+      await page.until(`!document.querySelector(".pace .hero").hidden && document.querySelector(".pace .number-hero").textContent`, "the EXP/hr");
       await page.until(section("Potions"), "the Potions section");
       await settle(page);
     });
 
     const shoot = (clip) => page.shot({ clip, format: "webp", quality: QUALITY });
     await step(`panel-720${suffix}.webp`, async () => save(`panel-720${suffix}.webp`, await shoot({ x: 0, y: 0, ...PANEL })));
-    // The strip, the Loot section and the Prices tab are shown on the website at up to about 440px
+    // The overview, the bookkeeping and the Prices tab are shown on the website at up to about 440px
     // wide, larger than in the app, so they're saved at three times their size to stay sharp there.
     await page.send("Emulation.setDeviceMetricsOverride", { ...PANEL, deviceScaleFactor: 3, mobile: false });
     await settle(page);
-    await step(`exp-strip${suffix}.webp`, async () => {
-      // The strip without the line under it, which sets it apart from the view below.
-      const strip = await box(page, `document.querySelector(".strip")`, "session strip");
-      const bottom = Math.floor(strip.bottom - strip.borderBottom - 0.5);
-      save(`exp-strip${suffix}.webp`, await shoot(clip(strip.left, strip.top, strip.left + strip.clientWidth, bottom)));
+    await step(`exp-overview${suffix}.webp`, async () => {
+      // The Session overview from its heading, under the strip's line, through the session's own
+      // rate and EXP, with the view's side margins: the map, the recent pace, the time to level
+      // and the level's progress.
+      const view = await box(page, `document.querySelector(".view")`, "Session view");
+      const overview = await box(page, `document.querySelector(".overview")`, "Session overview");
+      const overall = await box(page, `document.querySelector(".overall")`, "session's own rate");
+      save(`exp-overview${suffix}.webp`, await shoot(clip(view.left, overview.top, view.left + view.clientWidth, overall.bottom)));
     });
     await step(`loot-block${suffix}.webp`, async () => {
-      // The section with the view's side margins, and 14px over and under it: clear of the lines
-      // over this section and the next, which sit 16px out.
+      // The bookkeeping from its heading through its paces, with the view's side margins and 14px
+      // under it.
       const view = await box(page, `document.querySelector(".view")`, "Session view");
-      const heading = await box(page, `${section("Loot")}?.querySelector("h2")`, "Loot heading");
-      const loot = await box(page, section("Loot"), "Loot section");
-      save(`loot-block${suffix}.webp`, await shoot(clip(view.left, heading.top - 14, view.left + view.clientWidth, loot.bottom + 14)));
+      const heading = await box(page, `document.getElementById("session-books-body")?.previousElementSibling`, "bookkeeping heading");
+      const books = await box(page, `document.getElementById("session-books-body")`, "bookkeeping");
+      save(`loot-block${suffix}.webp`, await shoot(clip(view.left, heading.top, view.left + view.clientWidth, books.bottom + 14)));
     });
     await step(`panel-360${suffix}.webp`, async () => {
       await page.send("Emulation.setDeviceMetricsOverride", { ...PANEL, deviceScaleFactor: 1, mobile: false });
@@ -248,17 +143,17 @@ async function panelPictures(browser, origin, look) {
     });
 
     await step(`prices-tab${suffix}.webp`, async () => {
-      await page.evaluate(`document.querySelector('[aria-label="Prices"]').click()`);
+      await page.evaluate(`document.querySelector('.rail [aria-label="Prices"]').click()`);
       await page.until(`typeof window.__mockPoint === "function" && document.querySelector('[data-key="price-search"]')`, "the Prices tab");
       // As if the player pointed at the item in game.
       await page.evaluate(`window.__mockPoint([${PRICE_ITEM}])`);
       await page.until(`document.querySelector('[data-key="price-title"]')?.textContent && document.querySelector('[data-key="price-chart"]')`, "the item's price and chart");
       await settle(page);
-      // From the top of the tab, under the strip's line, through the chart, stopping short of the
+      // From the tab's title, under the strip's line, through the chart, stopping short of the
       // week's range and the other figures under it.
       const view = await box(page, `document.querySelector(".view")`, "Prices tab");
       const next = await box(page, `document.querySelector('[data-key="price-chart"]')?.nextElementSibling`, "row under the price chart");
-      save(`prices-tab${suffix}.webp`, await shoot(clip(view.left, view.top + 2, view.left + view.clientWidth, next.top - 1)));
+      save(`prices-tab${suffix}.webp`, await shoot(clip(view.left, view.top, view.left + view.clientWidth, next.top - 1)));
     });
     if (page.errors.length > 0) throw new Error(`the panel (${look}) threw: ${page.errors.join("; ")}`);
   } finally {
@@ -293,8 +188,8 @@ async function hudPictures(browser, origin) {
         cards.at(-1).bottom = (await box(page, `document.querySelector(".hud-edge")`, "card")).bottom;
       });
     }
-    // The window's 8px of room round the card, and 16px under the taller one, where the Dark
-    // look's soft shadow fades out.
+    // The window's 8px of room round the card, and 16px under the taller one, where its soft
+    // shadow fades out.
     const area = clip(0, 0, width, Math.min(height, Math.max(...cards.map((card) => card.bottom)) + 16));
     for (const { name, page } of cards) {
       await step(name, async () => save(name, await page.shot({ clip: area, format: "webp", quality: QUALITY })));

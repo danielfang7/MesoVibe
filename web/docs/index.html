@@ -11,9 +11,11 @@
   <meta property="og:title" content="MesoVibe Docs">
   <meta property="og:description" content="Setup and feature guides for MesoVibe, the read-only companion for MapleStory Classic World.">
   <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#edf4f0" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#272822" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="../favicon.svg" type="image/svg+xml">
   <link rel="preload" href="../fonts/atkinson-hyperlegible-next.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="../fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../fonts/manrope.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="../style.css">
   <link rel="stylesheet" href="../docs.css">
   <!-- Runs before the page draws, so it shows one page at a time from the start. -->
@@ -46,7 +48,7 @@
     <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17h.01"/></symbol>
   </svg>
 
-  <header class="docs-top ink">
+  <header class="docs-top">
     <a class="brand" href="/" aria-label="MesoVibe home">
       <img class="mark" src="../favicon.svg" alt="" width="32" height="32">
       <span class="wordmark">MesoVibe</span>
@@ -365,17 +367,19 @@
         <p class="doc-lede">See your EXP per hour, the time to your next level, and how every session went.</p>
 
         <figure class="doc-figure narrow">
-          <img src="../img/exp-strip.webp" width="312" height="244" loading="lazy" decoding="async" alt="The session strip at the top of the panel: 149K EXP per hour, level 41 to 42 in 1 hour 27 minutes, 39.48% of the way there, with Pause, Reset and End buttons.">
-          <figcaption>The session strip at the top of the panel.</figcaption>
+          <img src="../img/exp-overview.webp" width="312" height="402" loading="lazy" decoding="async" alt="The panel's Session overview: on East Rocky Mountain V for 46 minutes, a recent pace of 150k EXP per hour over the last 5 minutes, level 41 to 42 in 1 hour 27 minutes with 216,310 EXP to go, and 149k EXP per hour over the session with 116,006 EXP gained.">
+          <figcaption>The Session overview, at the top of the Session view.</figcaption>
         </figure>
 
-        <h2 id="strip">The session strip</h2>
-        <p>The top of the panel always shows the session you're playing:</p>
+        <h2 id="strip">The Session overview</h2>
+        <p>The Session view opens with the session you're playing:</p>
         <ul>
-          <li><strong>EXP per hour</strong> for the session. Point at it for the full digits.</li>
-          <li><strong>Time to your next level</strong> at that rate, and how far through the level you are.</li>
-          <li><strong>Pause</strong>, <strong>Reset</strong> and <strong>End</strong>. End saves the session; Reset throws it away. You can undo either right after.</li>
+          <li><strong>Recent pace</strong>: your EXP per hour over the last 5 minutes, to the nearest thousand, so you can tell when a spot slows down. Point at it for the full digits.</li>
+          <li><strong>Time to your next level</strong>, at your EXP per hour over the whole session, and the EXP still to go.</li>
+          <li><strong>Overall session rate</strong> and <strong>EXP gained</strong>: your EXP per hour over the whole session, and the EXP it has earned.</li>
+          <li><strong>Hide details</strong> folds the overview, or just its bookkeeping, away for a quieter panel. The session keeps counting.</li>
         </ul>
+        <p>Above every view, a line says whether MesoVibe is reading the game and whether the session is running, with <strong>Pause</strong>, <strong>Reset</strong> and <strong>End</strong> under it. End saves the session; Reset throws it away. You can undo either right after.</p>
 
         <h2 id="first-gains">The first few kills</h2>
         <p>The first time you play with MesoVibe, it learns the digits of your EXP bar from your first few gains, and the panel says so. Only the first time: it keeps what it learned, so after that it reads right away.</p>
@@ -385,11 +389,12 @@
         <p>Turn this off with <strong>Pause and end sessions on their own</strong> in <strong>Settings › Sessions</strong>.</p>
 
         <h2 id="session-view">The Session view</h2>
-        <p>The Session view has the rest of the session: the map, the time played, the EXP gained, your <a href="#loot">loot</a> and your <a href="#potions">pot cost</a>. Ended sessions are saved on your computer with their map, and the <a href="#loot">Loot tab</a> lists them. You can delete them in <strong>Settings › Privacy</strong>.</p>
+        <p>The overview also has the map you're on, the time played, and the session's bookkeeping: your <a href="#loot">loot</a> and your <a href="#potions">pot cost</a>, added up. Under the overview are notes on your <a href="#potions">potions</a> and <a href="#loot">loot</a>.</p>
+        <p>Ended sessions are saved on your computer with their map. They're listed under <strong>Past sessions</strong> at the bottom of the Session view, folded away until you choose <strong>Show details</strong>, and the <a href="#loot">Loot tab</a> lists their mesos. You can delete them in <strong>Settings › Privacy</strong>.</p>
 
         <h2 id="exp-tips">Tips</h2>
         <ul>
-          <li>The <a href="#mini-hud">mini-HUD</a> shows EXP per hour for the session and for the last 5 minutes, so you can tell when a spot slows down.</li>
+          <li>The <a href="#mini-hud">mini-HUD</a> shows the same two rates, for the last 5 minutes and for the session, when there's no room for the panel.</li>
           <li>Keep the bottom of the game uncovered. A window over the EXP bar stops the reading until it moves.</li>
         </ul>
       </article>
@@ -450,15 +455,15 @@
         <p class="doc-lede">The mesos you pick up per hour, what shops pay for your loot, and your profit after potions.</p>
 
         <figure class="doc-figure narrow">
-          <img src="../img/loot-block.webp" width="312" height="231" loading="lazy" decoding="async" alt="The panel's Loot section: 69K mesos per hour, mesos read just now, 53,797 mesos picked up, 8,460 from loot sold, a profit of 62,257, and 62.3K per hour after 17.5K per hour on potions.">
-          <figcaption>The Loot section of the Session view.</figcaption>
+          <img src="../img/loot-block.webp" width="312" height="244" loading="lazy" decoding="async" alt="The panel's session bookkeeping: 54,544 mesos picked up and 8,460 from loot sold, less 13,470 on potions, for 49,534 net mesos; 70.2K mesos per hour and 17.3K per hour on potions.">
+          <figcaption>The session bookkeeping, in the Session overview.</figcaption>
         </figure>
 
         <h2 id="loot-mesos">How it reads your mesos</h2>
         <p>MesoVibe reads your meso total whenever your inventory, an NPC shop or storage is open. From the changes between readings, it works out the mesos you pick up and what shops pay when you sell your loot. It reads only the mesos you carry, never what's in storage.</p>
         <div class="callout tip">
           <svg class="i"><use href="#i-tip"/></svg>
-          <p>Open your inventory now and then while you hunt. The <a href="#mini-hud">mini-HUD</a> reminds you with "Open inventory for mesos/hr" when it has no recent reading.</p>
+          <p>Open your inventory now and then while you hunt. Once your meso total is two minutes old, the session bookkeeping asks you to, with a quiet pulse, and the <a href="#mini-hud">mini-HUD</a> reminds you with "Open inventory for mesos/hr" when it has no recent reading.</p>
         </div>
 
         <h2 id="loot-selling">Selling after a session</h2>
@@ -466,9 +471,9 @@
 
         <h2 id="loot-numbers">The numbers</h2>
         <ul>
-          <li><strong>Mesos/hr</strong>: the mesos you pick up, per hour of the session.</li>
-          <li><strong>Mesos picked up</strong> and <strong>Loot sold</strong>, and the <strong>Profit</strong> they add up to.</li>
-          <li>Profit per hour after <a href="#potions">pot cost</a>.</li>
+          <li><strong>Mesos picked up</strong> and <strong>Loot sold</strong>, less the <a href="#potions">Potion expense</a>, add up to your <strong>Net mesos</strong>. A big jump you chose to count shows as a line of its own. Until potions are counted, the total says <strong>Net before potions</strong>.</li>
+          <li><strong>Mesos pace</strong>: the mesos you pick up, per hour of the session.</li>
+          <li>Under the overview, the <strong>Loot</strong> notes say how fresh your meso total is, what you spent at shops, and your profit per hour after pot cost.</li>
         </ul>
 
         <h2 id="loot-tab">The Loot tab</h2>
@@ -491,8 +496,9 @@
 
         <h2 id="pots-where">Where you see it</h2>
         <ul>
-          <li>The Loot section shows your profit per hour after potions.</li>
-          <li>The mini-HUD shows <strong>Pot cost/hr</strong>.</li>
+          <li>The Session overview's bookkeeping shows the <strong>Potion expense</strong>, taken from your net mesos, and your <strong>Potions</strong> cost per hour.</li>
+          <li>The Loot notes show your profit per hour after potions.</li>
+          <li>The mini-HUD shows <strong>Potions/hr</strong>.</li>
         </ul>
       </article>
 
@@ -565,7 +571,7 @@
 
         <h2 id="settings-display">Display</h2>
         <dl class="setting-list">
-          <div><dt>Look</dt><dd>Light or Dark. Light to start, on every computer; Dark is for late nights. It changes the panel and the mini-HUD together, at once. The price label under item tooltips keeps the game tooltip's navy in both.</dd></div>
+          <div><dt>Look</dt><dd>Light or Dark. Light to start, on every computer; Dark is for late nights. It changes the panel at once. The mini-HUD keeps its dark green card in both, so it stands apart from the game, and the price label under item tooltips keeps the game tooltip's navy.</dd></div>
           <div><dt>Keep MesoVibe with the game</dt><dd>With room beside the game window, the panel sits against it and follows it when it moves.</dd></div>
           <div><dt>Mini-HUD when there's no room</dt><dd>A small card in a corner of the game with your EXP/hr, mesos/hr and time to level. Choose its corner just below. Off, MesoVibe never draws over the game.</dd></div>
           <div><dt>Prices next to item tooltips</dt><dd>On to start. The item you point at shows its Free Market price under its tooltip. Clicks go through it to the game.</dd></div>
