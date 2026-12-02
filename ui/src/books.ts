@@ -12,10 +12,19 @@ export interface NetCell {
 }
 
 /**
+ * Why the potions' cost is only a lower bound, or null when it's exact: they weren't counted for
+ * part of the session, or some uses may have been potions too.
+ */
+export function potionsShort(books: SessionBooks): string | null {
+  if (books.potionsPartial === true) return "potions weren't counted for part of the session";
+  return books.potionsAtLeast ? "some uses may have been potions too" : null;
+}
+
+/**
  * The net mesos: "—" while no mesos were read, signed otherwise, and called "Net before potions"
- * while the potions' cost isn't known. When that cost is only a lower bound (some uses may have
- * been potions too), the net is at most what it says, and reads "≤ +49,534" so it never passes
- * for exact. `formatDigits` is the SDK's, from the caller.
+ * while the potions' cost isn't known. When that cost is only a lower bound (see potionsShort),
+ * the net is at most what it says, and reads "≤ +49,534" so it never passes for exact.
+ * `formatDigits` is the SDK's, from the caller.
  */
 export function netCell(books: SessionBooks, formatDigits: (n: number) => string): NetCell {
   const net = books.net;
@@ -23,6 +32,7 @@ export function netCell(books: SessionBooks, formatDigits: (n: number) => string
   if (net === null) return { label, text: "—", tone: "unknown" };
   const digits = net === 0 ? "0" : net < 0 ? `−${formatDigits(-net)}` : `+${formatDigits(net)}`;
   const tone = net === 0 ? "unknown" : net < 0 ? "cost" : "gain";
-  if (!(books.netAfterPotions && books.potionsAtLeast)) return { label, text: digits, tone };
-  return { label, text: `≤ ${digits}`, tone, title: `At most ${digits}: some uses may have been potions too` };
+  const short = books.netAfterPotions ? potionsShort(books) : null;
+  if (short === null) return { label, text: digits, tone };
+  return { label, text: `≤ ${digits}`, tone, title: `At most ${digits}: ${short}` };
 }

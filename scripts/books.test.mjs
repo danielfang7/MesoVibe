@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { formatDigits } from "../sdk/src/format.ts";
-import { netCell } from "../ui/src/books.ts";
+import { netCell, potionsShort } from "../ui/src/books.ts";
 
 /** The net as the panel draws it, with the SDK's digits. */
 const net = (books) => netCell(books, formatDigits);
@@ -49,6 +49,15 @@ test("the net reads as at most when the potions' cost is a lower bound, and exac
     text: "+63,004",
     tone: "gain",
   });
+  // Potions counted for only part of the session leave the net an upper bound too, and say why.
+  assert.deepEqual(net(books({ potionsPartial: true })), {
+    label: "Net mesos",
+    text: "≤ +49,534",
+    tone: "gain",
+    title: "At most +49,534: potions weren't counted for part of the session",
+  });
+  assert.equal(potionsShort(books({ potionsPartial: true, potionsAtLeast: true })), "potions weren't counted for part of the session");
+  assert.equal(potionsShort(books()), null);
   assert.deepEqual(net(books({ net: -4_000 })), { label: "Net mesos", text: "−4,000", tone: "cost" });
   assert.deepEqual(net(books({ net: 0 })), { label: "Net mesos", text: "0", tone: "unknown" });
   assert.deepEqual(net(books({ pickedUp: null, sold: null, net: null, netAfterPotions: false })), { label: "Net mesos", text: "—", tone: "unknown" });

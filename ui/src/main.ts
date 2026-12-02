@@ -6,7 +6,7 @@
 import { formatCompact, formatDigits, formatExpRate, formatMinutes, formatPercent } from "@mesovibe/sdk";
 import type { CaptureState, SessionBooks, SessionSummary, ViewNode } from "@mesovibe/sdk";
 
-import { netCell } from "./books.js";
+import { netCell, potionsShort } from "./books.js";
 import { CHANNEL_NAME, clockTime, messageText, messages } from "./chatlines.js";
 import { darkWatch, fullScreenWatch } from "./dark.js";
 import { append, h, icon, replace } from "./dom.js";
@@ -954,15 +954,19 @@ function shell(initial: Settings): void {
     bookFoot.hidden = false;
     const rows: HTMLElement[] = [row("Mesos picked up", ...gain(books.pickedUp)), row("Loot sold", ...gain(books.sold))];
     if (books.counted > 0) rows.push(row("Big jumps counted", ...gain(books.counted)));
+    // Pot cost/hr is a lower bound only for maybe uses: it's over the time potions were counted.
     const atLeast = books.potionsAtLeast ? "+" : "";
+    // The cost itself is also short of the session's when potions went uncounted for a while.
+    const short = potionsShort(books);
+    const plus = short === null ? "" : "+";
     rows.push(
       books.potions === null
         ? row("Potion expense", "—", "unknown")
         : row(
             "Potion expense",
-            books.potions === 0 ? "0" : `−${formatDigits(books.potions)}${atLeast}`,
+            books.potions === 0 ? `0${plus}` : `−${formatDigits(books.potions)}${plus}`,
             books.potions === 0 ? "unknown" : "cost",
-            books.potionsAtLeast ? `At least ${formatDigits(books.potions)}: some uses may have been potions too` : undefined,
+            short === null ? undefined : `At least ${formatDigits(books.potions)}: ${short}`,
           ),
     );
     // The net leaves the potions out, and says so, while their cost isn't known.

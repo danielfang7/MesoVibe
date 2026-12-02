@@ -273,6 +273,11 @@ interface StripExtras {
 
 /** How old the meso total gets before the bookkeeping asks for the inventory again. */
 const MESOS_DUE_MS = 2 * 60_000;
+/**
+ * Play time potions may go uncounted (the HP and MP numbers' first readings, a moment covered)
+ * before the bookkeeping says its potion cost covers only part of the session.
+ */
+const POTS_MISSED_MS = 60_000;
 
 /**
  * Whether Mesos picked up wants a fresh meso total: MesoVibe reads it, the session is running, and
@@ -307,6 +312,9 @@ function books(session: Session, readers: Readers, pots: PotTotals | null, atMs:
     counted,
     potions,
     potionsAtLeast: pots !== null && costAtLeast(pots),
+    // Income counts all play, potions only while they could be counted: more than a minute
+    // uncounted makes the cost a lower bound for the session, and the net an upper one.
+    potionsPartial: pots !== null && potions !== null && session.activeMs - pots.readMs > POTS_MISSED_MS,
     potionsPerHour: pots === null ? null : potRate(pots),
     net: read ? income - (potions ?? 0) : null,
     netAfterPotions: read && potions !== null,

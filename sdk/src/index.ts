@@ -257,6 +257,12 @@ export interface SessionBooks {
   /** `potions` is a lower bound: some uses were only maybe potions. */
   potionsAtLeast: boolean;
   /**
+   * Potions weren't counted for part of the session (the HP and MP numbers, or the quick slots they
+   * count from, couldn't be read), so `potions` is a lower bound for the session and `net` an upper
+   * one. `potionsPerHour` is unaffected: it's over the time they were counted.
+   */
+  potionsPartial?: boolean;
+  /**
    * What potions cost per hour of counting, 0 with none used; null where they aren't counted, or
    * before a minute of counting.
    */

@@ -255,6 +255,21 @@ test("heal time from others is kept after the heals stop", () => {
   assert.equal(last(sent, "save").data.history[0].maps[0].hm, 100_000);
 });
 
+// Value: protects=the bookkeeping says its potion cost covers only part of the session once the HP
+// and MP numbers went unread for over a minute, so the panel marks the cost at least and the net at
+// most; fails_when=potionsPartial ignores the uncounted time, or flags a session counted all along;
+// why_new=the net used to read as exact whatever time the potions were counted; seam=none;
+// no_claim=the panel's words for it (books.test)
+test("the bookkeeping says when potions were counted for only part of the session", () => {
+  const books = (sent) => last(sent, "summary").summary.books;
+  assert.equal(books(grind().sent).potionsPartial, false, "counted all along");
+  const readers = (hpMp) => (at) => [{ type: "readers", readers: { ...READING, hpMp }, atMs: at }];
+  const covered = grind({ also: { 200: readers("covered"), 320: readers("reading") } });
+  assert.equal(books(covered.sent).potionsPartial, true, "two minutes uncounted");
+  const blink = grind({ also: { 200: readers("covered"), 230: readers("reading") } });
+  assert.equal(books(blink.sent).potionsPartial, false, "half a minute covered is within the allowance");
+});
+
 // Each HP and MP reading state says why potions aren't counted, and the reading line comes before
 // the healing one. Fails if a state has no line, or the lines' order changes.
 test("each HP and MP reading state has its line, reading first", () => {
