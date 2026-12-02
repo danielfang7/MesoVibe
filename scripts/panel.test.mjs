@@ -727,7 +727,8 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     const heroes = `[...document.querySelectorAll(".hud-box.hero .hud-figure")].map((f) => getComputedStyle(f).color)`;
     assert.deepEqual(await page.evaluate(heroes), ["rgb(144, 204, 228)", "rgb(141, 206, 155)", "rgb(225, 235, 227)"], "EXP in blue, mesos in green, the time in the card's ink");
     assert.equal(await page.evaluate(`document.querySelector(".hud-brand").textContent`), "MesoVibe");
-    assert.equal(await page.evaluate(band), "Live");
+    // Live once the first reading arrives: the card says nothing about the reading before it.
+    assert.equal(await page.until(`${band} === "Live" && ${band}`, "Live once a reading arrives"), "Live");
     // The card stops at its quieter row: no caption under the figures.
     assert.equal(await page.evaluate(`document.querySelector(".hud").lastElementChild.className`), "hud-grid");
     assert.equal(await page.evaluate(`document.querySelector(".hud-lv").textContent`), "Lv 42");

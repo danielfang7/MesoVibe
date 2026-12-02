@@ -68,8 +68,8 @@ function paint(hud: Hud): void {
   const { status } = hud;
   const stale = hud.lastReadAt !== null && (status?.atMs ?? Date.now()) - hud.lastReadAt > STALE_MS;
   const view = hudView({ status, summary: hud.summary, longDark: hud.longDark, fullScreenUnread: hud.fullScreenUnread, stale });
-  // MesoVibe's name always, and beside it the reading's status: "Live" while all is well, or what's
-  // wrong in its place, always with the dot.
+  // MesoVibe's name always, and beside it the reading's status: "Live" while all is well and the
+  // figures are fresh, or what's wrong in its place, always with the dot.
   const band = h(
     "div",
     { class: `hud-band ${view.band.tone}` },
@@ -78,9 +78,9 @@ function paint(hud: Hud): void {
       "span",
       { class: "hud-status" },
       h("span", { class: `dot ${view.band.tone}`, attrs: { "aria-hidden": "true" } }),
-      view.band.text === null
-        ? h("span", { class: "hud-note hud-live" }, "Live")
-        : h("span", { class: `hud-note ${view.band.tone}` }, view.band.text),
+      view.band.text !== null
+        ? h("span", { class: `hud-note ${view.band.tone}` }, view.band.text)
+        : view.band.tone === "live" && h("span", { class: "hud-note hud-live" }, "Live"),
     ),
   );
   const compact = (n: number | null) => (n === null ? null : formatCompact(n));

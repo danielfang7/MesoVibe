@@ -48,6 +48,12 @@ test("the band says what's wrong first, then a pause, then learning or waiting, 
   assert.deepEqual(view(capturing({ unreadable: "learning" }), null).band, { text: "Learning your EXP bar…", tone: "live" });
   assert.deepEqual(view(capturing(), null).band, { text: "Earn more EXP to start", tone: "live" });
   assert.deepEqual(view(null, null).band.text, "Earn more EXP to start");
+  // Value: protects=the card says Live only beside fresh figures; fails_when=the band stays live
+  // while the figures are dimmed as stale, or before the first status arrives; why_new=the card's
+  // Live word is new, and only the all-well band was checked; seam=none; no_claim=how hud.ts draws it
+  assert.deepEqual(view(capturing(), grind(), { stale: true }).band, { text: null, tone: "idle" });
+  assert.equal(view(capturing(), grind(), { stale: true }).dim, true);
+  assert.deepEqual(view(null, grind()).band, { text: null, tone: "idle" });
 });
 
 // Fails if the Full Screen fix, the sell-by time or the inventory ask goes missing, or one hides a
