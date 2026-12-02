@@ -42,6 +42,18 @@ export function formatCompact(n: number): string {
   return String(whole);
 }
 
+/**
+ * An EXP/hr figure: compact, with thousands as a whole lowercase "k" ("150k", "95k" for 94,600,
+ * "1.85M"), the way players say EXP rates. Only EXP/hr: mesos and other amounts keep
+ * `formatCompact`'s "K" and its decimals.
+ */
+export function formatExpRate(n: number): string {
+  const thousands = Math.round(Math.abs(n) / 1000);
+  // Under a million, a whole number of thousands; 999,600 rounds up to "1M", as formatCompact says.
+  if (Math.abs(n) >= 1000 && thousands < 1000) return `${n < 0 ? "-" : ""}${thousands}k`;
+  return formatCompact(n).replace(/K$/, "k");
+}
+
 /** 7_800_000 ms → "2h 10m"; 300_000 → "5m"; 42_000 → "42s". */
 export function formatDuration(ms: number): string {
   const seconds = Math.max(0, Math.floor(ms / 1000));

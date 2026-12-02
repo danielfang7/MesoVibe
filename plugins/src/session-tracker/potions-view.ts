@@ -2,9 +2,9 @@
  * The Session Tracker's potion views: the Session view's Potions section, and the Loot tab's pots
  * line and All time rows. They show only once a count source is wired in.
  *
- * The Potions section's headline is always pot cost/hr, one `stat` in the same place, so the panel
- * doesn't jump as it changes from "?" to a rate; while there's no rate or no potion yet, a line
- * under it says so. A stat's detail is only a tooltip, so nothing the player needs goes there.
+ * Pot cost/hr and the potions' cost are in the Session overview's bookkeeping (the summary's
+ * `books`, in index.ts). The Potions section has what's around them: while there's no rate or no
+ * potion yet, a line says so; then each potion used, and how they're counted.
  *
  * The net after potions shows in the Loot section (loot-view.ts), beside the mesos it's taken from.
  */
@@ -65,26 +65,9 @@ function readingLine(readers: Readers, source: CountSource): ViewNode | null {
 }
 
 /**
- * The headline: pot cost/hr, or "?" before a minute. A cost with maybe uses in it is a lower
- * bound, marked "+" as in the pots line.
- */
-function headline(totals: PotTotals): ViewNode {
-  const pots = potRate(totals);
-  if (pots === null) return { kind: "stat", label: "Pot cost/hr", value: null };
-  if (totals.lines.length === 0) return { kind: "stat", label: "Pot cost/hr", value: formatCompact(pots) };
-  const atLeast = costAtLeast(totals);
-  return {
-    kind: "stat",
-    label: "Pot cost/hr",
-    value: `${formatCompact(pots)}${atLeast ? "+" : ""}`,
-    detail: `${atLeast ? "At least " : ""}${formatDigits(pots)} mesos on potions per hour`,
-  };
-}
-
-/**
- * The line under the headline: why there's no rate yet, or that no potion has been used. Before a
- * minute it shows only while potions are counted; otherwise the reading line says why, and the
- * minute wouldn't come.
+ * The section's first line: why there's no pot cost/hr yet, or that no potion has been used.
+ * Before a minute it shows only while potions are counted; otherwise the reading line says why,
+ * and the minute wouldn't come.
  */
 function waitingLine(totals: PotTotals, readers: Readers, source: CountSource): ViewNode | null {
   if (potRate(totals) === null) {
@@ -137,7 +120,7 @@ export function potionsSection(
   if (session.expGained <= 0) return null;
   const totals = potTotals(session, catalog);
   const healing = source.healing("hp", atMs) || source.healing("mp", atMs);
-  const children: ViewNode[] = [headline(totals)];
+  const children: ViewNode[] = [];
   const waiting = waitingLine(totals, readers, source);
   if (waiting !== null) children.push(waiting);
   if (totals.lines.length > 0) children.push(potTable(totals, source));

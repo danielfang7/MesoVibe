@@ -10,8 +10,8 @@
  * and the next kill resumes it; a minute off that map with no EXP ends it, from when they left.
  */
 
-import { definePlugin, formatCompact, formatDigits, formatDuration } from "@mesovibe/sdk";
-import type { CaptureState, Cell, Readers, RowAction, SessionSummary, ViewNode } from "@mesovibe/sdk";
+import { definePlugin, formatCompact, formatDigits, formatDuration, formatExpRate } from "@mesovibe/sdk";
+import type { CaptureState, Cell, Readers, RowAction, SectionIcon, SessionBooks, SessionSummary, ViewNode } from "@mesovibe/sdk";
 import { wiredSource } from "./count-source.js";
 import type { PotUse } from "./count-source.js";
 import {
@@ -53,8 +53,9 @@ import {
   waitForCloseOut,
 } from "./loot.js";
 import type { Catalog, ItemEntry, Ledger, LootFields, MapEntry, MesoSource, PotTime, SinceReading } from "./loot.js";
-import { COUNT_HELD, heldLines, lootSection, signed } from "./loot-view.js";
-import { potRate, potTotals } from "./pot-cost.js";
+import { COUNT_HELD, heldLines, lootSection, mesosStale, signed } from "./loot-view.js";
+import { costAtLeast, potRate, potTotals } from "./pot-cost.js";
+import type { PotTotals } from "./pot-cost.js";
 import { allTimePotCost, potionsSection, potsLine } from "./potions-view.js";
 import {
   advance,
@@ -267,6 +268,59 @@ interface StripExtras {
   autoPause: boolean;
   potCostPerHour: number | null;
   potsUncounted: boolean;
+  books: SessionBooks | null;
+}
+
+/** How old the meso total gets before the bookkeeping asks for the inventory again. */
+const MESOS_DUE_MS = 2 * 60_000;
+/**
+ * Play time potions may go uncounted (the HP and MP numbers' first readings, a moment covered)
+ * before the bookkeeping says its potion cost covers only part of the session.
+ */
+const POTS_MISSED_MS = 60_000;
+
+/**
+ * Whether Mesos picked up wants a fresh meso total: MesoVibe reads it, the session is running, and
+ * none was read for two minutes (of the session, before the first; of the clock after it), or
+ * another character's first is awaited.
+ */
+function mesosDue(session: Session, readers: Readers, atMs: number): boolean {
+  if (readers.mesos !== "reading" || session.expGained <= 0 || session.paused === true) return false;
+  const ledger = session.lg;
+  if (ledger === undefined) return session.activeMs >= MESOS_DUE_MS;
+  return ledger.b === null || atMs - ledger.ba >= MESOS_DUE_MS;
+}
+
+/**
+ * The Session overview's bookkeeping: the meso ledger's figures and the potions' cost, as a sum
+ * that adds up. Null before the first gain, and with no meso total read from a host that reads
+ * none and no potions counted. A figure not known yet is null, never 0: the net waits for mesos
+ * read, and leaves the potions out (and says so) while their cost isn't known.
+ */
+function books(session: Session, readers: Readers, pots: PotTotals | null, atMs: number): SessionBooks | null {
+  const ledger = session.lg;
+  if (session.expGained <= 0 || (ledger === undefined && readers.mesos === undefined && pots === null)) return null;
+  const pickedUp = ledger !== undefined && ledger.n >= 2 ? ledger.pu : null;
+  const sold = ledger !== undefined && ledger.so > 0 ? ledger.so : null;
+  const counted = ledger?.ct ?? 0;
+  const potions = pots !== null && pots.readMs > 0 ? pots.cost : null;
+  const read = pickedUp !== null || sold !== null || counted > 0;
+  const income = (pickedUp ?? 0) + (sold ?? 0) + counted;
+  return {
+    pickedUp,
+    sold,
+    counted,
+    potions,
+    potionsAtLeast: pots !== null && costAtLeast(pots),
+    // Income counts all play, potions only while they could be counted: more than a minute
+    // uncounted makes the cost a lower bound for the session, and the net an upper one.
+    potionsPartial: pots !== null && potions !== null && session.activeMs - pots.readMs > POTS_MISSED_MS,
+    potionsPerHour: pots === null ? null : potRate(pots),
+    net: read ? income - (potions ?? 0) : null,
+    netAfterPotions: read && potions !== null,
+    mesosStale: ledger !== undefined && mesosStale(ledger, atMs),
+    mesosDue: mesosDue(session, readers, atMs),
+  };
 }
 
 function summary(session: Session, atMs: number, extras: StripExtras): SessionSummary {
@@ -293,6 +347,9 @@ function summary(session: Session, atMs: number, extras: StripExtras): SessionSu
     askForMesos: extras.askForMesos,
     potCostPerHour: extras.potCostPerHour,
     potsUncounted: extras.potsUncounted,
+    levelUps: session.levelUps,
+    expLost: session.expLost,
+    books: extras.books,
   };
 }
 
@@ -393,10 +450,10 @@ function recap(session: Session): string {
   const mesos = ledger !== undefined && ledger.n >= 2 ? ledgerProfit(ledger) : 0;
   const gained = `${formatDigits(session.expGained)} EXP`;
   if (mesos <= 0) {
-    const pace = rate === null ? "" : ` (${formatCompact(rate)}/hr)`;
+    const pace = rate === null ? "" : ` (${formatExpRate(rate)}/hr)`;
     return `Saved: ${gained} in ${formatDuration(session.activeMs)}${pace}.`;
   }
-  const pace = rate === null ? "" : ` (${formatCompact(rate)} EXP/hr)`;
+  const pace = rate === null ? "" : ` (${formatExpRate(rate)} EXP/hr)`;
   return `Saved: ${gained} and ${formatCompact(mesos)} mesos so far in ${formatDuration(session.activeMs)}${pace}.`;
 }
 
@@ -521,13 +578,13 @@ function pastRow(past: Past, first: Map<string, number>): [Cell[], string[], Row
   const { cell, main } = pastMap(past, first);
   // No map's name read, or a session from before maps were tracked: its own EXP/hr.
   if (main === null) {
-    const rate = past.activeMs >= MIN_RATE_MS ? formatCompact((past.expGained * 3_600_000) / past.activeMs) : null;
+    const rate = past.activeMs >= MIN_RATE_MS ? formatExpRate((past.expGained * 3_600_000) / past.activeMs) : null;
     return [[cell, gained, rate], pastLines(past), remove];
   }
   // The row is named for one map, so its rate is that map's own; EXP gained is the whole session's,
   // over the time played under it.
   const rate = mapRates(main, MIN_RATE_MS).exp;
-  return [[cell, gained, rate === null ? null : formatCompact(rate)], pastLines(past), remove];
+  return [[cell, gained, rate === null ? null : formatExpRate(rate)], pastLines(past), remove];
 }
 
 /**
@@ -608,47 +665,21 @@ function lootView(
 }
 
 /**
- * The Session view. "This session" holds only what the strip above it doesn't show:
- * no EXP/hr, level progress or time to level, which the strip already has. Before the
- * first gain the strip shows the level, its bar and the EXP to go, so nothing here waits on the
- * first gain, and with nothing else to show the section is left out.
+ * The Session view, under the panel's Session overview. The overview draws the running session
+ * from the summary (its map, both EXP/hr, time to level, EXP to go, EXP gained and the
+ * bookkeeping), so this view holds only what it doesn't: the Potions and Loot notes, then Past
+ * sessions.
  */
 function view(
   session: Session,
   history: Past[],
-  capture: CaptureState,
-  map: string | null | undefined,
   readers: Readers,
   atMs: number,
   showMore: boolean,
   potions: ViewNode | null,
   potsPerHour: number | null,
 ): ViewNode[] {
-  const current: ViewNode[] = [];
-  const left = toGo(session);
-  const reading = capture === "capturing";
   const first = firstPlayed(history, session);
-  const mapRow: [string, Cell][] = map === undefined ? [] : [["Map", mapCell(map, first)]];
-  if (session.last === null) {
-    if (!reading) current.push({ kind: "loading", text: "Waiting for the game. Your session starts with your first EXP gain." });
-  } else if (session.expGained <= 0) {
-    // At startup and after End or Reset: no list of zeros, and the EXP to go is in the strip.
-    if (!reading) current.push({ kind: "empty", text: "Your session numbers appear after your first gain." });
-  } else {
-    const recent = recentRate(session);
-    const rows: [string, Cell][] = [
-      ...mapRow,
-      ["Last 5 min EXP/hr", recent === null ? null : formatCompact(recent)],
-      ["Time played", formatDuration(session.activeMs)],
-      ["EXP gained", formatDigits(session.expGained)],
-    ];
-    // Worked out from the percent alone, it's within a hundredth of a percent, not exact.
-    if (left !== null) rows.push(["EXP to go", `${session.last.expShown === false ? "≈" : ""}${formatDigits(left)}`]);
-    if (session.levelUps > 0) rows.push(["Level-ups", String(session.levelUps)]);
-    if (session.expLost > 0) rows.push(["EXP lost", formatDigits(session.expLost)]);
-    current.push({ kind: "keyValue", items: rows });
-  }
-
   const rows = history.slice(0, showMore ? SHOWN_MORE : SHOWN_HISTORY).map((s) => pastRow(s, first));
   const table: ViewNode = {
     kind: "table",
@@ -683,11 +714,14 @@ function view(
         ];
 
   const loot = lootSection(session, { readers, atMs, started: session.expGained > 0, paused: session.paused === true, playMs: session.activeMs, potsPerHour });
+  // Each a divider heading with its icon, like the overview's own sections: Potions, then Loot, open,
+  // then Past sessions under the running session, folded away until the player opens it.
+  const divided = (section: ViewNode | null, icon: SectionIcon): ViewNode[] =>
+    section?.kind === "section" ? [{ ...section, icon, fold: "open" }] : [];
   return [
-    ...(current.length === 0 ? [] : [{ kind: "section", title: "This session", children: current } as const]),
-    ...(loot === null ? [] : [loot]),
-    ...(potions === null ? [] : [potions]),
-    { kind: "section", title: "Past sessions", children: past },
+    ...divided(potions, "potion"),
+    ...divided(loot, "loot"),
+    { kind: "section", title: "Past sessions", children: past, icon: "history", fold: "closed" },
   ];
 }
 
@@ -807,10 +841,11 @@ definePlugin({
           autoPause: auto,
           potCostPerHour: pots !== null && pots.lines.length > 0 ? potsPerHour : null,
           potsUncounted,
+          books: books(session, readers, pots, atMs),
         }),
       );
       const potions = source === null || pots === null ? null : potionsSection(session, catalog, source, readers, atMs);
-      context.render(view(session, history, capture, map, readers, atMs, showMore, potions, potsPerHour));
+      context.render(view(session, history, readers, atMs, showMore, potions, potsPerHour));
       // Saved potions show in the Loot tab whenever a source is wired in, reading or not.
       context.render(lootView(session, history, allTime, catalog, lootMore, source !== null, atMs), "loot");
     };

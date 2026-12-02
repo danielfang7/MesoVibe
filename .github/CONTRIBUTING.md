@@ -28,8 +28,8 @@ Pull requests run these on Windows and macOS. Run them before you push:
 
 ```sh
 cargo fmt --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
 pnpm test
 pnpm build
 ```

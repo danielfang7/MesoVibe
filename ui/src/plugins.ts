@@ -9,6 +9,8 @@ import type {
   PluginPage,
   Readers,
   RowAction,
+  SectionIcon,
+  SectionNode,
   SessionSummary,
   ToHost,
   ToPlugin,
@@ -259,14 +261,56 @@ export function confirmDialog(confirm: Confirm, onConfirm: () => void): void {
   cancel.focus();
 }
 
+/**
+ * Which folding sections are open, by title: kept by the panel, so a view drawn again (once a
+ * second) keeps the player's choice. A title not in it starts as its section says.
+ */
+export type Folds = Map<string, boolean>;
+
 /** Draws a plugin's components. `act` sends a button's action back to the plugin. */
 export function renderView(
   nodes: ViewNode[],
   act: (action: string) => void,
   pictures: Pick<NamePictures, "get"> | null = null,
   path = "v",
+  folds: Folds | null = null,
 ): Node[] {
-  return nodes.map((node, i) => renderNode(node, act, `${path}.${i}`, pictures));
+  return nodes.map((node, i) => renderNode(node, act, `${path}.${i}`, pictures, folds));
+}
+
+const SECTION_ICONS: Record<SectionIcon, Parameters<typeof icon>[0]> = { history: "history", loot: "loot", potion: "potion" };
+
+/**
+ * A section with an icon or a fold: a divider heading like the Session overview's, its icon and
+ * title, and with a fold a Hide details / Show details button that hides only what's under it.
+ */
+function dividedSection(node: SectionNode, body: Node[], key: string, folds: Folds | null): Node {
+  const heading = h("h2", { class: "splitter-heading" }, node.icon === undefined ? null : icon(SECTION_ICONS[node.icon]), node.title);
+  if (node.fold === undefined) return h("section", { class: "block divided" }, h("div", { class: "splitter" }, heading), ...body);
+  const id = `fold-${key.replaceAll(".", "-")}`;
+  const content = h("div", { class: "block-body", attrs: { id } }, ...body);
+  const words = h("span", {});
+  const toggle = h(
+    "button",
+    // Keyed by its title, so a redraw finds it again and keeps the keyboard on it.
+    { class: "splitter-toggle", attrs: { type: "button", "aria-controls": id, "data-key": `fold:${node.title}` } },
+    words,
+    h("span", { class: "visually-hidden" }, ` of ${node.title}`),
+    icon("chevron"),
+  );
+  let open = folds?.get(node.title) ?? node.fold === "open";
+  const paint = () => {
+    content.hidden = !open;
+    toggle.setAttribute("aria-expanded", open ? "true" : "false");
+    words.textContent = open ? "Hide details" : "Show details";
+  };
+  paint();
+  toggle.addEventListener("click", () => {
+    open = !open;
+    folds?.set(node.title, open);
+    paint();
+  });
+  return h("section", { class: "block divided" }, h("div", { class: "splitter" }, heading, toggle), content);
 }
 
 /**
@@ -329,17 +373,16 @@ function renderNode(
   act: (action: string) => void,
   key: string,
   pictures: Pick<NamePictures, "get"> | null,
+  folds: Folds | null = null,
 ): Node {
   switch (node.kind) {
-    case "section":
-      return h(
-        "section",
-        { class: "block" },
-        h("h2", { class: "label" }, node.title),
-        ...renderView(node.children, act, pictures, key),
-      );
+    case "section": {
+      const body = renderView(node.children, act, pictures, key, folds);
+      if (node.icon !== undefined || node.fold !== undefined) return dividedSection(node, body, key, folds);
+      return h("section", { class: "block" }, h("h2", { class: "label" }, node.title), ...body);
+    }
     case "row":
-      return h("div", { class: "row" }, ...renderView(node.children, act, pictures, key));
+      return h("div", { class: "row" }, ...renderView(node.children, act, pictures, key, folds));
     case "divider":
       return h("hr", { class: "divider" });
     case "stat":
@@ -350,7 +393,7 @@ function renderNode(
         h("span", { class: "stat-value number", attrs: { title: node.detail } }, value(node.value)),
       );
     case "statRow":
-      return h("div", { class: "stat-row" }, ...node.stats.map((s, i) => renderNode(s, act, `${key}.${i}`, pictures)));
+      return h("div", { class: "stat-row" }, ...node.stats.map((s, i) => renderNode(s, act, `${key}.${i}`, pictures, folds)));
     case "progress": {
       const fraction = node.fraction === null ? 0 : Math.min(1, Math.max(0, node.fraction));
       return h(

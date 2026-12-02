@@ -39,8 +39,9 @@ const TEXT = 4.5;
 const EDGE = 3;
 // [foreground, background, minimum]: what the stylesheet draws on what.
 const PAIRS = [
-  // Words and figures on both grounds.
-  ...["surface", "surface-raised"].flatMap((ground) => [
+  // Words and figures on every ground: the views, the session strip, the recent pace's band and the
+  // rail.
+  ...["surface", "surface-raised", "surface-pace", "rail"].flatMap((ground) => [
     ["text", ground, TEXT],
     ["text-muted", ground, TEXT],
     ["accent", ground, TEXT],
@@ -52,12 +53,17 @@ const PAIRS = [
     ["control-border", ground, EDGE],
     ["exp-bar", ground, EDGE],
   ]),
+  // A potion expense in the bookkeeping, and its pale foot.
+  ["expense", "surface", TEXT],
+  ["text-muted", "surface-raised", TEXT],
   // Buttons and the chosen segment.
   ["on-accent", "accent", TEXT],
   ["on-accent", "accent-hover", TEXT],
   ["on-danger", "danger", TEXT],
   ["text", "button-fill", TEXT],
   ["text", "button-hover", TEXT],
+  ["button-text", "button-fill", TEXT],
+  ["button-text", "button-hover", TEXT],
   ["button-edge", "button-fill", EDGE],
   ["button-edge", "surface", EDGE],
   ["button-edge", "surface-raised", EDGE],
@@ -71,6 +77,13 @@ const PAIRS = [
   ["text-muted", "match-tint", TEXT],
   // The EXP bar's fill against its own track.
   ["exp-bar", "bar-track", EDGE],
+  // The mini-HUD's forest card, the same in both looks: its words, figures, problem bands and bar.
+  ...["hud-text", "hud-muted", "hud-exp", "hud-meso", "hud-warn", "hud-danger"].map((fg) => [fg, "hud-surface", TEXT]),
+  ["hud-warn", "hud-warn-tint", TEXT],
+  ["hud-text", "hud-warn-tint", TEXT],
+  ["hud-danger", "hud-danger-tint", TEXT],
+  ["hud-text", "hud-danger-tint", TEXT],
+  ["hud-meso", "hud-rule", EDGE],
   // The price label, the same in both looks.
   ["label-text", "label-surface", TEXT],
   ["label-muted", "label-surface", TEXT],
@@ -109,11 +122,11 @@ test("the chosen chat color's check reads on every swatch", () => {
   }
 });
 
-// The Light look's navy edge keeps the mini-HUD's outline over bright maps: snow and sky. Over a
-// dark cave the cream card itself stands out. Fails if the edge is lightened below 3:1 on either.
-test("the mini-HUD's edge outlines the card over snow and sky", () => {
+// The mini-HUD's dark forest card stands out over bright maps, snow and sky, and its lighter edge
+// outlines it over a dark cave. Fails if the card is lightened or the edge darkened below 3:1.
+test("the mini-HUD's card stands out over snow and sky, and its edge over a dark cave", () => {
   for (const scene of ["#f4f8fc", "#9fd3f5"]) {
-    assert.ok(ratio(light["hud-edge"], scene) >= EDGE, `edge on ${scene}: ${ratio(light["hud-edge"], scene).toFixed(2)}:1`);
+    assert.ok(ratio(light["hud-surface"], scene) >= EDGE, `card on ${scene}: ${ratio(light["hud-surface"], scene).toFixed(2)}:1`);
   }
-  assert.ok(ratio(light.surface, "#1a1a22") >= EDGE, "the card over a dark cave");
+  assert.ok(ratio(light["hud-edge"], "#1a1a22") >= EDGE, `edge over a dark cave: ${ratio(light["hud-edge"], "#1a1a22").toFixed(2)}:1`);
 });

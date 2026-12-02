@@ -11,9 +11,10 @@
   <meta property="og:title" content="MesoVibe">
   <meta property="og:description" content="A read-only companion for MapleStory Classic World. Free and open source.">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#15202b">
+  <meta name="theme-color" content="#f0f1e9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#191a16" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="preload" href="fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/manrope.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/atkinson-hyperlegible-next.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
   <script type="application/ld+json">
@@ -123,7 +124,7 @@
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
 
-  <div class="ink">
+  <div class="board">
     <header class="site-header wrap">
       <a class="brand" href="/" aria-label="MesoVibe home">
         <img class="mark" src="favicon.svg" alt="" width="36" height="36">
@@ -139,6 +140,7 @@
 
     <section class="hero" aria-labelledby="hero-title">
       <div class="hero-text">
+        <p class="eyebrow">Read-only companion for MapleStory Classic World</p>
         <h1 id="hero-title">Track EXP, check prices and count your profit</h1>
         <p class="lede">Hover over any item for its price from Cozy Markets. MesoVibe only reads your screen and never touches the game.</p>
 
@@ -208,7 +210,7 @@
         </div>
         <picture>
           <source srcset="img/hud-card-dark.webp" media="(prefers-color-scheme: dark)">
-          <img class="hero-card" src="img/hud-card.webp" width="304" height="194" decoding="async" alt="MesoVibe's EXP card for an example session at level 41, 39.39% of the way to 42: 150K EXP per hour over the last 5 minutes, 70.2K mesos per hour, level 42 in 1 hour 27 minutes; 149K EXP per hour overall, 116K EXP this session and 17.3K mesos per hour on potions.">
+          <img class="hero-card" src="img/hud-card.webp" width="304" height="196" decoding="async" alt="MesoVibe's EXP card for an example session at level 41, 39.39% of the way to 42: 150k EXP per hour over the last 5 minutes, 70.2K mesos per hour, level 42 in 1 hour 27 minutes; 149k EXP per hour overall, 116K EXP this session and 17.3K mesos per hour on potions.">
         </picture>
         <figcaption id="hero-caption">MesoVibe's price label under real game tooltips, and its EXP card. The EXP session is an example.</figcaption>
       </figure>
@@ -235,7 +237,7 @@
             <div class="beside-panel">
               <picture>
                 <source media="(prefers-color-scheme: dark)" srcset="img/panel-360-dark.webp 360w, img/panel-720-dark.webp 720w" sizes="(max-width: 720px) 100vw, (max-width: 1248px) calc((100vw - 48px) * 0.21), 250px">
-                <img src="img/panel-720.webp" srcset="img/panel-360.webp 360w, img/panel-720.webp 720w" sizes="(max-width: 720px) 100vw, (max-width: 1248px) calc((100vw - 48px) * 0.21), 250px" width="360" height="768" loading="lazy" decoding="async" alt="The MesoVibe panel beside the game, for an example session: 149K EXP per hour, level 41 to 42 in 1 hour 27 minutes, 39.39% of the way there. This session on East Rocky Mountain V: 46 minutes played, 116,006 EXP gained. Loot: 70.2K mesos per hour, 54,544 mesos picked up and 8,460 from loot sold. Potions cost 17.3K mesos per hour.">
+                <img src="img/panel-720.webp" srcset="img/panel-360.webp 360w, img/panel-720.webp 720w" sizes="(max-width: 720px) 100vw, (max-width: 1248px) calc((100vw - 48px) * 0.21), 250px" width="360" height="768" loading="lazy" decoding="async" alt="The MesoVibe panel beside the game, for an example session on East Rocky Mountain V, 46 minutes in: 150k EXP per hour over the last 5 minutes and 149k over the session, level 41 to 42 in 1 hour 27 minutes with 216,310 EXP to go, 116,006 EXP gained. Its bookkeeping: 54,544 mesos picked up and 8,460 from loot sold, less 13,470 on potions, for 49,534 net mesos; 70.2K mesos per hour and 17.3K per hour on potions.">
               </picture>
             </div>
           </div>
@@ -251,8 +253,8 @@
       <div class="wrap feature">
         <div class="feature-media">
           <picture>
-            <source srcset="img/exp-strip-dark.webp" media="(prefers-color-scheme: dark)">
-            <img src="img/exp-strip.webp" width="312" height="212" loading="lazy" decoding="async" alt="The session strip at the top of the panel: 149K EXP per hour, level 41 to 42 in 1 hour 27 minutes, 39.39% of the way there, with Pause, Reset and End buttons.">
+            <source srcset="img/exp-overview-dark.webp" media="(prefers-color-scheme: dark)">
+            <img src="img/exp-overview.webp" width="312" height="402" loading="lazy" decoding="async" alt="The panel's Session overview: on East Rocky Mountain V for 46 minutes, a recent pace of 150k EXP per hour over the last 5 minutes, level 41 to 42 in 1 hour 27 minutes with 216,310 EXP to go, and 149k EXP per hour over the session with 116,006 EXP gained.">
           </picture>
         </div>
         <div class="feature-text">
@@ -268,7 +270,7 @@
         <div class="feature-media">
           <picture>
             <source srcset="img/prices-tab-dark.webp" media="(prefers-color-scheme: dark)">
-            <img src="img/prices-tab.webp" width="312" height="353" loading="lazy" decoding="async" alt="The Prices tab for Ilbi Throwing Stars on Windia: usually 21M mesos, up 8% from a week ago, with a 30-day chart between 17.8M and 21.4M.">
+            <img src="img/prices-tab.webp" width="312" height="401" loading="lazy" decoding="async" alt="The Prices tab for Ilbi Throwing Stars on Windia: usually 21M mesos, up 8% from a week ago, with a 30-day chart between 17.8M and 21.4M.">
           </picture>
           <p class="shot-caption">The Prices tab, with example prices.</p>
         </div>
@@ -286,7 +288,7 @@
           <div class="feature-media">
             <picture>
               <source srcset="img/loot-block-dark.webp" media="(prefers-color-scheme: dark)">
-              <img src="img/loot-block.webp" width="312" height="227" loading="lazy" decoding="async" alt="The panel's Loot section: 70.2K mesos per hour, mesos read just now, 54,544 mesos picked up, 8,460 from loot sold, a profit of 63,004, and 63.8K per hour after 17.3K per hour on potions.">
+              <img src="img/loot-block.webp" width="312" height="244" loading="lazy" decoding="async" alt="The panel's session bookkeeping: 54,544 mesos picked up and 8,460 from loot sold, less 13,470 on potions, for 49,534 net mesos; 70.2K mesos per hour and 17.3K per hour on potions.">
             </picture>
           </div>
           <div class="feature-text">

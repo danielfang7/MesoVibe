@@ -1,24 +1,21 @@
 /* The Docs page (docs/index.html): a sidebar of pages, one page at a time in the middle, and the
    page's headings on the right. It loads after style.css and uses its colors, fonts and buttons:
-   the top bar sits on the ink ground like the home page header, and the rest on the white page,
-   which turns graphite under a dark system setting. Without scripts, every page shows one after
-   another. */
+   the top bar sits on the app's pale green strip, and the rest on warm paper, which turns graphite
+   under a dark system setting. Without scripts, every page shows one after another. */
 
 :root {
   --top-h: 64px;
 
   /* Colors only the Docs use. Each has a dark value below. */
-  --nav-hover: #eef5fb;
-  --nav-current: #e3f2e1;
-  --backdrop: rgba(21, 32, 43, 0.5);
-  --search-bg: #ffffff;
-  --search-mark: #cfe3f5;
-  --code-bg: #eef5fb;
-
-  /* The search field on the ink top bar. Ink looks the same in both color schemes, so these do
-     too. */
-  --ink-field: #1d2a37;
-  --ink-field-edge: #3a4858;
+  --nav-hover: #edf4f0;
+  --nav-current: #eaf3f3;
+  --backdrop: rgba(35, 52, 58, 0.45);
+  --search-bg: #fffdf7;
+  --search-mark: #cfe8e4;
+  --code-bg: #edf4f0;
+  /* The search field on the top bar, and its edge. */
+  --field: #fffdf7;
+  --field-edge: #b7cec0;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -29,6 +26,8 @@
     --search-bg: #272822;
     --search-mark: #2f4a61;
     --code-bg: #2a2b25;
+    --field: #1e1f1b;
+    --field-edge: #4a4b43;
   }
 }
 
@@ -70,16 +69,16 @@ kbd,
   padding: 1px 6px;
   border: 1px solid var(--line);
   border-bottom-width: 2px;
-  border-radius: 4px;
+  border-radius: 3px;
   background: var(--code-bg);
   color: var(--text-muted);
-  font-family: var(--font-mono);
+  font-family: var(--font-meta);
   font-size: 0.75rem;
   line-height: 1.5;
 }
 
-/* Top bar, on the ink ground: the name, the search box in the middle, links and the download on
-   the right. */
+/* Top bar, on the app's pale green strip: the name, the search box in the middle, links and the
+   download on the right. */
 
 .docs-top {
   position: sticky;
@@ -91,6 +90,8 @@ kbd,
   height: var(--top-h);
   padding: 0 24px;
   border-bottom: 1px solid var(--line);
+  background: var(--band);
+  color: var(--text);
 }
 .docs-top .wordmark {
   font-size: 1.25rem;
@@ -99,12 +100,14 @@ kbd,
 /* "Docs" after the name, set off by a thin rule rather than a tag. */
 .docs-badge {
   padding-left: 12px;
-  border-left: 1px solid var(--ink-field-edge);
+  border-left: 1px solid var(--line);
   color: var(--text-muted);
-  font-family: var(--font-display);
-  font-size: 1rem;
-  font-weight: 700;
+  font-family: var(--font-meta);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  letter-spacing: 0.1em;
   line-height: 1.5;
+  text-transform: uppercase;
 }
 
 .search-open {
@@ -115,9 +118,9 @@ kbd,
   height: 40px;
   margin-inline: auto;
   padding: 0 10px 0 14px;
-  border: 1px solid var(--ink-field-edge);
-  border-radius: 6px;
-  background: var(--ink-field);
+  border: 1px solid var(--field-edge);
+  border-radius: 3px;
+  background: var(--field);
   color: var(--text-muted);
   font: inherit;
   font-size: 0.9375rem;
@@ -136,7 +139,7 @@ kbd,
   text-align: left;
 }
 .search-open .search-key {
-  border-color: var(--ink-field-edge);
+  border-color: var(--field-edge);
   background: transparent;
   color: var(--text-muted);
 }
@@ -187,7 +190,7 @@ html:not(.js) .search-open {
   gap: 12px;
   margin-bottom: 28px;
   padding: 6px 12px 6px 8px;
-  border-radius: 4px;
+  border-radius: 3px;
   color: var(--text-muted);
   font-size: 0.9375rem;
   font-weight: 600;
@@ -203,7 +206,7 @@ html:not(.js) .search-open {
   width: 28px;
   height: 28px;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: 3px;
 }
 
 .nav-group + .nav-group {
@@ -212,10 +215,12 @@ html:not(.js) .search-open {
 .nav-group-title {
   margin-bottom: 6px;
   padding: 0 12px 0 15px;
-  color: var(--text);
-  font-family: var(--font-display);
-  font-size: 0.9375rem;
-  font-weight: 700;
+  color: var(--text-muted);
+  font-family: var(--font-meta);
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
 }
 .nav-group ul {
   margin: 0;
@@ -225,13 +230,13 @@ html:not(.js) .search-open {
 .nav-group li + li {
   margin-top: 2px;
 }
-/* Each link keeps a clear left edge, so the current page's green rule doesn't shift its text. */
+/* Each link keeps a clear left edge, so the current page's teal rule doesn't shift its text. */
 .nav-group a,
 .nav-group a:visited {
   display: block;
   padding: 7px 12px;
-  border-left: 3px solid transparent;
-  border-radius: 0 4px 4px 0;
+  border-left: 2px solid transparent;
+  border-radius: 0 3px 3px 0;
   color: var(--text-muted);
   font-size: 0.9375rem;
   line-height: 1.4;
@@ -286,19 +291,12 @@ html:not(.js) .doc-page + .doc-page {
   margin-top: 16px;
 }
 
-.eyebrow {
-  color: var(--text-muted);
-  font-family: var(--font-display);
-  font-size: 0.9375rem;
-  font-weight: 700;
-}
-
 .doc-page h1 {
   max-width: none;
-  margin: 6px 0 0;
+  margin: 10px 0 0;
   font-size: clamp(2rem, 4vw, 2.5rem);
   line-height: 1.1;
-  letter-spacing: -0.012em;
+  letter-spacing: -0.035em;
 }
 
 .doc-page .doc-lede {
@@ -313,7 +311,7 @@ html:not(.js) .doc-page + .doc-page {
   margin-top: 56px;
   font-size: 1.5rem;
   line-height: 1.2;
-  letter-spacing: -0.006em;
+  letter-spacing: -0.03em;
 }
 .doc-page h3 {
   margin: 32px 0 0;
@@ -352,8 +350,8 @@ html:not(.js) .doc-page + .doc-page {
   color: var(--action);
 }
 
-/* Callouts: a note, a tip or a warning, each with its icon. The tint says which: sky for a note,
-   green for a tip, and amber with a rule down the left for a warning. */
+/* Callouts: a note, a tip or a warning, each with its icon. The tint says which: blue-green for a
+   note, green for a tip, and amber with a rule down the left for a warning. */
 
 .callout {
   display: flex;
@@ -361,7 +359,8 @@ html:not(.js) .doc-page + .doc-page {
   gap: 12px;
   padding: 14px 18px;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-left: 2px solid var(--pace-rule);
+  border-radius: 0;
   font-size: 1rem;
   line-height: 1.6;
 }
@@ -383,8 +382,8 @@ html:not(.js) .doc-page + .doc-page {
   color: var(--link);
 }
 .callout.warning {
-  padding-left: 15px;
-  border-left: 4px solid var(--warn-edge);
+  padding-left: 16px;
+  border-left: 2px solid var(--warn-edge);
   background: var(--warn-bg);
 }
 .callout.warning > .i {
@@ -458,7 +457,7 @@ html:not(.js) .doc-page + .doc-page {
   gap: 4px;
   padding: 20px;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: 3px;
   background: var(--page);
   color: var(--text);
   text-decoration: none;
@@ -503,8 +502,9 @@ html:not(.js) .doc-page + .doc-page {
   width: 100%;
   max-width: 448px;
   height: auto;
-  border: 1px solid var(--line);
-  border-radius: 4px;
+  border: 1px solid var(--frame);
+  border-radius: 3px;
+  box-shadow: var(--frame-shadow);
 }
 .doc-figure.narrow img {
   max-width: 360px;
@@ -529,7 +529,7 @@ html:not(.js) .doc-page + .doc-page {
   gap: 4px;
   padding: 4px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 3px;
   background: var(--band);
 }
 .tab-button {
@@ -537,7 +537,7 @@ html:not(.js) .doc-page + .doc-page {
   min-height: 40px;
   padding: 0 20px;
   border: 0;
-  border-radius: 4px;
+  border-radius: 3px;
   background: transparent;
   color: var(--text-muted);
   font-family: var(--font-display);
@@ -572,7 +572,7 @@ html:not(.js) .doc-page + .doc-page {
 .table-wrap {
   overflow-x: auto;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: 3px;
   background: var(--page);
 }
 .table-wrap table {
@@ -592,9 +592,10 @@ html:not(.js) .doc-page + .doc-page {
   border-top: 0;
   background: var(--band);
   color: var(--text-muted);
-  font-family: var(--font-display);
-  font-size: 0.9375rem;
-  font-weight: 700;
+  font-family: var(--font-meta);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  letter-spacing: 0.06em;
 }
 .table-wrap tbody th {
   width: 36%;
@@ -676,7 +677,7 @@ html:not(.js) .doc-page + .doc-page {
   gap: 2px;
   padding: 14px 20px;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: 3px;
   color: var(--text);
   text-decoration: none;
   transition: border-color 80ms ease-out;
@@ -742,9 +743,12 @@ html:not(.js) .doc-page + .doc-page {
   align-items: center;
   gap: 8px;
   margin-bottom: 10px;
-  font-family: var(--font-display);
-  font-size: 0.875rem;
-  font-weight: 700;
+  color: var(--text-muted);
+  font-family: var(--font-meta);
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
 }
 .toc-list {
   margin: 0;
@@ -780,7 +784,7 @@ html:not(.js) .doc-page + .doc-page {
   margin: 12vh auto auto;
   padding: 0;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 3px;
   background: var(--search-bg);
   color: var(--text);
   overflow: hidden;
@@ -832,7 +836,7 @@ html:not(.js) .doc-page + .doc-page {
 .search-results a:visited {
   display: block;
   padding: 10px 12px;
-  border-radius: 4px;
+  border-radius: 3px;
   color: var(--text);
   text-decoration: none;
 }
@@ -922,7 +926,7 @@ html:not(.js) .doc-page + .doc-page {
     width: 40px;
     height: 40px;
     border: 0;
-    border-radius: 6px;
+    border-radius: 3px;
     background: transparent;
     color: var(--text);
     cursor: pointer;

@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { boxMinutes, hudView } from "../ui/src/hudview.ts";
+import { hudSummary } from "../ui/src/ipc.ts";
 
 const capturing = (over = {}) => ({
   reading: true,
@@ -47,6 +48,12 @@ test("the band says what's wrong first, then a pause, then learning or waiting, 
   assert.deepEqual(view(capturing({ unreadable: "learning" }), null).band, { text: "Learning your EXP bar…", tone: "live" });
   assert.deepEqual(view(capturing(), null).band, { text: "Earn more EXP to start", tone: "live" });
   assert.deepEqual(view(null, null).band.text, "Earn more EXP to start");
+  // Value: protects=the card says Live only beside fresh figures; fails_when=the band stays live
+  // while the figures are dimmed as stale, or before the first status arrives; why_new=the card's
+  // Live word is new, and only the all-well band was checked; seam=none; no_claim=how hud.ts draws it
+  assert.deepEqual(view(capturing(), grind(), { stale: true }).band, { text: null, tone: "idle" });
+  assert.equal(view(capturing(), grind(), { stale: true }).dim, true);
+  assert.deepEqual(view(null, grind()).band, { text: null, tone: "idle" });
 });
 
 // Fails if the Full Screen fix, the sell-by time or the inventory ask goes missing, or one hides a
@@ -98,4 +105,37 @@ test("time to level fits its box", () => {
   assert.equal(boxMinutes(5999), "99h 59m");
   assert.equal(boxMinutes(5999.6), "100h");
   assert.equal(boxMinutes(7425), "123h");
+});
+
+// Value: protects=the mini-HUD's time to level is the panel's own, at the session's EXP/hr, and
+// stays through a pause or a slow 5 minutes; fails_when=hudSummary works the time out from the
+// 5-minute rate again, or blanks it while that rate is null or 0, so the card and the panel give
+// different times; why_new=the panel test's mini-HUD scenarios hand the card a HudSummary directly,
+// so hudSummary's own mapping never ran in a test; seam=none; no_claim=the tracker's own
+// minutesToLevel arithmetic (session-tracker-plugin.test)
+test("the card's time to level is the panel's, at the session's rate, through a pause or a slow 5 minutes", () => {
+  // 126,276 EXP to go at the session's 48,210/hr: 2h 37m (at the 5-minute 43,412/hr it would be 2h 55m).
+  const panel = {
+    expPerHour: 48_210,
+    recentExpPerHour: 43_412,
+    expGained: 96_420,
+    level: 42,
+    pctHundredths: 6462,
+    minutesToLevel: (126_276 / 48_210) * 60,
+    expToGo: 126_276,
+    expToGoApprox: false,
+    activeMs: 7_200_000,
+    lootPerHour: 21_480,
+    canEnd: true,
+    canReset: true,
+    closeOutBy: null,
+    askForMesos: false,
+    paused: false,
+    autoPaused: false,
+  };
+  const card = (summary) => boxMinutes(hudView({ status: capturing(), summary: hudSummary(summary), longDark: false, fullScreenUnread: false, stale: false }).minutesToLevel);
+  assert.equal(card(panel), "2h 37m", "the panel's time, not the 5-minute rate's");
+  assert.equal(card({ ...panel, recentExpPerHour: null, paused: true, autoPaused: true }), "2h 37m", "a pause keeps it");
+  assert.equal(card({ ...panel, recentExpPerHour: 0 }), "2h 37m", "a slow 5 minutes doesn't blank it");
+  assert.equal(hudSummary({ ...panel, minutesToLevel: null }).minutesToLevel, null, "unknown stays unknown");
 });

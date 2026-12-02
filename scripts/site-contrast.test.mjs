@@ -1,6 +1,6 @@
 // Every color pair the website puts together stays readable: text at 4.5:1 or more, focus rings,
-// button fills and edges at 3:1 or more, on the white and pale-sky bands, the graphite page of a
-// dark system setting, and the ink bands. The colors are read from web/style.css itself, so
+// button fills and edges at 3:1 or more, on the paper, pale green and board bands, the graphite page
+// of a dark system setting, and the forest bands. The colors are read from web/style.css itself, so
 // editing a token below its ratio fails here, without a browser. It covers what a check of the
 // rendered page can miss: hover, visited links, focus rings and the steps shown after a download.
 import { test } from "node:test";
@@ -37,9 +37,10 @@ function ratio(a, b) {
 const TEXT = 4.5;
 const EDGE = 3;
 
-// [foreground, background, minimum] on the white and pale-sky bands (and their graphite twins).
+// [foreground, background, minimum] on the paper, pale green and board bands (and their graphite
+// twins).
 const BANDS = [
-  ...["page", "band"].flatMap((ground) => [
+  ...["page", "band", "board"].flatMap((ground) => [
     ["text", ground, TEXT],
     ["text-muted", ground, TEXT],
     ["link", ground, TEXT],
@@ -55,7 +56,7 @@ const BANDS = [
   ["warn-edge", "warn-bg", EDGE],
 ];
 
-// The ink bands look the same in both color schemes.
+// The forest bands look the same in both color schemes.
 const INK = [
   ["on-ink", "ink-ground", TEXT],
   ["on-ink-muted", "ink-ground", TEXT],

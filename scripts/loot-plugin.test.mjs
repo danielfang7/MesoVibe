@@ -56,17 +56,31 @@ const action = (name, atMs) => ({ type: "action", action: name, atMs });
 /** A section of the last view drawn: the Session view, or with `page` that page ("loot"). */
 const section = (sent, title, page) =>
   sent.filter((m) => m.type === "render" && m.page === page).at(-1).view.find((node) => node.title === title);
-const thisSession = (sent) => section(sent, "This session")?.children ?? [];
-const items = (sent) => Object.fromEntries(thisSession(sent).find((n) => n.kind === "keyValue")?.items ?? []);
 const figuresOf = (node) => Object.fromEntries(node?.children.find((n) => n.kind === "keyValue")?.items ?? []);
-/** The Loot section's figures, by label. */
-const lootFigures = (sent) => figuresOf(section(sent, "Loot"));
+const summary = (sent) => last(sent, "summary").summary;
+const digits = (n) => n.toLocaleString("en-US");
+/**
+ * The session's mesos by label, as the panel shows them: the Session overview's bookkeeping from
+ * the summary (each figure in digits, "—" while it isn't known, Big jumps counted only once there
+ * are any), and Spent from the Loot notes, where it's shown apart.
+ */
+const lootFigures = (sent) => {
+  const books = summary(sent).books;
+  const figures = {
+    "Mesos picked up": books.pickedUp === null ? "—" : digits(books.pickedUp),
+    "Loot sold": books.sold === null ? "—" : digits(books.sold),
+  };
+  if (books.counted > 0) figures["Big jumps counted"] = digits(books.counted);
+  figures.Net = books.net === null ? "—" : digits(books.net);
+  const spent = figuresOf(section(sent, "Loot")).Spent;
+  if (spent !== undefined) figures.Spent = spent;
+  return figures;
+};
 /** The Loot section's muted and partial lines. */
 const lootLines = (sent) => section(sent, "Loot").children.filter((n) => n.kind === "text" || n.kind === "partial").map((n) => n.text);
 const pastSessions = (sent) => section(sent, "Past sessions").children;
 const lootTable = (sent) => section(sent, "Past sessions", "loot").children.find((n) => n.kind === "table");
 const allTimeFigures = (sent) => figuresOf(section(sent, "All time", "loot"));
-const summary = (sent) => last(sent, "summary").summary;
 const notices = (sent) => sent.filter((m) => m.type === "notice");
 
 /**
@@ -129,7 +143,7 @@ test("pickup notice events count nothing", () => {
   send(event({ type: "MesosGained", amount: 500, late: false, shaped: false }, now));
   send(event({ type: "ItemGained", item_key: "0000000000000000", count: 2, tab: "Etc", item_id: 4000028, name: "Tablecloth", sell: 34, sell_min: 34, sell_max: 34 }, now));
   send(event({ type: "NoticesMissed", reason: "shapes_wrong" }, now));
-  assert.deepEqual(lootFigures(sent), { "Loot sold": "—" });
+  assert.deepEqual(lootFigures(sent), { "Mesos picked up": "—", "Loot sold": "—", Net: "—" });
   assert.equal(section(sent, "Seen picking up"), undefined);
   assert.equal(summary(sent).lootPerHour, null);
   send({ type: "tick", atMs: now + 30_000 });
@@ -162,7 +176,7 @@ test("a past session's row is its longest map, with that map's rates", () => {
   // The whole session: 12 gains of 63 on aaaa, then 3,000 on bbbb.
   assert.equal(gained, "3.76K");
   // Map aaaa's own EXP/hr: 12 gains of 63 in two minutes.
-  assert.equal(expRate, "22.7K");
+  assert.equal(expRate, "23k", "EXP/hr as a whole lowercase k");
 });
 
 // Every past session uses one layout: one from before maps were tracked reads as an unknown map
@@ -181,7 +195,7 @@ test("sessions from before map tracking use the same layout", () => {
   const [table, ...rest] = pastSessions(sent);
   assert.equal(table.rows.length, 2, "one table for both");
   assert.ok(!rest.some((node) => node.kind === "table" || node.kind === "text"));
-  assert.deepEqual(table.rows[1], ["Unknown map", "9K", "81K"]);
+  assert.deepEqual(table.rows[1], ["Unknown map", "9K", "81k"], "EXP gained keeps its K; EXP/hr takes a lowercase k");
   assert.match(table.details[1][0], /^\w{3} \d+ · 6m$/);
   assert.equal(table.details[1][1], "Lv 41");
 });
@@ -554,7 +568,7 @@ test("mesos picked up after a potion run through town still count as picked up",
   played.send(map("aaaa", t));
   t = grind(played, t, 600, 240_000);
   played.send(total(1_070_000, t));
-  assert.deepEqual(lootFigures(played.sent), { "Mesos picked up": "100,000", "Loot sold": "—", Spent: "30,000" });
+  assert.deepEqual(lootFigures(played.sent), { "Mesos picked up": "100,000", "Loot sold": "—", Net: "100,000", Spent: "30,000" });
 });
 
 // A rise outside a shop above both 50,000 mesos and 3,000,000 an hour since the last reading is held
@@ -716,70 +730,78 @@ function measured() {
 const lines = (node) => node.children.filter((n) => n.kind === "text" || n.kind === "partial");
 const SELL = "Sell your loot at a shop to see what it's worth. Sales up to 10 minutes after End count for this session.";
 
-// Before any total, Loot's headline has no figure and the line asks for the inventory, from a host
-// that reads the meso total only. Fails if a rate shows without two totals, the ask is missing, or
-// a player is asked for a reading nothing makes.
+// Before any total, the Loot notes ask for the inventory, from a host that reads the meso total
+// only; the figures are the Session overview's. Fails if the ask is missing, a figure the
+// bookkeeping shows is repeated here, or a player is asked for a reading nothing makes.
 test("Loot asks for the inventory before any total, only from a host that reads it", () => {
   const node = lootView.lootSection({ maps: [] }, VIEW);
-  assert.deepEqual(node.children[0], { kind: "stat", label: "Mesos/hr", value: null });
-  assert.deepEqual(lines(node), [
+  assert.deepEqual(node.children, [
     { kind: "text", text: "Open your inventory to start counting mesos.", variant: "muted" },
     { kind: "text", text: SELL, variant: "muted" },
   ]);
-  assert.deepEqual(figuresOf(node), { "Loot sold": "—" });
+  assert.deepEqual(figuresOf(node), {});
   assert.equal(lootView.lootSection({ maps: [] }, { ...VIEW, readers: PLAIN }), null);
   assert.equal(lootView.lootSection(measured(), { ...VIEW, started: false }), null, "nothing before the first kill");
+  // Value: protects=no empty Loot heading, with its Hide details over nothing, once the notes have
+  // nothing to say; fails_when=lootSection returns a section with no children (a host that reads
+  // no meso total, a new character's first total awaited, nothing spent, held or on potions);
+  // why_new=every other case here has a line to show; seam=none; no_claim=how the panel draws a
+  // section (panel.test)
+  const awaited = {};
+  loot.addReading(awaited, 1_000_000, "inventory", T0, grinding(0));
+  loot.restartSegment(awaited);
+  assert.equal(lootView.lootSection(awaited, { ...VIEW, readers: PLAIN }), null, "nothing to say, so no section");
+  assert.deepEqual(
+    lootView.lootSection(awaited, VIEW).children[0],
+    { kind: "text", text: "Open your inventory to start counting mesos.", variant: "muted" },
+    "from a host that reads the total, it asks for the new character's first",
+  );
 });
 
-// One total gives the balance and asks for another later; two make the headline Mesos/hr, with how
-// long ago mesos were read. Fails if one reading shows a rate, the balance is missing, or the age
-// line is wrong.
+// One total gives the balance and asks for another later; two make Mesos/hr, with how long ago
+// mesos were read. Fails if one reading makes a rate, the balance is missing, or the age line is
+// wrong.
 test("Loot gives the balance after one total, and Mesos/hr after two", () => {
   const one = {};
   loot.addReading(one, 5_170_316, "inventory", T0, grinding(0));
   const first = lootView.lootSection(one, { ...VIEW, atMs: T0 + 30_000, playMs: 30_000 });
-  assert.equal(first.children[0].value, null);
-  assert.equal(first.children[1].text, "Mesos read: 5,170,316. Open your inventory again in a minute to see mesos/hr.");
+  assert.equal(loot.mesosRate(one.lg), null);
+  assert.equal(first.children[0].text, "Mesos read: 5,170,316. Open your inventory again in a minute to see mesos/hr.");
   const ready = lootView.lootSection(one, { ...VIEW, atMs: T0 + MIN, playMs: MIN });
-  assert.equal(ready.children[1].text, "Mesos read: 5,170,316. Open your inventory again now to see mesos/hr.");
-  assert.deepEqual(figuresOf(first), { "Loot sold": "—" });
-  const two = lootView.lootSection(measured(), VIEW);
-  assert.deepEqual(two.children.slice(0, 2), [
-    { kind: "stat", label: "Mesos/hr", value: "100K", detail: "100,000 mesos picked up per hour", variant: "accent" },
-    { kind: "text", text: "Mesos read 4 min ago", variant: "muted" },
-  ]);
-  assert.deepEqual(figuresOf(two), { "Mesos picked up": "50,000", "Loot sold": "—" });
+  assert.equal(ready.children[0].text, "Mesos read: 5,170,316. Open your inventory again now to see mesos/hr.");
+  const fields = measured();
+  assert.equal(loot.mesosRate(fields.lg), 100_000);
+  assert.deepEqual(lootView.lootSection(fields, VIEW).children[0], { kind: "text", text: "Mesos read 4 min ago", variant: "muted" });
 });
 
-// A balance read more than 15 minutes ago mutes the headline and asks for a fresh reading; a paused
-// session mutes it and says so; learning the digits and an unreadable size each have their line.
-// A current rate takes mesos' color. Fails if a stale or paused figure looks current, or a state
-// passes silently.
+// A balance read more than 15 minutes ago asks for a fresh reading; a paused session says so;
+// learning the digits and an unreadable size each have their line. Fails if a state passes
+// silently.
 test("Loot's line follows the state: stale, paused, learning, can't read", () => {
   const stale = lootView.lootSection(measured(), { ...VIEW, atMs: T0 + 52 * MIN });
-  assert.equal(stale.children[0].variant, "muted");
-  assert.equal(stale.children[1].text, "Mesos read 22 min ago. Open your inventory to update.");
+  assert.equal(stale.children[0].text, "Mesos read 22 min ago. Open your inventory to update.");
+  assert.equal(lootView.mesosStale(measured().lg, T0 + 52 * MIN), true);
+  assert.equal(lootView.mesosStale(measured().lg, T0 + 34 * MIN), false);
   const paused = lootView.lootSection(measured(), { ...VIEW, paused: true });
-  assert.equal(paused.children[0].variant, "muted");
-  assert.equal(lootView.lootSection(measured(), VIEW).children[0].variant, "accent");
-  assert.equal(paused.children[1].text, "Session paused");
+  assert.equal(paused.children[0].text, "Session paused");
   const learning = lootView.lootSection({ maps: [] }, { ...VIEW, readers: { ...PLAIN, mesos: "learning" } });
-  assert.equal(learning.children[1].text, "Learning to read your mesos. Keep the inventory open a few seconds.");
+  assert.equal(learning.children[0].text, "Learning to read your mesos. Keep the inventory open a few seconds.");
   const unsupported = lootView.lootSection({ maps: [] }, { ...VIEW, readers: { ...PLAIN, mesos: "unsupported" } });
   assert.deepEqual(lines(unsupported), [{ kind: "partial", text: "MesoVibe can't read mesos at this game size." }], "and no ask to sell");
 });
 
-// Loot sold stays "—" until a shop pays, and Profit (mesos picked up plus sales) shows only after
-// that; Spent shows apart and never lowers Profit. Fails if Profit shows before a sale, a sale is
-// missing from it, or spending is taken from it.
-test("Loot sold is — until a shop pays, and Profit shows only after a sale", () => {
+// The Loot notes ask to sell until a shop pays, and show Spent apart (it's never taken from the
+// net, which the overview's bookkeeping has). Fails if the ask stays after a sale, or Spent goes
+// missing.
+test("Loot asks to sell until a shop pays, and shows Spent apart", () => {
   const fields = measured();
-  assert.equal(figuresOf(lootView.lootSection(fields, VIEW)).Profit, undefined);
+  assert.deepEqual(figuresOf(lootView.lootSection(fields, VIEW)), {});
   assert.ok(lines(lootView.lootSection(fields, VIEW)).some((n) => n.text === SELL));
   loot.addReading(fields, 1_150_000, "shop", T0 + 33 * MIN, { playMs: 33 * MIN, map: undefined, away: true });
   loot.addReading(fields, 1_120_000, "shop", T0 + 34 * MIN, { playMs: 34 * MIN, map: undefined, away: true });
   const sold = lootView.lootSection(fields, VIEW);
-  assert.deepEqual(figuresOf(sold), { "Mesos picked up": "50,000", "Loot sold": "100,000", Profit: "150,000", Spent: "30,000" });
+  assert.deepEqual(figuresOf(sold), { Spent: "30,000" });
+  assert.deepEqual([fields.lg.pu, fields.lg.so, fields.lg.sp], [50_000, 100_000, 30_000]);
   assert.ok(!lines(sold).some((n) => n.text === SELL), "no ask to sell once sold");
 });
 
@@ -830,12 +852,17 @@ test("meso totals give Loot its Mesos/hr, and the first one says it was read", (
   played.send(total(1_050_000, later));
   assert.equal(notices(played.sent).length, count, "said once a session");
   assert.equal(summary(played.sent).lootPerHour, 300_000);
-  assert.equal(section(played.sent, "Loot").children[0].value, "300K");
+  assert.equal(summary(played.sent).books.mesosStale, false);
   assert.equal(lootLines(played.sent)[0], "Mesos read just now");
-  assert.deepEqual(lootFigures(played.sent), { "Mesos picked up": "50,000", "Loot sold": "—" });
-  // A shop's pay during the session is loot sold, and Profit shows from then on.
+  assert.deepEqual(lootFigures(played.sent), { "Mesos picked up": "50,000", "Loot sold": "—", Net: "50,000" });
+  // With no potions counted, the net leaves them out and says so.
+  assert.deepEqual([summary(played.sent).books.potions, summary(played.sent).books.netAfterPotions], [null, false]);
+  // A shop's pay during the session is loot sold, and the net takes it in.
   played.send(total(1_250_000, later + 1_000, "shop"));
-  assert.deepEqual(lootFigures(played.sent), { "Mesos picked up": "50,000", "Loot sold": "200,000", Profit: "250,000" });
+  assert.deepEqual(lootFigures(played.sent), { "Mesos picked up": "50,000", "Loot sold": "200,000", Net: "250,000" });
+  // A total more than 15 minutes old: the overview's mesos/hr reads as old.
+  grind(played, later + 1_000, 16 * 60);
+  assert.equal(summary(played.sent).books.mesosStale, true);
 });
 
 // A total read in the five minutes before the first kill opens the session; an older one doesn't.
@@ -1002,13 +1029,16 @@ test("a rise across a pause is sold, and Count it adds a held rise with Undo", (
   played.send(total(6_040_000, t));
   const button = section(played.sent, "Loot").children.find((n) => n.kind === "button");
   assert.equal(button.label, "Count it");
-  assert.equal(lootFigures(played.sent).Profit, "40,000");
+  assert.equal(lootFigures(played.sent).Net, "40,000");
   played.send(action(button.action, t + 1_000));
   assert.deepEqual([notices(played.sent).at(-1).text, notices(played.sent).at(-1).undo], ["Counted +5M in Profit.", "undo-count"]);
-  assert.equal(lootFigures(played.sent).Profit, "5,040,000");
+  // The counted rise is a row of its own in the bookkeeping, so the sum still adds up.
+  assert.equal(lootFigures(played.sent)["Big jumps counted"], "5,000,000");
+  assert.equal(lootFigures(played.sent).Net, "5,040,000");
   played.send(action("undo-count", t + 2_000));
   assert.equal(notices(played.sent).at(-1).text, "+5M is held out of Profit again.");
-  assert.equal(lootFigures(played.sent).Profit, "40,000");
+  assert.equal(lootFigures(played.sent)["Big jumps counted"], undefined);
+  assert.equal(lootFigures(played.sent).Net, "40,000");
 });
 
 // A held rise of the session just ended is listed in the Loot tab during its close-out. Fails if
@@ -1039,17 +1069,19 @@ test("a held rise in the session just ended can be counted from the Loot tab, wi
   assert.ok(countIt() !== undefined, "held again in the ended session");
 });
 
-// A held rise counted while nothing is sold yet shows in Profit. Fails if Count it changes nothing
-// the Loot section shows.
+// A held rise counted while nothing is sold yet shows in the bookkeeping and its net. Fails if
+// Count it changes nothing the overview shows.
 test("Count it with nothing sold shows the rise in Profit", () => {
   const played = play({ seconds: 120 });
   played.send(total(1_000_000, played.now));
   const t = grind(played, played.now, 600);
   played.send(total(6_000_000, t));
-  assert.equal(lootFigures(played.sent).Profit, undefined, "no Profit before a sale or a count");
+  assert.equal(lootFigures(played.sent)["Big jumps counted"], undefined, "held out until counted");
+  const before = summary(played.sent).books.net ?? 0;
   const button = section(played.sent, "Loot").children.find((n) => n.kind === "button");
   played.send(action(button.action, t + 1_000));
-  assert.equal(lootFigures(played.sent).Profit, "5,000,000");
+  assert.equal(lootFigures(played.sent)["Big jumps counted"], "5,000,000");
+  assert.equal(summary(played.sent).books.net, before + 5_000_000);
 });
 
 // After its 30-minute close-out, the ended session's held rise stays uncounted. Fails if Count it
@@ -1161,10 +1193,36 @@ test("the mini-HUD asks for the inventory with no total read, one ready for a se
   assert.equal(summary(play({ seconds: 120, readers: { ...PLAIN, mesos: "learning" } }).sent).askForMesos, false);
 });
 
-// The Session view's This session keeps its map row with the picture key and an accessible name.
-// Fails if the map row loses its picture or its name.
-test("This session names its map", () => {
-  const { sent } = play({ seconds: 20 });
-  assert.deepEqual(items(sent).Map, { gameText: "aaaa", label: items(sent).Map.label });
-  assert.match(items(sent).Map.label, /^Map first played /);
+// The bookkeeping asks for the inventory once the meso total is two minutes old, or none was read
+// in two minutes of play, so Mesos picked up keeps up: only from a host that reads the total, and
+// never while paused. Fails if the ask comes early, outlives a fresh total, or asks while paused or
+// for a reading nothing makes.
+test("the bookkeeping asks for the inventory once the meso total is two minutes old", () => {
+  const due = (plugin) => summary(plugin.sent).books?.mesosDue;
+  const reading = play({ seconds: 60 });
+  assert.equal(due(reading), false, "not in the session's first two minutes");
+  const t = grind(reading, reading.now, 90);
+  assert.equal(due(reading), true, "none read in two minutes of play");
+  reading.send(total(1_000_000, t));
+  assert.equal(due(reading), false, "a fresh total");
+  const almost = grind(reading, t, 110);
+  assert.equal(due(reading), false, "under two minutes old");
+  const old = grind(reading, almost, 10);
+  assert.equal(due(reading), true, "two minutes old");
+  reading.send(total(1_010_000, old));
+  assert.equal(due(reading), false, "caught up");
+  reading.send(action("pause", old + 3 * MIN));
+  reading.send({ type: "tick", atMs: old + 3 * MIN + 1_000 });
+  assert.equal(due(reading), false, "not while paused");
+  assert.equal(due(play({ seconds: 300, readers: { ...PLAIN, mesos: "learning" } })), false, "not while the digits are learned");
+  assert.equal(due(play({ seconds: 300, readers: PLAIN })) ?? false, false, "not from a host that reads no meso total");
+  // Value: protects=no bookkeeping at all from a host that reads no meso total and counts no
+  // potions, so the overview says "No mesos or potions counted this session." rather than a sum of
+  // dashes; fails_when=books() drops its no-reader guard and sends figures nothing can fill;
+  // why_new=the line above accepts null and an object alike; seam=none; no_claim=the panel's own
+  // words for it (panel.test)
+  const plain = play({ seconds: 300, readers: PLAIN });
+  assert.ok(summary(plain.sent).expGained > 0, "a session under way");
+  assert.equal(summary(plain.sent).books, null, "nothing to add up from a host that reads no mesos or potions");
 });
+

@@ -1,20 +1,35 @@
-// The side panel: the session strip and icon rail, and the Session, Chat (the Chat Hub),
-// "What MesoVibe sees" and Settings views.
-// Every word on screen is a text node, never parsed HTML.
-import { formatCompact, formatDigits, formatMinutes, formatPercent } from "@mesovibe/sdk";
-import type { CaptureState, SessionSummary, ViewNode } from "@mesovibe/sdk";
+// The side panel: the session strip (the reading's status, Pause, Reset and End, and notices) over
+// one view, beside the rail. The Session view opens with the Session overview, drawn here from the
+// Session Tracker's summary: the map, the recent pace and time to level, the session's own rate and
+// EXP, and its bookkeeping. Then the Loot, Prices, Chat (the Chat Hub), Settings and "What MesoVibe
+// sees" views. Every word on screen is a text node, never parsed HTML.
+import { formatCompact, formatDigits, formatExpRate, formatMinutes, formatPercent } from "@mesovibe/sdk";
+import type { CaptureState, SessionBooks, SessionSummary, ViewNode } from "@mesovibe/sdk";
 
+import { netCell, potionsShort } from "./books.js";
 import { CHANNEL_NAME, clockTime, messageText, messages } from "./chatlines.js";
 import { darkWatch, fullScreenWatch } from "./dark.js";
 import { append, h, icon, replace } from "./dom.js";
+import type { IconName } from "./dom.js";
 import { connect } from "./ipc.js";
 import type { AppInfo, ChatChannel, ChatChannels, ChatColors, ChatLine, ChatPosition, Corner, Display, Host, Look, Settings, Startup, Status, UpdateStatus, World } from "./ipc.js";
 import { applyLook, shownLook } from "./look.js";
-import { PluginHost, confirmDialog, fill, namePicture, renderView } from "./plugins.js";
+import { PluginHost, confirmDialog, namePicture, renderView } from "./plugins.js";
+import type { Folds } from "./plugins.js";
 import { PricesTab, WORLDS } from "./prices.js";
 import { readersOf } from "./readers.js";
 
 type ViewName = "session" | "loot" | "prices" | "chat" | "sees" | "settings";
+
+/** Each view's name and icon, in the rail and over the view. */
+const VIEWS: Record<ViewName, [string, IconName]> = {
+  session: ["Session", "session"],
+  loot: ["Loot", "loot"],
+  prices: ["Prices", "prices"],
+  chat: ["Chat", "chat"],
+  settings: ["Settings", "settings"],
+  sees: ["What MesoVibe sees", "sees"],
+};
 
 const CHANNELS: ChatChannel[] = ["whisper", "party", "friend"];
 const TAB_NAME: Record<ChatChannel, string> = { whisper: "Whispers", party: "Party", friend: "Friends" };
@@ -171,10 +186,21 @@ interface Panel {
    * confirmation goes.
    */
   lookNotice: "due" | { onUntil: number } | null;
+  /**
+   * The Session overview's two Hide details / Show details: both open at first. Only what's shown
+   * changes; the session counts on. Kept through live readings and view changes, and the
+   * bookkeeping's own choice is kept while the overview is closed.
+   */
+  open: { overview: boolean; books: boolean };
+  /** The tracker's folding sections (Past sessions) as the player left them, by title. */
+  folds: Folds;
 }
 
-/** The session strip's first line: whether MesoVibe is reading the game, and if not, why. */
-function statusLine(panel: Panel): { text: string; tone: "live" | "idle" | "warn" | "danger" } {
+/**
+ * The session strip's first line: whether MesoVibe is reading the game, and if not, why; while it
+ * reads, whether the session is running or paused.
+ */
+function statusLine(panel: Panel): { text: string; tone: "live" | "idle" | "paused" | "warn" | "danger" } {
   const status = panel.status;
   if (panel.settings.safeMode) return { text: "Safe mode: MesoVibe isn't reading the game.", tone: "idle" };
   if (status === null || !status.reading) return { text: "Starting…", tone: "idle" };
@@ -226,6 +252,11 @@ function statusLine(panel: Panel): { text: string; tone: "live" | "idle" | "warn
       tone: "live",
     };
   }
+  // All's well with the reading: the strip says where the session is, while the tracker runs. A
+  // crashed tracker's last summary is stale, so it says nothing about the session.
+  const summary = panel.crashed === null ? panel.summary : null;
+  if (summary?.paused) return { text: summary.autoPaused ? "Paused: no EXP for a minute" : "Session paused", tone: "paused" };
+  if (summary?.canPause) return { text: "Session in progress", tone: "live" };
   return { text: "Reading game", tone: "live" };
 }
 
@@ -260,6 +291,8 @@ function shell(initial: Settings): void {
     // had, and the strip offers the Light look once. A new install's first start saves Light
     // (app/src/store.rs), so it never sees this.
     lookNotice: initial.firstRunDone && initial.look === null ? "due" : null,
+    open: { overview: true, books: true },
+    folds: new Map(),
   };
   applyLook(shownLook(initial), true);
 
@@ -267,9 +300,6 @@ function shell(initial: Settings): void {
   const dot = h("span", { class: "dot", attrs: { "aria-hidden": "true" } });
   const statusRow = h("div", { class: "strip-status", attrs: { role: "status", "aria-live": "polite" } });
   const statusText = h("span", { class: "status-text" });
-  const hero = h("span", { class: "number-hero" });
-  const heroUnit = h("span", { class: "hero-unit" }, "EXP/hr");
-  const heroEmpty = h("p", { class: "hero-empty" });
   /** After End or Reset, keyboard focus goes to the matching notice's Undo. */
   let focusUndo: { undo: string; until: number } | null = null;
   const sessionAction = (action: "end" | "reset") => () => {
@@ -310,67 +340,171 @@ function shell(initial: Settings): void {
     });
     return h("div", { class: "notice-body" }, h("span", {}, notice.text), undoButton);
   };
-  const resetButton = h(
-    "button",
-    {
-      class: "icon-button",
-      attrs: { type: "button", title: "Start over without saving this session (you can undo it)", "data-key": "strip-reset" },
-      on: { click: sessionAction("reset") },
-    },
-    icon("reset"),
-    "Reset",
-  );
-  const endButton = h(
-    "button",
-    {
-      class: "icon-button",
-      attrs: { type: "button", title: "End the session and save it to Past sessions (you can undo it)", "data-key": "strip-end" },
-      on: { click: sessionAction("end") },
-    },
-    icon("end"),
-    "End",
-  );
-  const pauseButton = h("button", {
-    class: "icon-button",
-    attrs: { type: "button", "data-key": "strip-pause" },
-    on: { click: () => tracker.action(panel.summary?.paused ? "resume" : "pause") },
-  });
+  /** Pause, Reset and End: the same outlined button, its icon and its word. */
+  const actionButton = (key: string, title: string | null, onClick: () => void) =>
+    h("button", { class: "action", attrs: { type: "button", title, "data-key": key }, on: { click: onClick } });
+  const pauseButton = actionButton("strip-pause", null, () => tracker.action(panel.summary?.paused ? "resume" : "pause"));
+  const resetButton = actionButton("strip-reset", "Start over without saving this session (you can undo it)", sessionAction("reset"));
+  resetButton.append(icon("reset"), "Reset");
+  const endButton = actionButton("strip-end", "End the session and save it to Past sessions (you can undo it)", sessionAction("end"));
+  endButton.append(icon("end"), "End");
   /** What the Pause button last said, so a repaint with nothing new leaves it alone. */
   let paintedPaused: boolean | null = null;
   const sessionActions = h("div", { class: "strip-actions" }, pauseButton, resetButton, endButton);
-  const toLevel = h("p", { class: "to-level" });
-  const progressSlot = h("div", { class: "strip-progress" });
-  const toGoNumber = h("span", { class: "number" });
-  const toGo = h("p", { class: "to-go" }, toGoNumber, h("span", { class: "to-go-unit" }, "EXP to go"));
   const noticeSlot = h("div", { class: "notice", attrs: { role: "status", "aria-live": "polite" } });
   const updateSlot = h("div", { class: "notice", attrs: { role: "status", "aria-live": "polite", "data-key": "strip-update" } });
   const closeOutSlot = h("div", { class: "notice", attrs: { role: "status", "aria-live": "polite", "data-key": "strip-close-out" } });
   const lookSlot = h("div", { class: "notice", attrs: { role: "status", "aria-live": "polite", "data-key": "strip-look" } });
   const helpSlot = h("div", { class: "help" });
-  const heroRow = h(
-    "div",
-    { class: "strip-hero" },
-    h("div", { class: "hero-stack" }, h("span", { class: "hero" }, hero, heroUnit), heroEmpty),
-    sessionActions,
-  );
   const strip = h(
     "header",
     { class: "strip", attrs: { "aria-label": "Session", tabindex: "-1" } },
     statusRow,
     helpSlot,
-    heroRow,
-    toLevel,
-    progressSlot,
-    toGo,
+    sessionActions,
     noticeSlot,
     closeOutSlot,
     lookSlot,
     updateSlot,
   );
   statusRow.append(dot, statusText);
-  const view = h("main", { class: "view", attrs: { tabindex: "-1" } });
+
+  // The Session overview's parts, built once and updated in place, so live readings never close a
+  // section or take the keyboard's place.
+  /**
+   * A divider heading's Hide details / Show details. Its words say what it does; screen readers
+   * also hear which section, as there are two.
+   */
+  const disclosure = (key: string, controls: string, section: string, flip: () => void) => {
+    const words = h("span", {});
+    const button = h(
+      "button",
+      { class: "splitter-toggle", attrs: { type: "button", "aria-controls": controls, "data-key": key }, on: { click: flip } },
+      words,
+      h("span", { class: "visually-hidden" }, ` of ${section}`),
+      icon("chevron"),
+    );
+    return { button, words };
+  };
+  const overviewToggle = disclosure("overview-toggle", "session-overview-body", "the session overview", () => {
+    panel.open.overview = !panel.open.overview;
+    paintOpen();
+  });
+  const booksToggle = disclosure("books-toggle", "session-books-body", "the session bookkeeping", () => {
+    panel.open.books = !panel.open.books;
+    paintOpen();
+  });
+  const mapName = h("span", { class: "map-name" });
+  const playTime = h("span", {});
+  const mapline = h(
+    "div",
+    { class: "mapline" },
+    h("span", { class: "map-pin", attrs: { "aria-hidden": "true" } }),
+    h("div", {}, h("span", { class: "meta" }, "Current map"), mapName),
+    h(
+      "span",
+      { class: "session-time", attrs: { title: "Time played this session" } },
+      icon("clock"),
+      h("span", { class: "visually-hidden" }, "Time played "),
+      playTime,
+    ),
+  );
+  const hero = h("span", { class: "number-hero" });
+  const heroBox = h("div", { class: "hero" }, hero, h("span", { class: "hero-unit" }, "EXP / hr"));
+  const heroEmpty = h("p", { class: "hero-empty" });
+  const paceStale = h("p", { class: "pace-stale" });
+  const eta = h("strong", { class: "eta" });
+  const levelFrom = h("span", {});
+  const levelTo = h("b", {});
+  const etaRow = h(
+    "div",
+    { class: "eta-row" },
+    h("div", {}, h("span", { class: "meta" }, "Est. time to level"), eta),
+    h("div", { class: "level-next" }, levelFrom, icon("level-up"), h("span", { class: "visually-hidden" }, " to "), levelTo),
+  );
+  const toGo = h("span", { class: "number" });
+  const toGoRow = h("div", { class: "to-go" }, h("span", { class: "meta" }, "EXP to go"), toGo);
+  const pace = h(
+    "section",
+    { class: "pace", attrs: { "aria-label": "Recent leveling pace" } },
+    h("div", { class: "pace-label" }, h("span", { class: "meta" }, "Recent pace"), h("span", { class: "meta pace-window" }, "5 min window")),
+    heroBox,
+    heroEmpty,
+    paceStale,
+    etaRow,
+    toGoRow,
+  );
+  const overallRate = h("span", {});
+  const gained = h("strong", { class: "exp-gained" });
+  const overall = h(
+    "div",
+    { class: "overall" },
+    h("div", { class: "overall-icon", attrs: { "aria-hidden": "true" } }, icon("session")),
+    h("div", {}, h("span", { class: "meta" }, "Overall session rate"), h("strong", {}, overallRate, h("span", { class: "unit" }, "EXP / hr"))),
+    h("div", { class: "overall-divider", attrs: { "aria-hidden": "true" } }),
+    h("div", {}, h("span", { class: "meta" }, "EXP gained"), gained),
+  );
+  const overallExtra = h("p", { class: "overall-extra" });
+  // Asks for the inventory once the meso total is a couple of minutes old, so Mesos picked up keeps up.
+  const bookRemind = h("p", { class: "book-remind" });
+  const bookRows = h("dl", { class: "book-rows" });
+  const mesosPace = h("span", { class: "number" });
+  const potionsPace = h("span", { class: "number" });
+  const bookFoot = h(
+    "div",
+    { class: "book-foot" },
+    h("div", {}, h("span", { class: "meta" }, "Mesos pace"), mesosPace),
+    h("div", {}, h("span", { class: "meta" }, "Potions"), potionsPace),
+  );
+  const booksEmpty = h("p", { class: "books-empty" });
+  const booksBody = h("div", { class: "books", attrs: { id: "session-books-body" } }, bookRemind, bookRows, booksEmpty, bookFoot);
+  const overviewBody = h(
+    "div",
+    { class: "overview-body", attrs: { id: "session-overview-body" } },
+    mapline,
+    pace,
+    overall,
+    overallExtra,
+    h("div", { class: "splitter" }, h("h3", { class: "splitter-heading" }, icon("book"), "Session bookkeeping"), booksToggle.button),
+    booksBody,
+  );
+  const overview = h(
+    "section",
+    { class: "overview", attrs: { "aria-labelledby": "session-overview-title" } },
+    h(
+      "div",
+      { class: "splitter" },
+      h("h2", { class: "splitter-heading", attrs: { id: "session-overview-title" } }, icon("session"), "Session overview"),
+      overviewToggle.button,
+    ),
+    overviewBody,
+  );
+  /** The Session Tracker's own view, under the overview. */
+  const sessionRest = h("div", { class: "session-rest" });
+
+  /** Opens and closes the overview's two sections, as the player last chose. */
+  function paintOpen(): void {
+    for (const [toggle, body, open] of [
+      [overviewToggle, overviewBody, panel.open.overview],
+      [booksToggle, booksBody, panel.open.books],
+    ] as const) {
+      body.hidden = !open;
+      toggle.button.setAttribute("aria-expanded", open ? "true" : "false");
+      toggle.words.textContent = open ? "Hide details" : "Show details";
+    }
+  }
+  paintOpen();
+
+  // A tab stop of its own, so a view with nothing to press in it (What MesoVibe sees) still scrolls
+  // from the keyboard.
+  const view = h("main", { class: "view", attrs: { tabindex: "0" } });
+  /** A view's title over it: its icon and name, a fine rule under them. */
+  const viewTitle = (name: ViewName) =>
+    h("div", { class: "splitter" }, h("h1", { class: "splitter-heading" }, icon(VIEWS[name][1]), VIEWS[name][0]));
   const railButtons = new Map<ViewName, HTMLButtonElement>();
-  const railItem = (name: ViewName, label: string, glyph: "session" | "loot" | "prices" | "chat" | "sees" | "settings", ...extra: Node[]) => {
+  /** A rail item: its icon with its name under it, and the name for screen readers and the pointer. */
+  const railItem = (name: ViewName, ...extra: Node[]) => {
+    const [label, glyph] = VIEWS[name];
     const item = h(
       "button",
       {
@@ -379,6 +513,7 @@ function shell(initial: Settings): void {
         on: { click: () => show(name) },
       },
       icon(glyph),
+      h("span", { class: "rail-label", attrs: { "aria-hidden": "true" } }, label),
       ...extra,
     );
     railButtons.set(name, item);
@@ -388,13 +523,12 @@ function shell(initial: Settings): void {
   const rail = h(
     "nav",
     { class: "rail", attrs: { "aria-label": "Views" } },
-    railItem("session", "Session", "session"),
-    railItem("loot", "Loot", "loot"),
-    railItem("prices", "Prices", "prices"),
-    railItem("chat", "Chat", "chat", chatBadge),
-    h("span", { class: "rail-spacer" }),
-    railItem("settings", "Settings", "settings"),
-    railItem("sees", "What MesoVibe sees", "sees"),
+    railItem("session"),
+    railItem("loot"),
+    railItem("prices"),
+    railItem("chat", chatBadge),
+    railItem("settings"),
+    railItem("sees"),
   );
   replace(root, h("div", { class: "app" }, h("div", { class: "main" }, strip, view), rail));
 
@@ -700,43 +834,14 @@ function shell(initial: Settings): void {
     }
 
     const summary = panel.summary;
-    const rate = summary?.expPerHour ?? null;
     const stale = panel.lastReadAt !== null && (status?.atMs ?? Date.now()) - panel.lastReadAt > STALE_MS;
-    strip.classList.toggle("dim", stale);
-    const heroBox = hero.parentElement as HTMLElement;
     const paused = summary?.paused === true;
-    // A paused session's rate stands still: it's dimmed, with the words under it, which say why
-    // when it paused on its own.
-    strip.classList.toggle("paused", paused);
-    const pausedText = summary?.autoPaused ? "Paused: no EXP for a minute" : "Session paused";
-    if (rate === null) {
-      // Before the first gain the strip shows only the level and its bar; the rate takes its place
-      // once there's EXP to measure.
-      heroBox.hidden = true;
-      const capturing = !panel.settings.safeMode && status?.state === "capturing";
-      const gained = (summary?.expGained ?? 0) > 0;
-      heroEmpty.textContent = paused
-        ? pausedText
-        : summary?.lootOnly
-          ? "Pickups only so far"
-          : capturing && gained
-            ? "Your rate appears after a few seconds of play."
-            : "";
-    } else {
-      hero.textContent = formatCompact(rate);
-      hero.title = `${formatDigits(rate)} EXP per hour`;
-      heroBox.hidden = false;
-      heroEmpty.textContent = paused ? pausedText : "";
-      if (!panel.rateShown) {
-        panel.rateShown = true;
-        heroBox.classList.add("arrive");
-      }
-    }
-    // End and Reset as the tracker offers them (nothing to end or reset before a gain), and none
-    // while capture is blocked or the tracker has crashed, when a press could not reach it.
-    resetButton.hidden = !summary?.canReset;
-    endButton.hidden = !summary?.canEnd;
-    pauseButton.hidden = !summary?.canPause;
+    // Pause, Reset and End as the tracker offers them: a press it can't act on is shown but off, so
+    // the three keep their places. None at all before a gain, while capture is blocked or the
+    // tracker has crashed, when a press could not reach it.
+    resetButton.disabled = !summary?.canReset;
+    endButton.disabled = !summary?.canEnd;
+    pauseButton.disabled = !summary?.canPause;
     if (paused !== paintedPaused) {
       // The same button, so keyboard focus stays on it from Pause to Resume and back.
       paintedPaused = paused;
@@ -752,46 +857,7 @@ function shell(initial: Settings): void {
       blocked ||
       panel.crashed !== null ||
       !(summary?.canReset || summary?.canEnd || summary?.canPause);
-    // With no rate, no line in its place and no End or Reset, the row would only push the level
-    // and its bar away from the status.
-    heroRow.hidden = heroBox.hidden && heroEmpty.textContent === "" && sessionActions.hidden;
-
-    const ago = stale && panel.lastReadAt !== null ? ` · last read ${Math.round(((status?.atMs ?? Date.now()) - panel.lastReadAt) / 1000)}s ago` : "";
-    if (summary?.level != null) {
-      const minutes = summary.minutesToLevel;
-      toLevel.textContent =
-        (minutes === null ? `Lv ${summary.level}` : `Lv ${summary.level} → ${summary.level + 1} in ${formatMinutes(minutes)}`) + ago;
-    } else {
-      toLevel.textContent = ago.replace(/^ · /, "");
-    }
-    if (summary?.pctHundredths != null) {
-      replace(
-        progressSlot,
-        h(
-          "div",
-          {
-            class: "progress",
-            attrs: {
-              role: "progressbar",
-              "aria-label": "Level progress",
-              "aria-valuemin": "0",
-              "aria-valuemax": "100",
-              "aria-valuenow": String(Math.round(summary.pctHundredths / 100)),
-              "aria-valuetext": formatPercent(summary.pctHundredths),
-            },
-          },
-          fill(summary.pctHundredths / 10_000),
-        ),
-        h("span", { class: "number" }, formatPercent(summary.pctHundredths)),
-      );
-    } else {
-      replace(progressSlot);
-    }
-    // Before the first gain there's no time to level yet, so the bar has the EXP still to go under
-    // it; after, the Session view lists it with the session's other numbers.
-    const left = summary?.expToGo ?? null;
-    toGo.hidden = left === null || (summary?.expGained ?? 0) > 0;
-    toGoNumber.textContent = left === null ? "" : `${summary?.expToGoApprox ? "≈" : ""}${formatDigits(left)}`;
+    paintOverview(stale);
 
     const notice = panel.notice;
     const undoHadFocus = noticeSlot.contains(document.activeElement);
@@ -827,9 +893,184 @@ function shell(initial: Settings): void {
     paintUpdate();
   }
 
+  /** The map's name as last drawn, so a repaint with nothing new keeps its picture. */
+  let paintedMap = "";
+  /** The overview's map: the picture of its name, or why there's none. */
+  function paintMap(): void {
+    const status = panel.status;
+    const reading = status !== null && status.reading && !panel.settings.safeMode;
+    const key = status?.map?.key ?? null;
+    let state: string;
+    if (!reading) state = "off";
+    else if (status.map === null) state = "looking";
+    else if (key === null) state = "unread";
+    else {
+      tracker.pictures.want([key]);
+      const picture = tracker.pictures.get(key);
+      state = `${key}\n${picture === undefined ? "loading" : picture === null ? "missing" : "shown"}`;
+    }
+    if (state === paintedMap) return;
+    paintedMap = state;
+    const known = key !== null && reading && status.map !== null;
+    mapName.className = known ? "map-name" : "map-name unknown";
+    replace(
+      mapName,
+      known
+        ? namePicture({ gameText: key, label: "The map you're on, as MesoVibe read it" }, tracker.pictures)
+        : state === "looking"
+          ? "Looking for the minimap…"
+          : state === "unread"
+            ? "Keep the minimap in view to read its name"
+            : "—",
+    );
+  }
+
+  /** The bookkeeping as last drawn. */
+  let paintedBooks = "";
+  /**
+   * The bookkeeping: mesos picked up and loot sold, any big jumps counted, the potions' cost, and
+   * the net they add up to, each "—" while it isn't known; then mesos/hr and potions/hr. Over them,
+   * once the meso total is a couple of minutes old, a quiet pulse asks for the inventory.
+   */
+  function paintBooks(books: SessionBooks | null, started: boolean): void {
+    const lootPerHour = panel.summary?.lootPerHour ?? null;
+    const paused = panel.summary?.paused === true;
+    const key = JSON.stringify([books, started, lootPerHour, paused]);
+    if (key === paintedBooks) return;
+    paintedBooks = key;
+    const row = (label: string, value: string, tone: "gain" | "cost" | "unknown", title?: string) =>
+      h("div", { class: "book-row" }, h("dt", {}, label), h("dd", { class: tone, attrs: { title } }, value));
+    const gain = (n: number | null): [string, "gain" | "unknown"] =>
+      n === null ? ["—", "unknown"] : n === 0 ? ["0", "unknown"] : [`+${formatDigits(n)}`, "gain"];
+    bookRemind.hidden = books?.mesosDue !== true;
+    bookRemind.textContent = books?.pickedUp == null ? "Open your inventory to count mesos picked up" : "Open your inventory to update mesos picked up";
+    if (books === null) {
+      replace(bookRows);
+      booksEmpty.textContent = started ? "No mesos or potions counted this session." : "Mesos and potions add up here once your session starts.";
+      bookFoot.hidden = true;
+      return;
+    }
+    booksEmpty.textContent = "";
+    bookFoot.hidden = false;
+    const rows: HTMLElement[] = [row("Mesos picked up", ...gain(books.pickedUp)), row("Loot sold", ...gain(books.sold))];
+    if (books.counted > 0) rows.push(row("Big jumps counted", ...gain(books.counted)));
+    // Pot cost/hr is a lower bound only for maybe uses: it's over the time potions were counted.
+    const atLeast = books.potionsAtLeast ? "+" : "";
+    // The cost itself is also short of the session's when potions went uncounted for a while.
+    const short = potionsShort(books);
+    const plus = short === null ? "" : "+";
+    rows.push(
+      books.potions === null
+        ? row("Potion expense", "—", "unknown")
+        : row(
+            "Potion expense",
+            books.potions === 0 ? `0${plus}` : `−${formatDigits(books.potions)}${plus}`,
+            books.potions === 0 ? "unknown" : "cost",
+            short === null ? undefined : `At least ${formatDigits(books.potions)}: ${short}`,
+          ),
+    );
+    // The net leaves the potions out, and says so, while their cost isn't known.
+    const net = netCell(books, formatDigits);
+    rows.push(h("div", { class: "book-total" }, h("dt", {}, net.label), h("dd", { class: net.tone, attrs: { title: net.title } }, net.text)));
+    replace(bookRows, ...rows);
+    mesosPace.textContent = lootPerHour === null ? "—" : `${formatCompact(lootPerHour)} / hr`;
+    // An old or paused mesos/hr never looks current: muted, with why in its tooltip.
+    const old = lootPerHour !== null && (books.mesosStale || paused);
+    mesosPace.classList.toggle("stale", old);
+    mesosPace.title = old ? (paused ? "Paused" : "From a meso total over 15 minutes old: open your inventory to update") : "";
+    potionsPace.textContent = books.potionsPerHour === null ? "—" : `${formatCompact(books.potionsPerHour)}${atLeast} / hr`;
+  }
+
+  /** "46m 44s", "1h 05m", "12s": the session's play time, ticking with it. */
+  function playClock(ms: number): string {
+    const seconds = Math.max(0, Math.floor(ms / 1000));
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.floor((seconds % 3600) / 60);
+    if (hours > 0) return `${hours}h ${String(minutes).padStart(2, "0")}m`;
+    if (minutes > 0) return `${minutes}m ${String(seconds % 60).padStart(2, "0")}s`;
+    return `${seconds}s`;
+  }
+
+  /**
+   * The Session overview: the map and play time; the recent pace (the last 5 minutes' EXP/hr), the
+   * time to level and the EXP to go; the session's own EXP/hr and EXP gained; then the
+   * bookkeeping. Nothing here is a guess: a figure not known yet is a dash or a line saying why.
+   */
+  function paintOverview(stale: boolean): void {
+    const summary = panel.summary;
+    const status = panel.status;
+    overview.hidden = panel.crashed !== null;
+    const paused = summary?.paused === true;
+    // A stale or paused session's figures stand still: muted, never re-colored.
+    overview.classList.toggle("dim", stale);
+    overview.classList.toggle("paused", paused);
+    paintMap();
+    const started = (summary?.expGained ?? 0) > 0 || summary?.expPerHour != null;
+    playTime.textContent = started && summary !== null ? playClock(summary.activeMs) : "—";
+
+    // The recent pace: no gain in the last 5 minutes is a rate of 0, not an unknown, once the
+    // session has a rate (as on the mini-HUD).
+    const recent = summary?.recentExpPerHour ?? (summary?.expPerHour != null ? 0 : null);
+    if (recent === null) {
+      heroBox.hidden = true;
+      const capturing = !panel.settings.safeMode && status?.state === "capturing";
+      heroEmpty.textContent = paused
+        ? summary?.autoPaused
+          ? "Paused: no EXP for a minute"
+          : "Session paused"
+        : summary?.lootOnly
+          ? "Pickups only so far. Your rate starts with your first EXP gain."
+          : (summary?.expGained ?? 0) > 0
+            ? "Your rate appears after a few seconds of play."
+            : summary?.level == null && !capturing
+              ? "Waiting for the game. Your session starts with your first EXP gain."
+              : "Your session starts with your first EXP gain.";
+    } else {
+      hero.textContent = formatExpRate(recent);
+      hero.title = `${formatDigits(recent)} EXP per hour over the last 5 minutes`;
+      heroBox.hidden = false;
+      heroEmpty.textContent = "";
+      if (!panel.rateShown) {
+        panel.rateShown = true;
+        heroBox.classList.add("arrive");
+      }
+    }
+    paceStale.textContent =
+      stale && panel.lastReadAt !== null ? `Last read ${Math.round(((status?.atMs ?? Date.now()) - panel.lastReadAt) / 1000)}s ago` : "";
+
+    const level = summary?.level ?? null;
+    etaRow.hidden = level === null;
+    if (level !== null) {
+      const minutes = summary?.minutesToLevel ?? null;
+      eta.textContent = minutes === null ? "—" : formatMinutes(minutes);
+      // The tracker times the level at the session's own rate, the one under the pace.
+      eta.title = minutes === null || summary?.expPerHour == null ? "" : `At your session rate of ${formatExpRate(summary.expPerHour)} EXP/hr`;
+      levelFrom.textContent = `Lv ${level}`;
+      levelTo.textContent = `Lv ${level + 1}`;
+    }
+    // Worked out from the percent alone, the EXP to go is within a hundredth of a percent.
+    const left = level === null ? null : (summary?.expToGo ?? null);
+    toGoRow.hidden = left === null;
+    toGo.textContent = left === null ? "" : `${summary?.expToGoApprox ? "≈" : ""}${formatDigits(left)}`;
+    toGo.title = left !== null && summary?.expToGoApprox ? "Worked out from your EXP percent, so close but not exact" : "";
+
+    overall.hidden = !started;
+    overallRate.textContent = summary?.expPerHour == null ? "—" : formatExpRate(summary.expPerHour);
+    overallRate.title = summary?.expPerHour == null ? "" : `${formatDigits(summary.expPerHour)} EXP per hour over the session`;
+    gained.textContent = formatDigits(summary?.expGained ?? 0);
+    const ups = summary?.levelUps ?? 0;
+    const lost = summary?.expLost ?? 0;
+    const extra = [ups > 0 ? `${ups} level-up${ups === 1 ? "" : "s"}` : null, lost > 0 ? `${formatDigits(lost)} EXP lost` : null].filter(
+      (part) => part !== null,
+    );
+    overallExtra.textContent = extra.join(" · ");
+    overallExtra.hidden = !started || extra.length === 0;
+    paintBooks(summary?.books ?? null, started);
+  }
+
   /** One of the Session Tracker's views, or, when it has crashed, why and a way to restart it. */
   function trackerView(nodes: ViewNode[]): Node[] {
-    if (panel.crashed === null) return renderView(nodes, viewAction, tracker.pictures);
+    if (panel.crashed === null) return renderView(nodes, viewAction, tracker.pictures, "v", panel.folds);
     return [
       h(
         "section",
@@ -855,23 +1096,26 @@ function shell(initial: Settings): void {
   function paintView(): void {
     switch (panel.view) {
       case "session":
-        replace(view, ...trackerView(tracker.view));
+        // The overview is kept whole, its sections open or closed as the player left them; only the
+        // tracker's view under it is drawn again.
+        if (!view.contains(overview)) replace(view, overview, sessionRest);
+        replace(sessionRest, ...trackerView(tracker.view));
         break;
       case "loot":
-        replace(view, ...trackerView(tracker.pages.loot ?? []));
+        replace(view, viewTitle("loot"), ...trackerView(tracker.pages.loot ?? []));
         break;
       case "prices":
         // The tab is kept whole, so a repaint never takes what the player is typing.
-        if (!view.contains(pricesTab.root)) replace(view, pricesTab.root);
+        if (!view.contains(pricesTab.root)) replace(view, viewTitle("prices"), pricesTab.root);
         break;
       case "chat":
-        replace(view, ...chatView());
+        replace(view, viewTitle("chat"), ...chatView());
         break;
       case "sees":
-        replace(view, ...seesView());
+        replace(view, viewTitle("sees"), ...seesView());
         break;
       case "settings":
-        replace(view, ...settingsView());
+        replace(view, viewTitle("settings"), ...settingsView());
         break;
     }
   }
@@ -1134,7 +1378,7 @@ function shell(initial: Settings): void {
       h(
         "section",
         { class: "block" },
-        h("h2", { class: "label" }, "What MesoVibe sees"),
+        h("h2", { class: "label" }, "Latest reading"),
         panel.snapshot !== null && reading
           ? h("img", { class: "thumbnail", attrs: { src: panel.snapshot, alt: "The part of the game window MesoVibe read last" } })
           : h("p", { class: "state empty" }, "No picture yet. It appears while MesoVibe is reading the game."),
@@ -1494,7 +1738,7 @@ function shell(initial: Settings): void {
         h(
           "p",
           { class: "text muted" },
-          "Fonts: Atkinson Hyperlegible Next and Mono, Nunito, and Pixelify Sans, under the SIL Open Font License 1.1.",
+          "Fonts: Atkinson Hyperlegible Next and Mono, Manrope, DM Mono, and Nunito, under the SIL Open Font License 1.1.",
         ),
         h(
           "p",

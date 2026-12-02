@@ -62,7 +62,10 @@ export interface HudInput {
 }
 
 export interface HudView {
-  /** The band: `text` null shows MesoVibe's name, beside a dot in `tone`. */
+  /**
+   * The band: `text` null with tone "live" says Live, beside a dot in `tone`; null with tone
+   * "idle" says nothing, as before the first reading or while the readings are stale.
+   */
   band: { text: string | null; tone: Tone };
   /** Said on its own line under the level row. */
   tip: string | null;
@@ -79,7 +82,7 @@ export interface HudView {
   potsHint: boolean;
   /** EXP gained this session, once there's any. */
   gained: number | null;
-  /** Minutes to the next level at the 5-minute rate. */
+  /** Minutes to the next level at the session's EXP per hour, as in the panel. */
   minutesToLevel: number | null;
   /** Stale or paused: every figure turns muted. */
   dim: boolean;
@@ -98,7 +101,10 @@ export function hudView({ status, summary, longDark, fullScreenUnread, stale, ti
         ? { text: summary.autoPaused ? "Paused: no EXP" : "Paused", tone: "idle" as const }
         : issue !== null
           ? { text: issue.text, tone: issue.tone }
-          : { text: started ? null : "Earn more EXP to start", tone: "live" as const };
+          : started
+            ? // Live only while the figures are: none before the first status, nor once they're stale.
+              { text: null, tone: status === null || stale ? ("idle" as const) : ("live" as const) }
+            : { text: "Earn more EXP to start", tone: "live" as const };
   // Under the level row, what the player can do: the problem's fix, then selling after End, then
   // opening the inventory for a meso total, since players who never see the panel need these.
   const closeOutBy = summary?.closeOutBy ?? null;

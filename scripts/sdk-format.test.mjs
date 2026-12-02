@@ -6,6 +6,7 @@ import {
   formatCompact,
   formatDigits,
   formatDuration,
+  formatExpRate,
   formatMinutes,
   formatPercent,
 } from "../sdk/src/format.ts";
@@ -39,6 +40,25 @@ test("compact numbers keep the zeros of whole numbers, and rounding carries into
   assert.equal(formatCompact(999_600), "1M");
   assert.equal(formatCompact(999.6), "1K");
   assert.equal(formatCompact(-140_400), "-140K");
+});
+
+// EXP/hr takes a whole lowercase k, the way players say EXP rates, and only EXP/hr: mesos keep
+// their K and decimals. Fails if the k is uppercase or keeps a decimal, M or B change case, or the
+// figure itself changes.
+test("EXP/hr writes thousands as a whole lowercase k, and nothing else changes", () => {
+  assert.equal(formatExpRate(150_000), "150k");
+  assert.equal(formatExpRate(149_200), "149k");
+  assert.equal(formatExpRate(94_600), "95k", "rounded to the nearest thousand under 100k too");
+  assert.equal(formatExpRate(48_210), "48k");
+  assert.equal(formatExpRate(1_499), "1k");
+  assert.equal(formatExpRate(-94_600), "-95k");
+  assert.equal(formatExpRate(999_600), "1M", "rounding carries into M, which keeps its case");
+  assert.equal(formatExpRate(1_847_302), "1.85M");
+  assert.equal(formatExpRate(950), "950");
+  assert.equal(formatExpRate(999.6), "1k");
+  assert.equal(formatExpRate(0), "0");
+  assert.equal(formatCompact(150_000), "150K", "mesos and other amounts keep K");
+  assert.equal(formatCompact(48_210), "48.2K", "and their decimals");
 });
 
 test("durations and minutes read the way players say them", () => {

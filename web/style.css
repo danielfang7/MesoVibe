@@ -1,8 +1,9 @@
-/* MesoVibe site. A deep ink header, hero, read-only band and footer around a white page with
-   pale-sky bands for pictures. The ink bands look the same in both color schemes; under a dark
-   system setting the white and pale-sky bands turn graphite, the app's Dark look. Color comes from
-   the real game and app pictures, so the page itself keeps to one action color (green), sky for
-   EXP and green for mesos. */
+/* MesoVibe site, in the app's Session Focus look: a light board for the header and hero, warm
+   paper and pale green bands for the rest, and the mini-HUD's dark forest for the Read-only band
+   and the footer. The forest bands look the same in both color schemes; under a dark system
+   setting the paper, board and green bands turn graphite, the app's Dark look. Color comes from the
+   real game and app pictures, so the page itself keeps to one action color (teal), blue for EXP
+   and green for mesos. */
 
 @font-face {
   font-family: "Atkinson Hyperlegible Next";
@@ -16,53 +17,63 @@
   font-weight: 200 800;
   font-display: swap;
 }
+/* Headings and figures, as in the app. */
 @font-face {
-  font-family: "Pixelify Sans";
-  src: url("fonts/pixelify-sans.woff2") format("woff2");
-  font-weight: 400 700;
+  font-family: "Manrope";
+  src: url("fonts/manrope.woff2") format("woff2");
+  font-weight: 200 800;
   font-display: swap;
 }
-/* Archivo, trimmed to what the site uses (one width, weights 700 to 800, Latin) so the headline
-   font is about 20 KB instead of Google's 90 KB variable file. Made with fontTools:
-     fonttools varLib.instancer Archivo[wdth,wght].woff2 wdth=110 wght=700:800 -o archivo-110.ttf
-     pyftsubset archivo-110.ttf --flavor=woff2 --no-hinting \
-       --unicodes="U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2190-2193,U+2212,U+FEFF,U+FFFD" \
-       --layout-features="kern,liga,calt,ccmp,locl,mark,mkmk,tnum,lnum" --output-file=archivo.woff2 */
+/* Small labels in capitals, as in the app's metadata ("CURRENT MAP"). */
 @font-face {
-  font-family: "Archivo";
-  src: url("fonts/archivo.woff2") format("woff2");
-  font-weight: 700 800;
+  font-family: "DM Mono";
+  src: url("fonts/dm-mono-400.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "DM Mono";
+  src: url("fonts/dm-mono-500.woff2") format("woff2");
+  font-weight: 500;
   font-display: swap;
 }
 
 :root {
   color-scheme: light;
 
-  /* White and pale-sky bands. */
-  --page: #ffffff;
-  --band: #eef5fb;
-  --text: #15202b;
-  --text-muted: #4a5867;
-  --line: #d3dee8;
-  --link: #1d6a2a;
+  /* Warm paper and pale green bands, and the board behind the header and hero. Never pure white. */
+  --page: #fffdf7;
+  --band: #edf4f0;
+  --board: #f0f1e9;
+  --board-glow: rgba(211, 228, 220, 0.56);
+  --text: #23343a;
+  --text-muted: #566669;
+  --line: #dce3df;
+  --frame: #d1dad4;
+  --frame-shadow: 0 19px 44px rgba(38, 60, 53, 0.1), 0 2px 4px rgba(36, 61, 51, 0.08);
+  --link: #1f7773;
   --visited: #7a4b12;
-  --action: #22702e;
-  --action-hover: #2b7f38;
-  --action-edge: #1a5523;
+  --action: #1f7773;
+  --action-hover: #155c5a;
+  --action-edge: #12504d;
   --on-action: #ffffff;
-  --focus: #1d6a2a;
-  --exp: #17609f;
-  --meso: #22702e;
-  --note-bg: #e3f0fb;
-  --tip-bg: #e3f2e1;
-  --warn-bg: #fff1d1;
+  --focus: #1f7773;
+  --exp: #176887;
+  --meso: #2f7a55;
+  --note-bg: #eaf3f3;
+  --tip-bg: #dcefe6;
+  --warn-bg: #fbefd5;
   --warn-edge: #8a5a00;
+  --select: #cfe8e4;
+  /* The fine rule down the left of a note, as down the app's recent pace. */
+  --pace-rule: #70aaa3;
 
-  /* Ink bands (header, hero, Read-only by design, footer): the same in both color schemes. */
-  --ink-ground: #15202b;
-  --on-ink: #ffffff;
-  --on-ink-muted: #b9c4cf;
-  --ink-line: #2a3644;
+  /* Forest bands (Read-only by design, the footer, the clip's button), the mini-HUD's own ground:
+     the same in both color schemes. */
+  --ink-ground: #243630;
+  --on-ink: #f1f5f0;
+  --on-ink-muted: #a9bbb0;
+  --ink-line: #3c5047;
   --ink-action: #8cc5a8;
   --ink-action-hover: #9dd1b6;
   --ink-action-edge: #5e957a;
@@ -71,28 +82,32 @@
   --ink-visited: #c9b48a;
   --ink-focus: #8cc5a8;
 
-  /* The app's accent, for the outlines of the spots MesoVibe reads in the game picture. */
+  /* The app's mint, for the outlines of the spots MesoVibe reads in the game picture. */
   --spot: #8cc5a8;
-  --spot-ground: #15202b;
+  --spot-ground: #243630;
 
   --font-body: "Atkinson Hyperlegible Next", system-ui, sans-serif;
-  --font-display: "Archivo", var(--font-body);
+  --font-display: "Manrope", var(--font-body);
+  --font-meta: "DM Mono", ui-monospace, monospace;
   --font-mono: "Atkinson Hyperlegible Mono", ui-monospace, monospace;
-  --font-pixel: "Pixelify Sans", var(--font-body);
 
   --content: 1200px;
   --gutter: 24px;
 }
 
-/* Dark system setting: the body bands take the app's graphite Dark look. */
+/* Dark system setting: the paper, board and green bands take the app's graphite Dark look. */
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
     --page: #1e1f1b;
     --band: #272822;
+    --board: #191a16;
+    --board-glow: rgba(70, 92, 80, 0.28);
     --text: #ece8dc;
     --text-muted: #a9a596;
     --line: #3a3b34;
+    --frame: #3a3b34;
+    --frame-shadow: none;
     --link: #8cc5a8;
     --visited: #c9b48a;
     --action: #8cc5a8;
@@ -106,11 +121,13 @@
     --tip-bg: #24302a;
     --warn-bg: #3a2f17;
     --warn-edge: #e6b450;
+    --select: #2c3a32;
+    --pace-rule: #5e957a;
   }
 }
 
-/* An ink band re-points the shared color names, so links, buttons and focus rings inside it use
-   the colors made for the dark ink ground. */
+/* A forest band re-points the shared color names, so links, buttons and focus rings inside it use
+   the colors made for the dark ground. */
 .ink {
   --text: var(--on-ink);
   --text-muted: var(--on-ink-muted);
@@ -150,8 +167,8 @@ body {
 }
 
 ::selection {
-  background: #24302a;
-  color: #ece8dc;
+  background: var(--select);
+  color: var(--text);
 }
 
 h1,
@@ -168,7 +185,7 @@ h1,
 h2,
 h3 {
   font-family: var(--font-display);
-  font-weight: 800;
+  font-weight: 700;
   text-wrap: balance;
 }
 
@@ -186,6 +203,29 @@ a:hover {
 :focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
+}
+
+/* A small label in capitals over a heading, after a short teal rule. */
+.eyebrow {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: var(--text-muted);
+  font-family: var(--font-meta);
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.13em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+/* Level with the first line, also when a narrow screen wraps the words. */
+.eyebrow::before {
+  content: "";
+  flex: none;
+  width: 22px;
+  height: 1px;
+  margin-top: 0.7em;
+  background: var(--action);
 }
 
 .icon {
@@ -258,10 +298,10 @@ a:hover {
   display: block;
 }
 .wordmark {
-  font-family: var(--font-pixel);
-  font-weight: 600;
+  font-family: var(--font-display);
+  font-weight: 700;
   font-size: 1.375rem;
-  letter-spacing: 0.01em;
+  letter-spacing: -0.03em;
 }
 
 .header-links {
@@ -286,7 +326,7 @@ a:hover {
   text-decoration-thickness: 2px;
 }
 
-/* Buttons: a solid fill on a darker bottom edge, small corners, no shadow. */
+/* Buttons: a flat teal fill inside a darker edge, fine corners, no shadow. */
 
 .button {
   display: inline-flex;
@@ -295,9 +335,8 @@ a:hover {
   gap: 8px;
   min-height: 48px;
   padding: 0 20px;
-  border: 0;
-  border-bottom: 3px solid var(--action-edge);
-  border-radius: 6px;
+  border: 1px solid var(--action-edge);
+  border-radius: 3px;
   background: var(--action);
   color: var(--on-action);
   font-family: var(--font-display);
@@ -306,7 +345,7 @@ a:hover {
   line-height: 1.2;
   text-decoration: none;
   cursor: pointer;
-  transition: background-color 80ms ease-out;
+  transition: background-color 160ms ease-out;
 }
 .button:visited {
   color: var(--on-action);
@@ -315,8 +354,7 @@ a:hover {
   background: var(--action-hover);
 }
 .button:active {
-  border-bottom-width: 1px;
-  transform: translateY(2px);
+  transform: translateY(1px);
 }
 .button-small {
   min-height: 44px;
@@ -339,6 +377,18 @@ a:hover {
   display: block;
 }
 
+/* The board behind the header and hero: the reference board's warm grey, a soft glow behind the
+   pictures. */
+.board {
+  background:
+    radial-gradient(ellipse at 80% 46%, var(--board-glow), transparent 42%),
+    var(--board);
+  color: var(--text);
+}
+.board .site-header {
+  border-bottom: 1px solid var(--line);
+}
+
 /* Hero: text on the left, MesoVibe's own output on the right, running to the window's edge. */
 
 .hero {
@@ -355,10 +405,14 @@ a:hover {
   grid-column: text;
 }
 
+.hero-text .eyebrow {
+  margin-bottom: 18px;
+}
+
 h1 {
   font-size: clamp(2.5rem, 4.2vw, 3.5rem);
   line-height: 1.04;
-  letter-spacing: -0.012em;
+  letter-spacing: -0.035em;
 }
 
 .lede {
@@ -450,9 +504,10 @@ h1 {
   position: relative;
   width: min(100%, 672px);
   overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: 4px;
+  border: 1px solid var(--frame);
+  border-radius: 3px;
   background: #000;
+  box-shadow: var(--frame-shadow);
 }
 .clip video {
   display: block;
@@ -468,7 +523,7 @@ h1 {
   min-height: 44px;
   padding: 0 12px;
   border: 1px solid var(--ink-line);
-  border-radius: 6px;
+  border-radius: 3px;
   background: var(--ink-ground);
   color: var(--on-ink);
   font: 600 0.875rem/1 var(--font-body);
@@ -509,7 +564,7 @@ h1 {
 .readonly h2 {
   font-size: clamp(1.75rem, 2.8vw, 2.375rem);
   line-height: 1.12;
-  letter-spacing: -0.006em;
+  letter-spacing: -0.035em;
 }
 .band-head p,
 .feature-text p {
@@ -533,10 +588,13 @@ h1 {
   justify-self: center;
   width: min(100%, 440px);
 }
+/* Framed like a window on the board: a fine edge and a soft shadow (none in the dark). */
 .feature-media img {
   display: block;
   width: 100%;
   height: auto;
+  border: 1px solid var(--frame);
+  box-shadow: var(--frame-shadow);
 }
 
 /* A feature's link to its page in the Docs. */
@@ -565,7 +623,7 @@ h1 {
 }
 .game-shot {
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: 3px;
 }
 
 /* Chat: one row under the profit band. */
@@ -598,9 +656,10 @@ h1 {
   display: grid;
   grid-template-columns: 1366fr 360fr;
   overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: 4px;
+  border: 1px solid var(--frame);
+  border-radius: 3px;
   background: var(--page);
+  box-shadow: var(--frame-shadow);
 }
 .beside-game {
   position: relative;
@@ -665,11 +724,12 @@ h1 {
   padding: 1px 6px;
   background: var(--spot-ground);
   color: #ffffff;
-  font-family: var(--font-pixel);
-  font-size: 0.8125rem;
+  font-family: var(--font-meta);
+  font-size: 0.6875rem;
   font-weight: 500;
-  letter-spacing: 0.02em;
-  line-height: 1.4;
+  letter-spacing: 0.08em;
+  line-height: 1.6;
+  text-transform: uppercase;
   white-space: nowrap;
 }
 .spot-map .spot-label {
@@ -733,11 +793,18 @@ h1 {
 .faq-group h3 {
   margin-bottom: 8px;
   color: var(--text-muted);
-  font-size: 1rem;
+  font-family: var(--font-meta);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  letter-spacing: 0.1em;
   line-height: 1.4;
+  text-transform: uppercase;
 }
 .faq details {
   border-top: 1px solid var(--line);
+}
+.faq summary span {
+  transition: color 160ms ease-out;
 }
 .faq details:last-child {
   border-bottom: 1px solid var(--line);
