@@ -966,7 +966,7 @@ function shell(initial: Settings): void {
           ),
     );
     // The net leaves the potions out, and says so, while their cost isn't known.
-    const net = netCell(books);
+    const net = netCell(books, formatDigits);
     rows.push(h("div", { class: "book-total" }, h("dt", {}, net.label), h("dd", { class: net.tone, attrs: { title: net.title } }, net.text)));
     replace(bookRows, ...rows);
     mesosPace.textContent = lootPerHour === null ? "—" : `${formatCompact(lootPerHour)} / hr`;
