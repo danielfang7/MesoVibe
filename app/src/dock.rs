@@ -94,9 +94,9 @@ pub struct Summary {
     pub exp_gained: f64,
     pub level: Option<u32>,
     pub pct_hundredths: Option<u32>,
-    /// Minutes to the next level at the five-minute rate.
+    /// Minutes to the next level at the session's EXP per hour, as the panel shows it.
     pub minutes_to_level: Option<f64>,
-    /// The Loot section's headline, mesos picked up per hour, once two meso totals were read;
+    /// Mesos picked up per hour (the bookkeeping's Mesos pace), once two meso totals were read;
     /// absent from an older panel.
     #[serde(default)]
     pub loot_per_hour: Option<f64>,

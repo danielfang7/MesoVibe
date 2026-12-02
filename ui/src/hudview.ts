@@ -79,7 +79,7 @@ export interface HudView {
   potsHint: boolean;
   /** EXP gained this session, once there's any. */
   gained: number | null;
-  /** Minutes to the next level at the 5-minute rate. */
+  /** Minutes to the next level at the session's EXP per hour, as in the panel. */
   minutesToLevel: number | null;
   /** Stale or paused: every figure turns muted. */
   dim: boolean;

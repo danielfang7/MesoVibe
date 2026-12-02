@@ -51,19 +51,39 @@ export function replace(parent: Element, ...children: Child[]): void {
 }
 
 /** A small line icon, drawn with SVG elements (no markup strings). */
-export function icon(name: "session" | "loot" | "prices" | "chat" | "sees" | "settings" | "reset" | "end" | "delete" | "pause" | "resume"): SVGSVGElement {
+export type IconName =
+  | "session"
+  | "loot"
+  | "prices"
+  | "chat"
+  | "sees"
+  | "settings"
+  | "reset"
+  | "end"
+  | "delete"
+  | "pause"
+  | "resume"
+  | "book"
+  | "chevron"
+  | "clock"
+  | "potion"
+  | "level-up"
+  | "history";
+
+export function icon(name: IconName): SVGSVGElement {
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
   svg.setAttribute("aria-hidden", "true");
   svg.setAttribute("class", "icon");
   const shapes: Record<typeof name, [string, Record<string, string>][]> = {
-    session: [
-      ["circle", { cx: "12", cy: "13", r: "8" }],
-      ["path", { d: "M12 9v4l3 2M9 3h6" }],
+    // A pulse line: the session's pace.
+    session: [["path", { d: "M2.5 12h4l2.5-7 5 14 2.5-7h5" }]],
+    // Two coins, one behind the other: Loot.
+    loot: [
+      ["circle", { cx: "9", cy: "9", r: "6" }],
+      ["path", { d: "M17.6 10.4a6 6 0 1 1-7.2 7.2M8 7h1.5v4" }],
     ],
-    // A pouch tied at the neck: Loot.
-    loot: [["path", { d: "M9 3h6l-2 4h-2zM10 7c-4 3-6 6.5-6 9.5A3.5 3.5 0 0 0 7.5 20h9a3.5 3.5 0 0 0 3.5-3.5c0-3-2-6.5-6-9.5" }]],
     // A price tag with its hole: Prices.
     prices: [
       ["path", { d: "M3 4v7l10 10 8-8L11 3H4z" }],
@@ -75,24 +95,34 @@ export function icon(name: "session" | "loot" | "prices" | "chat" | "sees" | "se
       ["path", { d: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z" }],
       ["circle", { cx: "12", cy: "12", r: "3" }],
     ],
-    // A gear: eight teeth around a hole.
+    // Two sliders: Settings.
     settings: [
-      [
-        "path",
-        {
-          d: "M10.36 4.58L10.52 2.11L13.48 2.11L13.64 4.58A7.6 7.6 0 0 1 16.08 5.59L17.95 3.96L20.04 6.05L18.41 7.92A7.6 7.6 0 0 1 19.42 10.36L21.89 10.52L21.89 13.48L19.42 13.64A7.6 7.6 0 0 1 18.41 16.08L20.04 17.95L17.95 20.04L16.08 18.41A7.6 7.6 0 0 1 13.64 19.42L13.48 21.89L10.52 21.89L10.36 19.42A7.6 7.6 0 0 1 7.92 18.41L6.05 20.04L3.96 17.95L5.59 16.08A7.6 7.6 0 0 1 4.58 13.64L2.11 13.48L2.11 10.52L4.58 10.36A7.6 7.6 0 0 1 5.59 7.92L3.96 6.05L6.05 3.96L7.92 5.59A7.6 7.6 0 0 1 10.36 4.58Z",
-        },
-      ],
-      ["circle", { cx: "12", cy: "12", r: "3" }],
+      ["path", { d: "M4 7h8M16 7h4M4 17h3M11 17h9" }],
+      ["circle", { cx: "14", cy: "7", r: "2" }],
+      ["circle", { cx: "9", cy: "17", r: "2" }],
     ],
     reset: [["path", { d: "M4 12a8 8 0 1 0 2.3-5.7M4 4v4h4" }]],
-    // A flag on a pole: finish and keep (End).
-    end: [["path", { d: "M6 21V4M6 4h11l-2.5 4L17 12H6" }]],
+    // A cross: End the session (it's saved to Past sessions).
+    end: [["path", { d: "M6.5 6.5l11 11M17.5 6.5l-11 11" }]],
     // Two bars, and a play triangle: pause and resume the session.
     pause: [["path", { d: "M9 5v14M15 5v14" }]],
     resume: [["path", { d: "M8 5l11 7-11 7z" }]],
     // A bin with its lid: delete one row.
     delete: [["path", { d: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" }]],
+    // An open book: the session's bookkeeping.
+    book: [["path", { d: "M3 5.5h5.5A3.5 3.5 0 0 1 12 9v10.5a3 3 0 0 0-3-3H3zM21 5.5h-5.5A3.5 3.5 0 0 0 12 9v10.5a3 3 0 0 1 3-3h6z" }]],
+    // A chevron pointing down; turned up while its section is open.
+    chevron: [["path", { d: "M6 9l6 6 6-6" }]],
+    clock: [
+      ["circle", { cx: "12", cy: "12", r: "8.5" }],
+      ["path", { d: "M12 7.5V12l3 2" }],
+    ],
+    // A flask with its liquid line: Potions.
+    potion: [["path", { d: "M9 3h6M10 3v5.5L5.3 16.8A2.8 2.8 0 0 0 7.7 21h8.6a2.8 2.8 0 0 0 2.4-4.2L14 8.5V3M7.2 14h9.6" }]],
+    // An arrow up and to the right: on to the next level.
+    "level-up": [["path", { d: "M7 17L17 7M9 7h8v8" }]],
+    // A clock turning back: Past sessions.
+    history: [["path", { d: "M3.5 12a8.5 8.5 0 1 0 2.5-6M3.5 4v4h4M12 8v4l2.8 1.8" }]],
   };
   for (const [tag, attrs] of shapes[name]) {
     const shape = document.createElementNS(ns, tag);

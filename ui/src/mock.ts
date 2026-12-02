@@ -9,7 +9,8 @@
 // after a while), and `site` (a steady session for the website's pictures, on the game picture's
 // map: level 41, mesos every few kills, a Meat or a Lemon from the quick slots when HP or MP runs
 // low, loot sold at a shop once, no deaths; it reaches 39%, the game picture's EXP, about 47
-// minutes in), `updated` (an install set up before there was a choice of look: it shows Dark, and the
+// minutes in), `covered` (the bar read as its percent only, so the EXP to go is worked out from it,
+// with no kills; 30 seconds in, something covers the bar and nothing more is read), `updated` (an install set up before there was a choice of look: it shows Dark, and the
 // strip's one-time "brighter look" line offers Light), and `lookfail` (a look that can't be saved). The panel and the mini-HUD start in the Light look, or in
 // Dark with `&look=dark`.
 // The mini-HUD page (hud.html) takes `grind`, `paused`, `learning`, `blocked`, `site` (the summary
@@ -250,6 +251,9 @@ export function mockHost(scenario: string): Host {
     if (t < 4000) {
       return { ...base, state: "capturing", game, exp: null, unreadable: "learning", error: null, chat: "reading", calibration: "learning", hpMpState: "learning" };
     }
+    if (scenario === "covered" && t >= 30_000) {
+      return { ...base, state: "capturing", game, exp: null, unreadable: "no_text", error: null, chat: "reading", calibration: "confirmed" };
+    }
     const pctHundredths = Math.round((exp * 10_000) / NEEDED);
     return {
       ...base,
@@ -263,7 +267,7 @@ export function mockHost(scenario: string): Host {
       hpMpState: "reading",
       map: scenario === "loot" ? { key: lootMap(t) } : scenario === "site" ? { key: SITE_MAP } : null,
       game,
-      exp: { level, exp, expShown: true, pctHundredths, needed: NEEDED, confirmed: true },
+      exp: { level, exp, expShown: scenario !== "covered", pctHundredths, needed: NEEDED, confirmed: true },
       unreadable: null,
       error: null,
       calibration: "confirmed",
@@ -274,7 +278,7 @@ export function mockHost(scenario: string): Host {
     const s = status();
     for (const handler of statusHandlers) handler(s);
     // `idle`: the bar is read, but nothing is killed yet.
-    if (s.exp === null || scenario === "idle") return;
+    if (s.exp === null || scenario === "idle" || scenario === "covered") return;
     if (scenario === "site") {
       const slot = (index: number) => {
         const icon = index === 0 ? "meat" : "lemon";
@@ -568,14 +572,14 @@ function namePicture(name: string): GamePicture {
  * first gain.
  */
 export function mockHudHost(scenario: string): HudHost {
-  // 126,276 EXP to go at 43,412/hr: 2h 55m.
+  // 126,276 EXP to go at the session's 48,210/hr: 2h 37m.
   const grind: HudSummary = {
     expPerHour: 48_210,
     recentExpPerHour: 43_412,
     expGained: 96_420,
     level: 42,
     pctHundredths: 6462,
-    minutesToLevel: ((NEEDED - 230_640) / 43_412) * 60,
+    minutesToLevel: ((NEEDED - 230_640) / 48_210) * 60,
     lootPerHour: 21_480,
     potCostPerHour: 3_120,
   };
@@ -583,7 +587,7 @@ export function mockHudHost(scenario: string): HudHost {
     scenario === "grind" || scenario === "fullscreen-grind"
       ? grind
       : scenario === "paused"
-        ? { ...grind, recentExpPerHour: null, minutesToLevel: null, potCostPerHour: null, potsUncounted: true, paused: true, autoPaused: true }
+        ? { ...grind, recentExpPerHour: null, potCostPerHour: null, potsUncounted: true, paused: true, autoPaused: true }
         : null;
   const started = Date.now();
   const status = (): Status => {

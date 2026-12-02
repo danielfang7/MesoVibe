@@ -1,6 +1,7 @@
-/* MesoVibe panel styles. The design tokens (colors, spacing, radii, fonts and motion timings) are
-   defined in :root below, with the Dark look's colors after them. The fonts are bundled (the CSP
-   allows only 'self'); their OFL texts are in /fonts/licenses. */
+/* MesoVibe panel styles: the Session Focus design. The design tokens (colors, spacing, radii, fonts
+   and motion timings) are defined in :root below, with the Dark look's colors after them, then the
+   mini-HUD's forest colors, which it keeps in both looks. The fonts are bundled (the CSP allows only
+   'self'); their OFL texts are in /fonts/licenses. */
 
 @font-face {
   font-family: "Atkinson Hyperlegible Next";
@@ -15,65 +16,95 @@
   font-display: swap;
 }
 @font-face {
+  font-family: "Manrope";
+  src: url("/fonts/manrope.woff2") format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: "DM Mono";
+  src: url("/fonts/dm-mono-400.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "DM Mono";
+  src: url("/fonts/dm-mono-500.woff2") format("woff2");
+  font-weight: 500;
+  font-display: swap;
+}
+/* The price label's figures only: the label keeps the look it had. */
+@font-face {
   font-family: "Nunito";
   src: url("/fonts/nunito.woff2") format("woff2");
   font-weight: 700 900;
   font-display: swap;
 }
-@font-face {
-  font-family: "Pixelify Sans";
-  src: url("/fonts/pixelify-sans.woff2") format("woff2");
-  font-weight: 400 700;
-  font-display: swap;
-}
 
 /* Two looks: Light by default, Dark from Settings > Display. /look.js puts data-look on the page
-   before it's first drawn. The price label keeps the game tooltip's navy in both looks, and the
-   chat overlay copies the game's own chat (chat.html pins it to the Dark colors it always had).
-   Every text pair here is at least 4.5:1 and every bar and control edge at least 3:1
-   (scripts/theme-contrast.test.mjs). */
+   before it's first drawn. The mini-HUD keeps its dark forest card in both, the price label keeps
+   the game tooltip's navy, and the chat overlay copies the game's own chat (chat.html pins it to
+   the Dark colors it always had). Every text pair here is at least 4.5:1 and every bar and control
+   edge at least 3:1 (scripts/theme-contrast.test.mjs). */
 :root {
   color-scheme: light;
-  /* Views and the HUD's body on warm cream; the strip, rail, HUD band and inputs on pale sky. Never
-     pure white: easier on the eyes over a long session. */
-  --surface: #fff8ec;
-  --surface-raised: #eaf3fb;
-  --line: #d3dee8;
-  --control-border: #6f8297;
-  --text: #1b2a3a;
-  --text-muted: #4a5867;
-  /* Live, yours, the primary action and a price rise. */
-  --accent: #22702e;
-  --accent-hover: #2b7f38;
-  --accent-edge: #1a5523;
+  /* A warm, restrained panel: views on warm paper, the session strip on pale green, the recent
+     pace on pale blue-green, the rail a step off the paper. Never pure white. */
+  --surface: #fffdf7;
+  --surface-raised: #edf4f0;
+  --surface-pace: #eaf3f3;
+  --rail: #f6f8f3;
+  --line: #dce3df;
+  --line-soft: #e8ebe5;
+  --control-border: #6f8a80;
+  --text: #23343a;
+  --text-muted: #566669;
+  /* The primary teal: live, yours, the chosen thing and a price rise. */
+  --accent: #1f7773;
+  --accent-hover: #155c5a;
+  --accent-edge: #12504d;
   --on-accent: #ffffff;
-  /* Sky means EXP and green means mesos, on the hero figures only. */
-  --exp: #17609f;
-  --meso: #22702e;
-  --exp-bar: #1f75c0;
-  --bar-track: #dce8f3;
-  /* A warning (and a price fall), an error, and the pale bands behind them. */
+  /* Blue means EXP and green means mesos. */
+  --exp: #176887;
+  --meso: #2f7a55;
+  --expense: #9a4a2c;
+  --exp-bar: #2a7d93;
+  --bar-track: #d5e3e2;
+  --pace-rule: #70aaa3;
+  /* A warning (and a price fall), an error, a pause, and the pale bands behind them. */
   --warn: #8a5a00;
-  --warn-tint: #fff1d1;
+  --warn-tint: #fbefd5;
+  --paused: #b17d37;
   --danger: #a3362a;
   --danger-edge: #7a2219;
   --on-danger: #ffffff;
   --danger-tint: #fde4e1;
-  --match-tint: #ddf0da;
-  /* A secondary button: a small white control is not a glare surface. Its edge is the controls'
-     edge, a step lighter in the Dark look so it stays 3:1 on the raised fill. */
-  --button-fill: #ffffff;
-  --button-hover: #f3f8fc;
-  --button-edge: #6f8297;
+  --match-tint: #dcefe6;
+  --dot-halo: #dceee0;
+  --scroll-thumb: #c2cfc8;
+  /* Outlined buttons: a pale fill, a green edge at 3:1 and green words. */
+  --button-fill: #f9fcf8;
+  --button-hover: #e5f0e8;
+  --button-edge: #6e8e7b;
+  --button-text: #32634f;
   /* The check on a chosen chat color: every swatch is a bright color, in either look. */
   --swatch-check: #14231b;
-  --float-shadow: drop-shadow(0 2px 6px rgba(27, 42, 58, 0.2));
-  --backdrop: rgba(27, 42, 58, 0.4);
-  /* The mini-HUD over the game: a 2px navy edge and a solid shadow straight down, so the card
-     keeps its outline over snow, sky and grass alike. */
-  --hud-edge: #2e4a66;
-  --hud-edge-width: 2px;
-  --hud-shadow: drop-shadow(0 3px 0 rgba(27, 42, 58, 0.35));
+  --float-shadow: drop-shadow(0 2px 6px rgba(35, 52, 58, 0.18));
+  --backdrop: rgba(35, 52, 58, 0.4);
+
+  /* The mini-HUD over the game, the same in both looks: a dark forest card, apart from the light
+     panel, with a lighter edge that outlines it over a dark cave. */
+  --hud-surface: #243630;
+  --hud-text: #e1ebe3;
+  --hud-muted: #a3b5aa;
+  --hud-rule: #3c5047;
+  --hud-edge: #5b786a;
+  --hud-exp: #90cce4;
+  --hud-meso: #8dce9b;
+  --hud-warn: #f0c674;
+  --hud-warn-tint: #45391d;
+  --hud-danger: #f4a08f;
+  --hud-danger-tint: #4a2a25;
 
   /* The price label, the same in both looks: a step darker than the game's see-through tooltip it
      sits under, so it reads as the tooltip's last row. */
@@ -90,13 +121,12 @@
   --space-lg: 16px;
   --space-xl: 24px;
 
-  /* Chips, the level badge and boxes; buttons, inputs and other controls. */
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  /* The signature pixel-rounded corner on what floats (the mini-HUD, the price label, dialogs and
-     hints): a small staircase, 4px in on the first row, 2px on the second and 1px on the third
-     and fourth, the same at all four corners. A plain radius would cut off a focus ring, so
-     controls use --radius-md instead. */
+  /* Fine corners: the design is lines and bands, not rounded cards. */
+  --radius-sm: 2px;
+  --radius-md: 3px;
+  /* The pixel-rounded corner on what floats (the price label, dialogs and hints): a small
+     staircase, 4px in on the first row, 2px on the second and 1px on the third and fourth. A plain
+     radius would cut off a focus ring, so controls use --radius-md instead. */
   --pixel-round: polygon(
     4px 0, calc(100% - 4px) 0, calc(100% - 4px) 1px, calc(100% - 2px) 1px, calc(100% - 2px) 2px, calc(100% - 1px) 2px, calc(100% - 1px) 4px, 100% 4px,
     100% calc(100% - 4px), calc(100% - 1px) calc(100% - 4px), calc(100% - 1px) calc(100% - 2px), calc(100% - 2px) calc(100% - 2px), calc(100% - 2px) calc(100% - 1px), calc(100% - 4px) calc(100% - 1px), calc(100% - 4px) 100%,
@@ -104,22 +134,31 @@
     0 4px, 1px 4px, 1px 2px, 2px 2px, 2px 1px, 4px 1px
   );
 
+  /* Words and section labels. */
   --font-body: "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", system-ui, sans-serif;
-  /* Figures: Nunito's digits are all one width, so rates never jitter as they change. */
-  --font-num: "Nunito", var(--font-body);
+  /* Figures: Manrope with tabular digits, so rates never jitter as they change. */
+  --font-num: "Manrope", var(--font-body);
+  /* Small technical metadata: "CURRENT MAP", "5 min window". */
+  --font-meta: "DM Mono", ui-monospace, monospace;
+  /* Checksums, versions and What MesoVibe sees readouts: characters to compare. */
   --font-mono: "Atkinson Hyperlegible Mono", ui-monospace, monospace;
-  --font-pixel: "Pixelify Sans", var(--font-body);
+  /* The price label's figures, as they've always been. */
+  --font-label-num: "Nunito", var(--font-body);
 
   --micro: 80ms;
   --short: 160ms;
 }
 
-/* The Dark look: the colors MesoVibe had before the Light look, and the same roles. */
+/* The Dark look: the colors MesoVibe had before the Light look, in the same roles, with the
+   Session Focus bands and lines a shade off its ground. */
 :root[data-look="dark"] {
   color-scheme: dark;
   --surface: #1e1f1b;
   --surface-raised: #272822;
+  --surface-pace: #232a26;
+  --rail: #22231e;
   --line: #3a3b34;
+  --line-soft: #30312b;
   --control-border: #77756a;
   --text: #ece8dc;
   --text-muted: #a9a596;
@@ -129,27 +168,35 @@
   --on-accent: #14231b;
   --exp: #8ec9f2;
   --meso: #8cc5a8;
+  --expense: #f0a080;
   --exp-bar: #8ec9f2;
   --bar-track: #3a3b34;
+  --pace-rule: #5e957a;
   --warn: #e6b450;
   --warn-tint: #3a2f17;
+  --paused: #e6b450;
   --danger: #f08070;
   --danger-edge: #b85a4d;
   --on-danger: #2a0e0a;
   --danger-tint: #3d1f1b;
   --match-tint: #24302a;
-  --button-fill: #323329;
-  --button-hover: #3a3b31;
+  --dot-halo: #2c3a32;
+  --scroll-thumb: #4a4b43;
+  --button-fill: #2a2b25;
+  --button-hover: #33352d;
   --button-edge: #83817a;
+  --button-text: #d9e6dc;
   --float-shadow: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.35));
   --backdrop: rgba(0, 0, 0, 0.5);
-  --hud-edge: #3a3b34;
-  --hud-edge-width: 1px;
-  --hud-shadow: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.4));
 }
 
 * {
   box-sizing: border-box;
+}
+
+/* Hidden means hidden, whatever display a rule below gives the element. */
+[hidden] {
+  display: none !important;
 }
 
 html,
@@ -162,7 +209,7 @@ body {
 
 body {
   font-family: var(--font-body);
-  font-size: 16px;
+  font-size: 14px;
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
 }
@@ -173,6 +220,7 @@ body {
 
 h1,
 h2,
+h3,
 p,
 ul,
 dl {
@@ -192,7 +240,7 @@ dl {
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: var(--control-border) var(--line);
+  scrollbar-color: var(--scroll-thumb) transparent;
 }
 
 ::-webkit-scrollbar {
@@ -201,11 +249,11 @@ dl {
 }
 
 ::-webkit-scrollbar-track {
-  background: var(--line);
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--control-border);
+  background: var(--scroll-thumb);
   border-radius: 9999px;
 }
 
@@ -218,32 +266,42 @@ dl {
   font-variant-numeric: tabular-nums;
 }
 
-/* Checksums, version strings and What MesoVibe sees readouts: characters to compare, not figures. */
 .mono {
   font-family: var(--font-mono);
   font-weight: 400;
 }
 
-.label {
-  font-family: var(--font-pixel);
+/* Small technical metadata, in capitals: "CURRENT MAP", "RECENT PACE". */
+.meta {
+  font-family: var(--font-meta);
   font-weight: 500;
-  font-size: 13px;
-  letter-spacing: 0.02em;
+  font-size: 10px;
+  line-height: 1.35;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   color: var(--text-muted);
-  text-transform: none;
+}
+
+/* A label over a control or a value: quiet metadata, never shouted. */
+.label {
+  font-family: var(--font-meta);
+  font-weight: 500;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
 }
 
 .text.muted,
 .muted {
   color: var(--text-muted);
-  font-size: 14px;
+  font-size: 13px;
 }
 
 /* MARK: layout: the strip and one view, with the 48px rail on the outer edge. */
 
 .app {
   display: grid;
-  grid-template-columns: 1fr 48px;
+  grid-template-columns: minmax(0, 1fr) 48px;
   /* One row exactly the window's height. An automatic row grows to fit the tallest view, which
      made the whole page taller than the window and pushed the rail's last icons out of it,
      instead of the view scrolling. */
@@ -257,82 +315,193 @@ dl {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
 }
 
 .view {
+  /* Holds what's read by screen readers only, so nothing placed absolutely spills past the window
+     from below the fold and makes the page taller than the window. */
+  position: relative;
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: var(--space-lg);
+  padding: 0 var(--space-lg) var(--space-lg);
   display: flex;
   flex-direction: column;
   gap: var(--space-lg);
   outline: none;
 }
 
+.view:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 .block {
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
+  font-size: 13px;
 }
 
-/* A section's heading: larger than other labels and in full text color, so the view reads as its
-   sections. A line above each section after the first marks where it starts. */
-.block > h2.label {
-  font-size: 16px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
+/* A section's heading, under the view's divider title: bold words, with a fine rule between one
+   section and the next, so every view reads as the same instrument. */
+.block > h2.label,
+.block > h3.label {
+  margin-bottom: 2px;
+  font-family: var(--font-body);
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0;
   color: var(--text);
 }
 
-.view > .block + .block {
-  border-top: 1px solid var(--line);
-  padding-top: var(--space-lg);
+.view > .block + .block,
+.session-rest > .block,
+.prices-tab > .block + .block {
+  border-top: 1px solid var(--line-soft);
+  padding-top: 14px;
 }
+
+/* MARK: the divider headings: each view's title and the Session overview's two sections. */
+
+.splitter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  min-height: 40px;
+  border-bottom: 1px solid var(--line-soft);
+  flex: none;
+}
+
+.splitter-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--text);
+}
+
+.splitter-heading .icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+
+/* Hide details / Show details, the same on both sections, right-aligned with its chevron. */
+.splitter-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  min-height: 28px;
+  padding: 0 0 0 var(--space-sm);
+  font: inherit;
+  font-family: var(--font-body);
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--text-muted);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.splitter-toggle:hover {
+  color: var(--text);
+}
+
+.splitter-toggle .icon {
+  width: 14px;
+  height: 14px;
+  transition: transform var(--short) ease-out;
+}
+
+.splitter-toggle[aria-expanded="true"] .icon {
+  transform: rotate(180deg);
+}
+
+/* MARK: the rail: icons with their names under them, the current view marked in teal. */
 
 .rail {
   display: flex;
   flex-direction: column;
-  gap: var(--space-xs);
-  padding: var(--space-sm) 0;
-  background: var(--surface-raised);
+  gap: 2px;
+  padding: var(--space-xs) 0;
+  background: var(--rail);
   border-left: 1px solid var(--line);
-}
-
-.rail-spacer {
-  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .rail-item {
-  height: 44px;
-  margin: 0 var(--space-xs);
-  display: grid;
-  place-items: center;
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-height: 52px;
+  padding: 8px 2px 7px;
+  font: inherit;
+  font-family: var(--font-body);
+  font-size: 9px;
+  font-weight: 500;
+  line-height: 1.15;
+  text-align: center;
+  color: var(--text-muted);
   background: transparent;
   border: 0;
-  border-radius: var(--radius-md);
-  color: var(--text-muted);
   cursor: pointer;
-  position: relative;
+  transition:
+    background var(--short) ease-out,
+    color var(--short) ease-out;
+}
+
+.rail-item .icon {
+  width: 17px;
+  height: 17px;
+  stroke-width: 1.8;
+  flex: none;
+  color: var(--text);
+}
+
+.rail-label {
+  display: block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .rail-item:hover {
-  background: var(--surface);
+  background: var(--surface-raised);
   color: var(--text);
 }
 
 .rail-item[aria-current="page"] {
-  background: var(--surface);
-  color: var(--text);
+  background: var(--surface-pace);
+  color: var(--accent);
+}
+
+.rail-item[aria-current="page"] .icon {
+  color: var(--accent);
 }
 
 .rail-item[aria-current="page"]::before {
   content: "";
   position: absolute;
-  left: -4px;
-  top: 8px;
-  bottom: 8px;
+  left: 0;
+  top: 0;
+  bottom: 0;
   width: 2px;
   background: var(--accent);
+}
+
+.rail-item:focus-visible {
+  outline-offset: -2px;
 }
 
 .icon {
@@ -345,32 +514,40 @@ dl {
   stroke-linejoin: round;
 }
 
-/* MARK: the session strip */
+/* MARK: the session strip: the reading's status, then Pause, Reset and End, then any notice. */
 
 .strip {
+  flex: none;
   background: var(--surface-raised);
   border-bottom: 1px solid var(--line);
-  padding: var(--space-md) var(--space-lg);
+  padding: 11px var(--space-lg) 12px;
   display: flex;
   flex-direction: column;
-  gap: var(--space-sm);
+  gap: 10px;
+}
+
+.strip:focus-visible {
+  outline-offset: -2px;
 }
 
 .strip-status {
   display: flex;
   align-items: center;
   gap: var(--space-sm);
-  font-size: 14px;
-  font-weight: 500;
+  min-height: 20px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.35;
 }
 
 /* A problem puts a pale band of its color behind its words, across the strip's top; the words and
    the dot stay, so color is never the only sign. */
 .strip-status.warn,
 .strip-status.danger {
-  margin: calc(-1 * var(--space-md)) calc(-1 * var(--space-lg)) 0;
-  padding: var(--space-sm) var(--space-lg);
+  margin: -11px calc(-1 * var(--space-lg)) 0;
+  padding: 9px var(--space-lg);
   border-bottom: 1px solid var(--line);
+  font-weight: 500;
 }
 
 .strip-status.warn {
@@ -387,8 +564,9 @@ dl {
 }
 
 .dot {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
+  margin: 0 2px;
   border-radius: 9999px;
   background: var(--text-muted);
   flex: none;
@@ -396,6 +574,12 @@ dl {
 
 .dot.live {
   background: var(--accent);
+  box-shadow: 0 0 0 3px var(--dot-halo);
+}
+
+.dot.paused {
+  background: var(--paused);
+  box-shadow: 0 0 0 3px var(--warn-tint);
 }
 
 .dot.warn {
@@ -406,134 +590,55 @@ dl {
   background: var(--danger);
 }
 
-.strip-hero {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  min-height: 44px;
-}
-
-.strip-hero[hidden] {
-  display: none;
-}
-
-.hero-stack {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-/* In the narrowest panel a wide rate ("1.85M") puts "EXP/hr" under the number, so Pause, Reset and
-   End keep their room. */
-.hero {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  column-gap: var(--space-sm);
-}
-
-
-.hero.arrive {
-  animation: arrive 400ms ease-out both;
-}
-
-@keyframes arrive {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-}
-
-.number-hero {
-  font-weight: 800;
-  font-size: 32px;
-  letter-spacing: -0.01em;
-  line-height: 1.1;
-}
-
-.strip .number-hero {
-  color: var(--exp);
-}
-
-.hero-unit {
-  color: var(--text-muted);
-  font-size: 14px;
-}
-
-.hero[hidden] {
-  display: none;
-}
-
-.hero-empty:empty {
-  display: none;
-}
-
-.hero-empty {
-  flex: 1;
-  color: var(--text-muted);
-  font-size: 14px;
-}
-
-/* Pause, Reset and End stacked, the same width, quieter than the hero. */
+/* Pause, Reset and End: three equal outlined buttons in a row of their own. */
 .strip-actions {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-  flex: none;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
 }
 
 .strip-actions[hidden] {
   display: none;
 }
 
-.strip:focus-visible {
-  outline-offset: -2px;
-}
-
-.to-level {
-  font-size: 14px;
-  color: var(--text);
-  min-height: 1em;
-}
-
-.to-level:empty {
-  display: none;
-}
-
-.strip-progress {
-  display: flex;
+.action {
+  display: inline-flex;
   align-items: center;
-  gap: var(--space-sm);
-  font-size: 14px;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 0 var(--space-xs);
+  font: inherit;
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--button-text);
+  background: var(--button-fill);
+  border: 1px solid var(--button-edge);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition:
+    background var(--short) ease-out,
+    border-color var(--short) ease-out;
 }
 
-.strip-progress:empty {
-  display: none;
+.action .icon {
+  width: 13px;
+  height: 13px;
+  stroke-width: 2;
+  flex: none;
 }
 
-/* Before the first gain: "126,916 EXP to go" under the bar, the number as loud as the level. */
-.to-go {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-xs);
-  font-size: 14px;
+.action:hover:not(:disabled) {
+  background: var(--button-hover);
 }
 
-.to-go[hidden] {
-  display: none;
-}
-
-.to-go-unit {
+.action:disabled {
   color: var(--text-muted);
-}
-
-.strip.dim .number-hero,
-.strip.dim .strip-progress,
-.strip.dim .to-level,
-.strip.dim .to-go,
-.strip.paused .number-hero {
-  color: var(--text-muted);
+  border-color: var(--line);
+  cursor: default;
 }
 
 /* An empty row (no notice, no help) takes no room, so the strip ends at its last line. The notice
@@ -544,14 +649,14 @@ dl {
 }
 
 .strip > .notice:empty {
-  margin-top: calc(-1 * var(--space-sm));
+  margin-top: -10px;
 }
 
 .notice-body {
   display: flex;
   align-items: center;
   gap: var(--space-sm);
-  font-size: 14px;
+  font-size: 13px;
 }
 
 .notice-body span {
@@ -577,14 +682,552 @@ dl {
   padding: var(--space-xs) var(--space-sm);
   background: var(--danger-tint);
   border-radius: var(--radius-sm);
-  font-size: 14px;
+  font-size: 13px;
 }
 
 .help-body {
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
+  font-size: 13px;
+}
+
+/* MARK: the Session overview: the map, the recent pace, the session's rate, then its bookkeeping. */
+
+.overview[hidden],
+.overview-body[hidden],
+.books[hidden] {
+  display: none;
+}
+
+.overview-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.mapline {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 0 12px;
+}
+
+/* A ring with a dot: where you are. */
+.map-pin {
+  width: 13px;
+  height: 13px;
+  border-radius: 9999px;
+  border: 2px solid var(--pace-rule);
+  background: radial-gradient(circle, var(--accent) 0 2px, transparent 2.5px);
+}
+
+.map-name {
+  display: block;
+  margin-top: 2px;
   font-size: 14px;
+  line-height: 1.3;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.map-name.unknown {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.session-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-num);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.session-time .icon {
+  width: 13px;
+  height: 13px;
+}
+
+/* The recent pace: the one figure that earns the weight, on pale blue-green behind a fine rule. */
+.pace {
+  display: flex;
+  flex-direction: column;
+  padding: 14px 15px 15px;
+  background: var(--surface-pace);
+  border-left: 2px solid var(--pace-rule);
+}
+
+.pace-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px var(--space-sm);
+}
+
+.pace-label .meta,
+.eta-row .meta {
+  white-space: nowrap;
+}
+
+.pace-label .meta:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--accent);
+}
+
+.pace-label .meta:first-child::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--accent);
+}
+
+.pace-window {
+  text-transform: none;
+  letter-spacing: 0.02em;
+}
+
+/* A wide rate ("1.85M") puts "EXP / hr" under it in the narrowest panel. */
+.hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 10px;
+  margin-top: 10px;
+}
+
+.hero[hidden] {
+  display: none;
+}
+
+.hero.arrive {
+  animation: arrive 400ms ease-out both;
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+.number-hero {
+  font-weight: 700;
+  font-size: 32px;
+  letter-spacing: -0.01em;
+  line-height: 1.1;
+}
+
+/* The rate, its "k" the same size, weight and color as its digits. */
+.pace .number-hero {
+  font-size: clamp(40px, 14vw, 52px);
+  line-height: 1.05;
+  letter-spacing: -0.04em;
+  color: var(--exp);
+}
+
+.hero-unit {
+  font-family: var(--font-meta);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.hero-empty {
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.hero-empty:empty {
+  display: none;
+}
+
+.pace-stale {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--warn);
+}
+
+.pace-stale:empty {
+  display: none;
+}
+
+.eta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 6px var(--space-sm);
+  margin-top: 18px;
+}
+
+.eta-row[hidden] {
+  display: none;
+}
+
+/* The whole time to level in one size, weight and color: "1h 27m", never smaller minutes. */
+.eta {
+  display: block;
+  margin-top: 5px;
+  font-family: var(--font-num);
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.level-next {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-bottom: 3px;
+  font-family: var(--font-num);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+
+.level-next .icon {
+  width: 14px;
+  height: 14px;
+  color: var(--accent);
+}
+
+.level-next b {
+  font-weight: 700;
+  color: var(--text);
+}
+
+/* The EXP left to the next level, under the time to level. */
+.to-go {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px var(--space-sm);
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.to-go[hidden] {
+  display: none;
+}
+
+.to-go .number {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+/* The session as a whole: its rate and its EXP, quieter than the recent pace. */
+.overall {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  column-gap: 10px;
+  padding: 15px 0 14px;
+}
+
+.overall .meta {
+  white-space: nowrap;
+}
+
+.overall[hidden],
+.overall-extra[hidden] {
+  display: none;
+}
+
+.overall-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  color: var(--accent);
+  background: var(--surface-pace);
+}
+
+.overall-icon .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.overall strong {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 5px;
+  margin-top: 3px;
+  font-family: var(--font-num);
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.overall strong .unit {
+  font-family: var(--font-meta);
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.overall-divider {
+  width: 1px;
+  align-self: stretch;
+  background: var(--line);
+}
+
+.overall-extra {
+  margin: -6px 0 10px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.overview.dim .number-hero,
+.overview.dim .eta,
+.overview.dim .to-go .number,
+.overview.dim .overall strong,
+.overview.paused .number-hero {
+  color: var(--text-muted);
+}
+
+/* The bookkeeping: mesos in and out as a sum that reads top to bottom. */
+.books {
+  display: flex;
+  flex-direction: column;
+  padding-top: 6px;
+}
+
+.book-rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.book-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding: 7px 0;
+  font-size: 13px;
+}
+
+.book-row dd,
+.book-total dd {
+  margin: 0;
+  font-family: var(--font-num);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.book-row dd.gain,
+.book-total dd.gain {
+  color: var(--meso);
+}
+
+.book-row dd.cost,
+.book-total dd.cost {
+  color: var(--expense);
+}
+
+.book-row dd.unknown,
+.book-total dd.unknown {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.book-total {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-md);
+  margin-top: 4px;
+  padding: 11px 0 10px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.book-total dd {
+  font-size: 14px;
+}
+
+.book-foot {
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px var(--space-md);
+  padding: 9px 10px;
+  background: var(--surface-raised);
+}
+
+.book-foot > div {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-sm);
+}
+
+.book-foot .meta {
+  text-transform: none;
+  letter-spacing: 0.02em;
+}
+
+.book-foot .number {
+  font-size: 12px;
+}
+
+.book-foot .number.stale {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.books-empty {
+  padding: 8px 0 4px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.books-empty:empty {
+  display: none;
+}
+
+/* Mesos picked up gets old fast: after a couple of minutes, a quiet pulse asks for the inventory.
+   The text keeps its color, so it reads the same at every point of the pulse. */
+.book-remind {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 7px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--accent);
+  background: var(--surface-pace);
+  animation: remind 2.4s ease-in-out infinite;
+}
+
+.book-remind[hidden] {
+  display: none;
+}
+
+.book-remind::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: remind-dot 2.4s ease-in-out infinite;
+}
+
+@keyframes remind {
+  50% {
+    background-color: transparent;
+  }
+}
+
+@keyframes remind-dot {
+  50% {
+    opacity: 0.25;
+    transform: scale(0.7);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .book-remind,
+  .book-remind::before {
+    animation: none;
+  }
+}
+
+/* The narrowest panels: a little less inset, and the session rate's icon goes so its words keep one
+   line. */
+@media (max-width: 340px) {
+  .strip {
+    padding-left: var(--space-md);
+    padding-right: var(--space-md);
+  }
+
+  .strip-status.warn,
+  .strip-status.danger {
+    margin-left: calc(-1 * var(--space-md));
+    margin-right: calc(-1 * var(--space-md));
+    padding-left: var(--space-md);
+    padding-right: var(--space-md);
+  }
+
+  .view {
+    padding-left: var(--space-md);
+    padding-right: var(--space-md);
+  }
+
+  .pace {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .overall {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+
+  .overall-icon {
+    display: none;
+  }
+
+  .action {
+    gap: 4px;
+  }
+}
+
+/* The rest of the Session view under the overview: the tracker's notes and Past sessions. */
+.session-rest {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+}
+
+/* A plugin section with a divider heading (Past sessions): the heading carries its own rule, as
+   the overview's do, so no rule over it; folded, only the heading shows. */
+.session-rest > .block.divided,
+.view > .block.divided {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.block.divided {
+  gap: 0;
+}
+
+/* With the overview folded, its heading's rule already sets off what follows: no second rule. */
+.overview:has(> .overview-body[hidden]) + .session-rest > .block:first-child {
+  border-top: 0;
+}
+
+.block-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding-top: var(--space-sm);
+}
+
+.session-rest:empty {
+  display: none;
 }
 
 /* MARK: controls */
@@ -595,25 +1238,26 @@ dl {
   gap: var(--space-sm);
 }
 
-/* Chunky, like the website's: a solid fill on a 2px darker bottom edge. Pressed, a button sinks
-   1px onto a 1px edge. */
+/* Flat and outlined, like the session strip's: a teal fill for the one thing to do, a pale green
+   outline for the rest. */
 .button,
 .icon-button {
   font: inherit;
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 700;
   min-height: 32px;
   padding: 0 var(--space-md);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-sm);
   cursor: pointer;
   transition:
     background var(--micro) ease-out,
-    transform var(--micro) ease-out,
-    box-shadow var(--micro) ease-out;
+    border-color var(--micro) ease-out,
+    transform var(--micro) ease-out;
 }
 
 .button:active,
-.icon-button:active {
+.icon-button:active,
+.action:active:not(:disabled) {
   transform: translateY(1px);
 }
 
@@ -621,7 +1265,6 @@ dl {
   background: var(--accent);
   color: var(--on-accent);
   border: 1px solid var(--accent);
-  box-shadow: 0 2px 0 var(--accent-edge);
 }
 
 .button.primary:hover {
@@ -632,9 +1275,8 @@ dl {
 .button.secondary,
 .icon-button {
   background: var(--button-fill);
-  color: var(--text);
+  color: var(--button-text);
   border: 1px solid var(--button-edge);
-  box-shadow: 0 1px 0 var(--button-edge);
 }
 
 .button.secondary:hover,
@@ -646,25 +1288,19 @@ dl {
   background: var(--danger);
   color: var(--on-danger);
   border: 1px solid var(--danger);
-  box-shadow: 0 2px 0 var(--danger-edge);
 }
 
-.button.primary:active {
-  box-shadow: 0 1px 0 var(--accent-edge);
-}
-
-.button.danger:active {
-  box-shadow: 0 1px 0 var(--danger-edge);
-}
-
-.button.secondary:active,
-.icon-button:active {
-  box-shadow: none;
+.button:disabled {
+  color: var(--text-muted);
+  background: var(--button-fill);
+  border-color: var(--line);
+  cursor: default;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .button:active,
-  .icon-button:active {
+  .icon-button:active,
+  .action:active:not(:disabled) {
     transform: none;
   }
 }
@@ -682,7 +1318,7 @@ dl {
 
 .danger-link {
   font: inherit;
-  font-size: 14px;
+  font-size: 13px;
   align-self: flex-start;
   background: none;
   border: 0;
@@ -694,7 +1330,7 @@ dl {
 
 .switch {
   font: inherit;
-  font-size: 14px;
+  font-size: 13px;
   display: inline-flex;
   align-items: center;
   gap: var(--space-sm);
@@ -708,8 +1344,9 @@ dl {
 }
 
 .switch-track {
-  width: 32px;
-  height: 18px;
+  width: 30px;
+  height: 17px;
+  flex: none;
   border-radius: 9999px;
   border: 1px solid var(--control-border);
   background: var(--surface);
@@ -721,8 +1358,8 @@ dl {
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 12px;
-  height: 12px;
+  width: 11px;
+  height: 11px;
   border-radius: 9999px;
   background: var(--text-muted);
   transition: transform var(--short) ease-in-out;
@@ -735,7 +1372,7 @@ dl {
 
 .switch[aria-checked="true"] .switch-knob {
   background: var(--on-accent);
-  transform: translateX(14px);
+  transform: translateX(13px);
 }
 
 .switch:disabled {
@@ -775,7 +1412,7 @@ dl {
   top: calc(100% + var(--space-xs));
   left: 0;
   right: 0;
-  font-size: 14px;
+  font-size: 13px;
   /* The shadow sits outside the card's clipped corners. */
   filter: var(--float-shadow);
   /* The pointer goes through to the setting under it, whose own hint then takes over. */
@@ -792,7 +1429,7 @@ dl {
 
 .float-card {
   padding: var(--space-sm) var(--space-md);
-  background: var(--surface-raised);
+  background: var(--surface);
   clip-path: var(--pixel-round);
 }
 
@@ -815,8 +1452,8 @@ dl {
   gap: var(--space-sm);
 }
 
-/* On its own, a stat is its section's headline: the figure as big as the strip's rate, with its
-   label after it like the strip's "EXP/hr", or under it when the panel is too narrow for both. */
+/* On its own, a stat is its section's headline: the figure large, with its label after it, or
+   under it when the panel is too narrow for both. */
 .stat {
   display: flex;
   flex-wrap: wrap;
@@ -827,15 +1464,15 @@ dl {
 
 .stat-label {
   order: 1;
-  font-size: 14px;
+  font-family: var(--font-meta);
+  font-size: 11px;
   color: var(--text-muted);
 }
 
 .stat-value {
-  font-size: 32px;
-  font-weight: 800;
-  letter-spacing: -0.01em;
-  line-height: 1.1;
+  font-size: 26px;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -849,18 +1486,20 @@ dl {
 
 .stat-row .stat-label {
   order: 0;
-  font-size: 13px;
 }
 
 .stat-row .stat-value {
-  font-size: 16px;
-  font-weight: 700;
+  font-size: 15px;
   letter-spacing: normal;
   line-height: inherit;
 }
 
 .stat.accent .stat-value {
-  color: var(--accent);
+  color: var(--meso);
+}
+
+.stat.muted .stat-value {
+  color: var(--text-muted);
 }
 
 .progress-block {
@@ -873,20 +1512,15 @@ dl {
   display: flex;
   justify-content: space-between;
   gap: var(--space-sm);
-  font-size: 14px;
+  font-size: 13px;
 }
 
-/* The EXP bar: sky on a pale track with pixel-rounded ends, the percent beside it, never in it. */
+/* A thin bar, square-ended, the percent beside it and never in it. */
 .progress {
   flex: none;
-  height: 8px;
+  height: 4px;
   background: var(--bar-track);
-  clip-path: var(--pixel-round);
   overflow: hidden;
-}
-
-.strip .progress {
-  flex: 1;
 }
 
 .progress-fill {
@@ -897,8 +1531,8 @@ dl {
 .key-value {
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: var(--space-xs) var(--space-md);
-  font-size: 14px;
+  gap: 7px var(--space-md);
+  font-size: 13px;
 }
 
 .key-value dt {
@@ -913,7 +1547,7 @@ dl {
 .table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 14px;
+  font-size: 13px;
 }
 
 .table th,
@@ -923,15 +1557,24 @@ dl {
 
 .table th {
   text-align: left;
+  font-family: var(--font-meta);
+  font-size: 10px;
   font-weight: 500;
+  letter-spacing: 0.04em;
   color: var(--text-muted);
   border-bottom: 1px solid var(--line);
-  padding: var(--space-xs) 0;
+  padding: var(--space-xs) 0 6px;
 }
 
 .table td {
-  padding: var(--space-xs) 0;
-  border-bottom: 1px solid var(--line);
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line-soft);
+  vertical-align: top;
+}
+
+/* The section's rule under it takes the last row's place. */
+.table tbody tr:last-child td {
+  border-bottom: 0;
 }
 
 /* The first cell may wrap where its text allows, so four columns fit the 300px panel. */
@@ -942,6 +1585,7 @@ dl {
 /* A row's second line under its first cell, like a past session's levels. */
 .cell-detail {
   display: block;
+  font-size: 12px;
   color: var(--text-muted);
 }
 
@@ -989,8 +1633,8 @@ dl {
 }
 
 .row-action-button .icon {
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
 }
 
 /* Read by screen readers only. */
@@ -1005,12 +1649,12 @@ dl {
 
 .divider {
   border: 0;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--line-soft);
   margin: 0;
 }
 
 .state {
-  font-size: 14px;
+  font-size: 13px;
   color: var(--text-muted);
 }
 
@@ -1018,22 +1662,26 @@ dl {
   color: var(--text);
 }
 
+.state.partial {
+  padding-left: var(--space-sm);
+  border-left: 2px solid var(--warn);
+  color: var(--text);
+}
+
 .thumbnail {
   width: 100%;
   image-rendering: pixelated;
   border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
 }
 
+/* What MesoVibe sees: one reading per row, its name as metadata over its value, fine rules between. */
 .reading-box {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: var(--space-sm) var(--space-md);
-  background: var(--surface-raised);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  font-size: 14px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 13px;
 }
 
 /* MARK: dialogs */
@@ -1047,7 +1695,7 @@ dl {
   color: var(--text);
   border: 0;
   filter: var(--float-shadow);
-  font-size: 14px;
+  font-size: 13px;
 }
 
 .dialog .float-card {
@@ -1059,7 +1707,7 @@ dl {
 }
 
 .dialog h2 {
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 700;
   margin-bottom: var(--space-sm);
 }
@@ -1090,19 +1738,23 @@ dl {
 .segmented {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-xs);
+  gap: 6px;
 }
 
 .segment {
   font: inherit;
-  font-size: 14px;
+  font-size: 13px;
   min-height: 32px;
   padding: var(--space-xs) var(--space-sm);
   color: var(--text);
   background: var(--button-fill);
   border: 1px solid var(--button-edge);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-sm);
   cursor: pointer;
+}
+
+.segment:hover {
+  background: var(--button-hover);
 }
 
 /* MARK: the two-choice control ("Look: Light | Dark"): two joined segments, the chosen one filled.
@@ -1112,7 +1764,7 @@ dl {
   display: flex;
   align-items: center;
   gap: var(--space-md);
-  font-size: 14px;
+  font-size: 13px;
 }
 
 .two-choice {
@@ -1121,23 +1773,23 @@ dl {
 
 .choice {
   font: inherit;
-  font-size: 14px;
-  font-weight: 600;
-  min-height: 32px;
+  font-size: 13px;
+  font-weight: 700;
+  min-height: 30px;
   padding: 0 var(--space-md);
-  color: var(--text);
+  color: var(--button-text);
   background: var(--button-fill);
   border: 1px solid var(--button-edge);
   cursor: pointer;
 }
 
 .choice:first-child {
-  border-radius: var(--radius-md) 0 0 var(--radius-md);
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
 }
 
 .choice:last-child {
   border-left: 0;
-  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
 }
 
 .choice:hover {
@@ -1158,6 +1810,7 @@ dl {
 .segment[aria-checked="true"] {
   border-color: var(--accent);
   background: var(--match-tint);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 /* MARK: the Prices tab (prices.ts) */
@@ -1166,11 +1819,6 @@ dl {
   display: flex;
   flex-direction: column;
   gap: var(--space-lg);
-}
-
-.prices-tab > .block + .block {
-  border-top: 1px solid var(--line);
-  padding-top: var(--space-lg);
 }
 
 .prices-tab [hidden] {
@@ -1189,19 +1837,19 @@ dl {
 .world-toggle .segment {
   min-height: 28px;
   padding: 2px var(--space-sm);
-  font-size: 13px;
+  font-size: 12px;
 }
 
 .field {
   font: inherit;
-  font-size: 16px;
+  font-size: 14px;
   width: 100%;
   min-height: 36px;
-  padding: var(--space-xs) var(--space-sm);
+  padding: var(--space-xs) 10px;
   color: var(--text);
-  background: var(--surface-raised);
+  background: var(--surface);
   border: 1px solid var(--control-border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-sm);
 }
 
 .field:focus-visible {
@@ -1213,7 +1861,7 @@ dl {
 .price-list {
   display: flex;
   flex-direction: column;
-  font-size: 14px;
+  font-size: 13px;
 }
 
 .price-row {
@@ -1222,9 +1870,9 @@ dl {
   gap: var(--space-sm);
   align-items: baseline;
   width: 100%;
-  padding: var(--space-xs) 0;
+  padding: 7px 0;
   border: 0;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--line-soft);
   background: none;
   color: var(--text);
   font: inherit;
@@ -1237,8 +1885,12 @@ dl {
 }
 
 .price-head {
+  font-family: var(--font-meta);
+  font-size: 10px;
+  letter-spacing: 0.04em;
   color: var(--text-muted);
   font-weight: 500;
+  border-bottom-color: var(--line);
 }
 
 button.price-row,
@@ -1272,6 +1924,9 @@ button.price-row:hover,
   flex-direction: column;
   gap: var(--space-sm);
   margin-top: var(--space-xs);
+  padding: 14px 15px 15px;
+  background: var(--surface-pace);
+  border-left: 2px solid var(--pace-rule);
 }
 
 .price-main:empty {
@@ -1279,8 +1934,8 @@ button.price-row:hover,
 }
 
 .price-title {
-  font-size: 18px;
-  font-weight: 600;
+  font-size: 17px;
+  font-weight: 700;
   line-height: 1.3;
 }
 
@@ -1288,6 +1943,11 @@ button.price-row:hover,
   display: flex;
   align-items: baseline;
   gap: var(--space-xs);
+}
+
+.price-hero .number-hero {
+  color: var(--text);
+  letter-spacing: -0.03em;
 }
 
 .change-line .move {
@@ -1298,7 +1958,7 @@ button.price-row:hover,
 .link,
 .text-button {
   font: inherit;
-  font-size: 14px;
+  font-size: 13px;
   align-self: flex-start;
   background: none;
   border: 0;
@@ -1345,7 +2005,7 @@ button.price-row:hover,
 
 .chart-line {
   fill: none;
-  stroke: var(--text);
+  stroke: var(--exp);
   stroke-width: 1.5;
   stroke-linejoin: round;
   vector-effect: non-scaling-stroke;
@@ -1358,7 +2018,7 @@ button.price-row:hover,
 }
 
 .chart-dot {
-  stroke: var(--text);
+  stroke: var(--exp);
   stroke-width: 6;
   stroke-linecap: round;
   vector-effect: non-scaling-stroke;
@@ -1370,7 +2030,8 @@ button.price-row:hover,
 .chart-pointed {
   font-family: var(--font-num);
   font-weight: 700;
-  font-size: 13px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
   color: var(--text-muted);
 }
 
@@ -1379,7 +2040,7 @@ button.price-row:hover,
   position: absolute;
   left: 0;
   padding: 0 2px;
-  background: var(--surface);
+  background: var(--surface-pace);
 }
 
 .chart-high {
@@ -1399,7 +2060,7 @@ button.price-row:hover,
   min-height: 1.45em;
 }
 
-/* MARK: the mini-HUD (hud.html) */
+/* MARK: the mini-HUD (hud.html): a dark forest card over the game, in both looks. */
 
 /* The window is see-through: only the card shows over the game. */
 html.hud-page,
@@ -1408,20 +2069,19 @@ html.hud-page body {
   overflow: hidden;
 }
 
-/* Carries the card's shadow, outside its clipped corners: in the Light look a solid shadow 3px
-   straight down, in the Dark look today's soft one. */
+/* Carries the card's shadow, outside its edge. */
 .hud-frame {
   position: fixed;
   inset: 8px;
-  filter: var(--hud-shadow);
+  filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.35));
 }
 
-/* The card's edge along its pixel-rounded corners: 2px navy in the Light look, so the card keeps
-   its outline over a bright map, and the Dark look's 1px line. */
+/* The card's edge: a lighter forest line, so the card keeps its outline over a dark cave; over a
+   bright map the dark card itself stands out. */
 .hud-edge {
-  padding: var(--hud-edge-width);
+  padding: 1px;
   background: var(--hud-edge);
-  clip-path: var(--pixel-round);
+  border-radius: var(--radius-md);
 }
 
 /* As tall as what it shows: the window is sized for the tallest state, and the rest of it is
@@ -1429,41 +2089,82 @@ html.hud-page body {
 .hud {
   display: flex;
   flex-direction: column;
-  gap: var(--space-sm);
-  padding: 0 var(--space-md) 10px;
-  background: var(--surface);
-  clip-path: var(--pixel-round);
+  gap: 7px;
+  padding: 0 11px 10px;
+  color: var(--hud-text);
+  background: var(--hud-surface);
+  border-radius: 2px;
   cursor: default;
   user-select: none;
 }
 
-/* The status band across the card's top, on pale sky: MesoVibe's name while all is well, or what's
-   wrong in its place, always beside the dot. A problem tints the band. */
+/* The brand and the reading's status across the card's top, a rule under them. A problem tints the
+   band behind its words. */
 .hud-band {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-sm);
   min-width: 0;
-  margin: 0 calc(-1 * var(--space-md));
-  padding: 5px var(--space-md);
-  background: var(--surface-raised);
-  border-bottom: 1px solid var(--line);
-  font-size: 13px;
+  margin: 0 -11px;
+  padding: 5px 11px;
+  border-bottom: 1px solid var(--hud-rule);
+  border-radius: 2px 2px 0 0;
+  font-size: 12px;
   line-height: 16px;
 }
 
 .hud-band.warn {
-  background: var(--warn-tint);
+  background: var(--hud-warn-tint);
 }
 
 .hud-band.danger {
-  background: var(--danger-tint);
+  background: var(--hud-danger-tint);
 }
 
 .hud-brand {
-  font-family: var(--font-pixel);
-  font-weight: 600;
-  letter-spacing: 0.01em;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  font-family: var(--font-num);
+  font-weight: 700;
+  font-size: 12px;
+  color: var(--hud-text);
+}
+
+.hud-brand img {
+  width: 14px;
+  height: 14px;
+  image-rendering: pixelated;
+}
+
+.hud-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+.hud .dot {
+  margin: 0;
+  width: 6px;
+  height: 6px;
+  background: var(--hud-muted);
+  box-shadow: none;
+}
+
+.hud .dot.live {
+  background: var(--hud-meso);
+}
+
+.hud .dot.warn {
+  background: var(--hud-warn);
+}
+
+.hud .dot.danger {
+  background: var(--hud-danger);
 }
 
 .hud-note {
@@ -1471,59 +2172,82 @@ html.hud-page body {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  font-size: 11px;
+  color: var(--hud-text);
+}
+
+.hud-note.hud-live {
+  font-family: var(--font-meta);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--hud-muted);
 }
 
 .hud-note.warn {
-  color: var(--warn);
+  color: var(--hud-warn);
 }
 
 .hud-note.danger {
-  color: var(--danger);
+  color: var(--hud-danger);
 }
 
 .hud-note.idle {
-  color: var(--text-muted);
+  color: var(--hud-muted);
 }
 
 /* The level, its bar and the percent on one line; a tip (what to do) on its own line under it. */
 .hud-level {
   display: flex;
   align-items: center;
-  gap: var(--space-sm);
+  gap: 10px;
   height: 20px;
-  font-size: 13px;
+  font-size: 12px;
   line-height: 18px;
 }
 
 .hud-level .progress {
   flex: 1;
   min-width: 0;
+  height: 3px;
+  background: var(--hud-rule);
+}
+
+.hud-level .progress-fill {
+  background: var(--hud-meso);
 }
 
 .hud-lv {
-  padding: 0 6px;
-  background: var(--surface-raised);
-  border-radius: var(--radius-sm);
+  font-size: 13px;
   font-weight: 800;
+}
+
+.hud-pct {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--hud-muted);
 }
 
 .hud-tip {
   margin-top: -4px;
-  font-size: 13px;
+  font-size: 12px;
   line-height: 16px;
+  color: var(--hud-text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-/* Six figures in two rows of three, the columns sized to what they hold and spread across the
-   card: the hero row first (the rates players compare between maps, and the time to level), then
-   a quieter row. At 288px the widest ("999.9K", "99h 59m", "+808.8K") fit. */
+/* Six figures in two rows of three, the hero row first (the rates players compare between maps,
+   and the time to level) between fine rules, then a quieter row. At 288px the widest ("999.9K",
+   "99h 59m", "+808.8K") fit, and the card at its tallest (a tip and the potion hint) fits the
+   window (HUD_HEIGHT in app/src/dock.rs). */
 .hud-grid {
   display: grid;
-  grid-template-columns: repeat(3, auto);
-  justify-content: space-between;
-  column-gap: var(--space-sm);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px solid var(--hud-rule);
+  padding-top: 7px;
 }
 
 .hud-box {
@@ -1532,48 +2256,72 @@ html.hud-page body {
   min-width: 0;
 }
 
+.hud-box:nth-child(2),
+.hud-box:nth-child(3),
+.hud-box:nth-child(6),
+.hud-box:nth-child(7) {
+  padding-left: 9px;
+  border-left: 1px solid transparent;
+}
+
+.hud-box:nth-child(2),
+.hud-box:nth-child(3) {
+  border-left-color: var(--hud-rule);
+}
+
 .hud-rule {
   grid-column: 1 / -1;
-  margin: 6px 0;
-  border-top: 1px solid var(--line);
+  margin: 7px 0 6px;
+  border-top: 1px solid var(--hud-rule);
 }
 
 .hud-label,
 .hud-figure {
   white-space: nowrap;
+  overflow: hidden;
 }
 
 .hud-label {
-  font-size: 13px;
-  line-height: 16px;
-  color: var(--text-muted);
+  font-family: var(--font-meta);
+  font-size: 9px;
+  font-weight: 500;
+  line-height: 13px;
+  letter-spacing: 0.04em;
+  color: var(--hud-muted);
 }
 
 .hud-box.hero .hud-figure {
-  font-size: 22px;
-  font-weight: 800;
-  line-height: 28px;
+  margin-top: 1px;
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 23px;
+  letter-spacing: -0.03em;
+}
+
+.hud-box.quiet .hud-label {
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
 }
 
 .hud-box.quiet .hud-figure {
-  font-size: 16px;
+  font-size: 13px;
   font-weight: 700;
-  line-height: 20px;
+  line-height: 17px;
 }
 
 .hud-figure.exp {
-  color: var(--exp);
+  color: var(--hud-exp);
 }
 
 .hud-figure.meso {
-  color: var(--meso);
+  color: var(--hud-meso);
 }
 
 /* What to do in a figure's place, two short lines ("Add pet pots", "to quick slots"). */
 .hud-hint {
-  font-size: 13px;
-  line-height: 16px;
-  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 13px;
+  color: var(--hud-text);
 }
 
 .hud-hint > span {
@@ -1585,9 +2333,13 @@ html.hud-page body {
 .hud-figure.none,
 .hud-level .none,
 .hud.dim .hud-figure,
-.hud.dim .hud-level,
+.hud.dim .hud-lv,
 .hud.dim .hud-tip {
-  color: var(--text-muted);
+  color: var(--hud-muted);
+}
+
+.hud.dim .hud-level .progress-fill {
+  background: var(--hud-muted);
 }
 
 /* MARK: the Chat Hub */
@@ -1595,7 +2347,7 @@ html.hud-page body {
 .rail-badge {
   position: absolute;
   top: 4px;
-  right: 2px;
+  right: 5px;
   min-width: 16px;
   height: 16px;
   padding: 0 4px;
@@ -1604,7 +2356,7 @@ html.hud-page body {
   color: var(--on-accent);
   font-family: var(--font-num);
   font-weight: 800;
-  font-size: 11px;
+  font-size: 10px;
   line-height: 16px;
   text-align: center;
 }
@@ -1622,8 +2374,9 @@ html.hud-page body {
 
 .chat-tab {
   font: inherit;
-  font-size: 14px;
-  min-height: 36px;
+  font-size: 13px;
+  font-weight: 700;
+  min-height: 34px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1643,7 +2396,7 @@ html.hud-page body {
 }
 
 .chat-tab[aria-selected="true"] {
-  color: var(--text);
+  color: var(--accent);
   border-bottom-color: var(--accent);
 }
 
@@ -1655,7 +2408,7 @@ html.hud-page body {
   color: var(--on-accent);
   font-family: var(--font-num);
   font-weight: 800;
-  font-size: 11px;
+  font-size: 10px;
   line-height: 16px;
 }
 
@@ -1681,7 +2434,9 @@ html.hud-page body {
 .chat-time {
   flex: none;
   min-width: 8ch;
-  font-size: 11px;
+  font-family: var(--font-meta);
+  font-weight: 400;
+  font-size: 10px;
   line-height: 16px;
   color: var(--text-muted);
 }
@@ -1712,6 +2467,7 @@ html.hud-page body {
 .segment[aria-pressed="true"] {
   border-color: var(--accent);
   background: var(--match-tint);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .segmented.chat-picks,
@@ -1734,7 +2490,7 @@ html.hud-page body {
 }
 
 .chat-color-name {
-  font-size: 14px;
+  font-size: 13px;
 }
 
 .swatches {
@@ -1744,13 +2500,13 @@ html.hud-page body {
 }
 
 .swatch {
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   padding: 0;
   display: grid;
   place-items: center;
   font: inherit;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
   line-height: 1;
   /* Every swatch is a bright color, so its check is dark in either look. */
@@ -1935,7 +2691,7 @@ html.label-page body {
 }
 
 .label-price {
-  font-family: var(--font-num);
+  font-family: var(--font-label-num);
   font-weight: 700;
   font-size: 16px;
   color: var(--label-text);
@@ -1949,7 +2705,7 @@ html.label-page body {
 
 .label-move {
   margin-left: auto;
-  font-family: var(--font-num);
+  font-family: var(--font-label-num);
   font-weight: 700;
   font-size: 14px;
   color: var(--label-muted);

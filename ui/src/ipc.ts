@@ -211,7 +211,7 @@ export interface GamePicture {
 
 /** What the mini-HUD shows of the session: part of the panel's SessionSummary. */
 export interface HudSummary {
-  /** Session EXP per hour: the card shows the 5-minute rate, but this says the session has one. */
+  /** Session EXP per hour: the card's quieter row, and the rate its time to level is at. */
   expPerHour: number | null;
   /** EXP per hour over the last 5 minutes of play; null before a rate means anything, or with no
    * gain in those 5 minutes. Absent from an older panel. */
@@ -220,8 +220,8 @@ export interface HudSummary {
   expGained?: number;
   level: number | null;
   pctHundredths: number | null;
-  /** Minutes to the next level at the 5-minute rate, the rate the card shows; null when unknown or
-   * when that rate is 0. */
+  /** Minutes to the next level at the session's EXP per hour, as the panel shows it; null when
+   * unknown. */
   minutesToLevel: number | null;
   /** Mesos picked up per hour, from the meso totals read. */
   lootPerHour: number | null;
@@ -404,9 +404,9 @@ export function hudSummary(summary: SessionSummary): HudSummary {
     expGained: summary.expGained,
     level: whole(summary.level),
     pctHundredths: whole(summary.pctHundredths),
-    // The panel's time to level is at the session rate it shows; the card shows the 5-minute rate,
-    // so its time is at that one, and the two numbers on the card always agree.
-    minutesToLevel: summary.expToGo === null || recent === null || recent <= 0 ? null : (summary.expToGo / recent) * 60,
+    // At the session's EXP per hour, as in the panel, so the card and the panel always give the same
+    // time; a slow 5 minutes doesn't swing it.
+    minutesToLevel: summary.minutesToLevel,
     lootPerHour: summary.lootPerHour,
     closeOutBy: summary.closeOutBy,
     askForMesos: summary.askForMesos,
