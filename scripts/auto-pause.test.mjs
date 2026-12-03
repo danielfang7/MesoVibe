@@ -84,6 +84,22 @@ test("a minute with no EXP on the map pauses the session from the last kill, and
   assert.equal(summary(game.sent).activeMs, 135_000);
 });
 
+// The pause takes back the idle minute, so the 5-minute rate is again the one from the last kill,
+// and then stands still. Fails if it keeps sinking while paused, or the gains the window reaches
+// back to after the idle minute is taken back were already let go (a rate a fifth too low).
+test("a pause on its own keeps the 5-minute rate from the last kill, and it stands still", () => {
+  const game = session();
+  game.grind(400);
+  const atKill = summary(game.sent).recentExpPerHour;
+  game.idle(90);
+  assert.equal(summary(game.sent).autoPaused, true);
+  const paused = summary(game.sent).recentExpPerHour;
+  // Within one kill: the window now ends a kill's worth after the last one.
+  assert.ok(Math.abs(paused - atKill) <= 63 * 12, `${paused} paused, ${atKill} at the last kill`);
+  game.idle(10 * 60);
+  assert.equal(summary(game.sent).recentExpPerHour, paused);
+});
+
 // Left the grind map for a minute with no EXP: the session ends and is saved with its time and end
 // as of leaving, and the next kill starts a new one. Fails if the time off the map counts, the
 // session keeps running, or the next kill joins it.

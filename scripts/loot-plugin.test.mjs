@@ -1165,11 +1165,12 @@ test("another character after End adds nothing to the ended session", () => {
 
 // The mini-HUD asks for the inventory while the session has no total read, one a minute of play
 // old with no mesos/hr yet (the next total makes one), or only one older than 15 minutes, and only
-// from a host that reads the meso total. Fails if the ask is missing, outlives a fresh total, or
-// asks for a reading nothing makes.
+// from a host that reads the meso total; once a total is read, its asks are reminders. Fails if the
+// ask is missing, outlives a fresh total, asks for a reading nothing makes, or a reminder is worded
+// as the start of counting.
 test("the mini-HUD asks for the inventory with no total read, one ready for a second, or a stale one", () => {
   const reading = play({ seconds: 120 });
-  assert.equal(summary(reading.sent).askForMesos, true);
+  assert.deepEqual([summary(reading.sent).askForMesos, summary(reading.sent).mesosRead], [true, false], "the first ask starts the count");
   assert.deepEqual(lootLines(reading.sent).slice(0, 1), ["Open your inventory to start counting mesos."]);
   reading.send(total(1_000_000, reading.now));
   assert.equal(summary(reading.sent).askForMesos, false);
@@ -1178,6 +1179,7 @@ test("the mini-HUD asks for the inventory with no total read, one ready for a se
   assert.match(lootLines(reading.sent)[0], /Open your inventory again in a minute to see mesos\/hr\.$/);
   const ready = grind(reading, soon, 31);
   assert.equal(summary(reading.sent).askForMesos, true, "asks again once the next total makes mesos/hr");
+  assert.equal(summary(reading.sent).mesosRead, true, "a reminder, now a total is read");
   assert.match(lootLines(reading.sent)[0], /Open your inventory again now to see mesos\/hr\.$/);
   reading.send(total(1_010_000, ready));
   assert.notEqual(summary(reading.sent).lootPerHour, null);

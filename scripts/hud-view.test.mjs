@@ -56,11 +56,12 @@ test("the band says what's wrong first, then a pause, then learning or waiting, 
   assert.deepEqual(view(null, grind()).band, { text: null, tone: "idle" });
 });
 
-// Fails if the Full Screen fix, the sell-by time or the inventory ask goes missing, or one hides a
-// more urgent one.
+// Fails if the Full Screen fix, the sell-by time or the inventory ask goes missing, one hides a more
+// urgent one, or the ask after a total is read still says it starts the count.
 test("one tip under the level row: the problem's fix, then selling, then the inventory", () => {
   assert.equal(view(capturing(), grind()).tip, null);
-  assert.equal(view(capturing(), grind({ askForMesos: true })).tip, "Open inventory for mesos/hr");
+  assert.equal(view(capturing(), grind({ askForMesos: true })).tip, "Open inventory to start tracking meso rate");
+  assert.equal(view(capturing(), grind({ askForMesos: true, mesosRead: true })).tip, "Open inventory to show new meso rate");
   assert.equal(view(capturing(), grind({ askForMesos: true, closeOutBy: 1 })).tip, "Sell at a shop by 4:30 PM");
   const full = view(capturing({ fullScreen: true }), grind({ closeOutBy: 1 }), { fullScreenUnread: true });
   assert.equal(full.band.text, "Can't read Full Screen");

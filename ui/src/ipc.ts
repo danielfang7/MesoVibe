@@ -229,6 +229,8 @@ export interface HudSummary {
   closeOutBy?: number | null;
   /** Ask for the inventory: no meso total read this session, or only an old one; absent from an older panel. */
   askForMesos?: boolean;
+  /** A meso total was read this session, so the ask is a reminder; absent from an older panel. */
+  mesosRead?: boolean;
   /** The session is paused, by the player or on its own; absent from an older panel. */
   paused?: boolean;
   /** It paused on its own, after a minute with no EXP. */
@@ -410,6 +412,7 @@ export function hudSummary(summary: SessionSummary): HudSummary {
     lootPerHour: summary.lootPerHour,
     closeOutBy: summary.closeOutBy,
     askForMesos: summary.askForMesos,
+    mesosRead: summary.mesosRead ?? false,
     paused: summary.paused,
     autoPaused: summary.autoPaused,
     potCostPerHour: summary.potCostPerHour ?? null,

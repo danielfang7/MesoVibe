@@ -787,9 +787,9 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     full.close();
 
     // At the mini-HUD window's own size (app/src/dock.rs), every part sits inside the card and the
-    // widest figures and the potion hint fit their box. Fails if the window is too short for the
-    // card at its tallest (a tip and the potion hint at once), or a box is too narrow for
-    // "999.9K", "+808.8K", "99h 59m" or the hint's lines.
+    // widest figures, the longest tip and the potion hint fit their box. Fails if the window is too
+    // short for the card at its tallest (a tip and the potion hint at once), or a box is too narrow
+    // for "999.9K", "+808.8K", "99h 59m", the inventory ask or the hint's lines.
     const dock = readFileSync(join(REPO, "app", "src", "dock.rs"), "utf8");
     const [hudWidth, hudHeight] = ["HUD_WIDTH", "HUD_HEIGHT"].map((name) => Number(new RegExp(`const ${name}: f64 = ([\\d.]+);`).exec(dock)[1]));
     for (const scenario of ["grind", "fullscreen-grind", "paused"]) {
@@ -805,7 +805,10 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
         const widest = ["999.9K", "999.9K", "99h 59m", "999.9K", "+808.8K", "999.9K"];
         figures.forEach((figure, i) => (figure.textContent = widest[i]));
         document.querySelectorAll(".hud-label")[2].textContent = "To Lv 100";
-        if (document.querySelector(".hud-tip") && figures[5]) {
+        // The longest tip, the first ask for the inventory.
+        const tip = document.querySelector(".hud-tip");
+        if (tip) tip.textContent = "Open inventory to start tracking meso rate";
+        if (tip && figures[5]) {
           const hint = document.createElement("span");
           hint.className = "hud-hint";
           for (const line of ["Add pet pots", "to quick slots"]) hint.append(Object.assign(document.createElement("span"), { textContent: line }), " ");

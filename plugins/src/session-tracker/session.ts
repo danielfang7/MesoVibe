@@ -26,8 +26,14 @@ export interface Reading {
 
 /** The most a tick may add to time played: longer gaps are the computer sleeping, not play. */
 export const MAX_TICK_MS = 5_000;
-/** The window for the recent rate, which time to level uses. */
+/** The window for the recent rate: the last five minutes of play. */
 export const RECENT_MS = 5 * 60_000;
+/**
+ * How long a gain stays on the session's list, in play time: the window and as much again. A pause
+ * on its own takes back the idle minute before it, and the window then reaches that much further
+ * back, to gains that must still be there.
+ */
+export const RECENT_KEEP_MS = 2 * RECENT_MS;
 /** The shortest session time a rate is shown for, so the first gain isn't a silly number. */
 export const MIN_RATE_MS = 10_000;
 
@@ -41,8 +47,12 @@ export interface SessionState {
   startLevel: number | null;
   /** The last confirmed reading. */
   last: Reading | null;
-  /** Gains in the recent window: [time, amount]. */
-  recent: [number, number][];
+  /**
+   * Recent gains: [play time when gained (`activeMs`), amount, clock time when gained]. The recent
+   * rate's window runs on the play time, so it stands still while the session is paused or the
+   * game isn't seen; the clock time is how far apart kills really are.
+   */
+  recent: [number, number, number][];
   /** The last time the session's clock moved. */
   lastAtMs: number;
 }
@@ -104,7 +114,7 @@ export function advance(session: SessionState, atMs: number, capturing: boolean)
   const step = Math.max(0, atMs - session.lastAtMs);
   if (capturing && session.last !== null) session.activeMs += Math.min(step, MAX_TICK_MS);
   session.lastAtMs = Math.max(session.lastAtMs, atMs);
-  session.recent = session.recent.filter(([at]) => at > atMs - RECENT_MS);
+  session.recent = session.recent.filter(([at]) => at > session.activeMs - RECENT_KEEP_MS);
 }
 
 /** Applies a confirmed reading. Returns what it meant. */
@@ -113,7 +123,7 @@ export function observe(session: SessionState, reading: Reading, atMs: number): 
   switch (change.kind) {
     case "gain":
       session.expGained += change.amount;
-      session.recent.push([atMs, change.amount]);
+      session.recent.push([session.activeMs, change.amount, atMs]);
       if (change.levelUp) session.levelUps += 1;
       break;
     case "loss":
@@ -139,7 +149,8 @@ export function sessionRate(session: SessionState): number | null {
 export function recentRate(session: SessionState): number | null {
   const window = Math.min(RECENT_MS, session.activeMs);
   if (window < MIN_RATE_MS) return null;
-  const gained = session.recent.reduce((sum, [, amount]) => sum + amount, 0);
+  const from = session.activeMs - RECENT_MS;
+  const gained = session.recent.reduce((sum, [at, amount]) => (at > from ? sum + amount : sum), 0);
   if (gained <= 0) return null;
   return (gained * 3_600_000) / window;
 }

@@ -106,11 +106,11 @@ export function hudView({ status, summary, longDark, fullScreenUnread, stale, ti
               { text: null, tone: status === null || stale ? ("idle" as const) : ("live" as const) }
             : { text: "Earn more EXP to start", tone: "live" as const };
   // Under the level row, what the player can do: the problem's fix, then selling after End, then
-  // opening the inventory for a meso total, since players who never see the panel need these.
+  // opening the inventory for a meso total, since players who never see the panel need these. The
+  // first ask starts the count; once a total is read, each ask after it is for a new rate.
   const closeOutBy = summary?.closeOutBy ?? null;
-  const tip =
-    issue?.hint ??
-    (closeOutBy !== null ? `Sell at a shop by ${time(closeOutBy)}` : summary?.askForMesos ? "Open inventory for mesos/hr" : null);
+  const mesosAsk = summary?.mesosRead ? "Open inventory to show new meso rate" : "Open inventory to start tracking meso rate";
+  const tip = issue?.hint ?? (closeOutBy !== null ? `Sell at a shop by ${time(closeOutBy)}` : summary?.askForMesos ? mesosAsk : null);
   // The panel may not have shared a summary yet; the engine's own reading has the level meanwhile.
   const reading = status?.exp?.confirmed ? status.exp : null;
   const recent = summary?.recentExpPerHour ?? null;

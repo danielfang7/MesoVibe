@@ -66,6 +66,7 @@ import {
   minutesToLevel,
   newSession,
   observe,
+  RECENT_MS,
   recentRate,
   sessionRate,
 } from "./session.js";
@@ -237,11 +238,13 @@ function readingOf(event: { level: number | null; exp: number; pct_hundredths: n
 
 /**
  * About one kill's worth of play: the shorter middle gap between the gains of the last five
- * minutes, at most AUTO_MS. A pause keeps it after the last gain, so a player who kills a slow mob
+ * minutes of play, at most AUTO_MS. A pause keeps it after the last gain, so a player who kills a slow mob
  * a minute apart isn't left with EXP and no time.
  */
-function killTime(recent: [number, number][]): number {
-  const times = recent.map(([at]) => at);
+function killTime(session: Session): number {
+  const from = session.activeMs - RECENT_MS;
+  // By the clock: a pause between slow kills stops the play clock, but not the wait between them.
+  const times = session.recent.filter(([played]) => played > from).map(([, , at]) => at);
   const gaps = times
     .slice(1)
     .map((at, i) => at - (times[i] ?? at))
@@ -345,6 +348,7 @@ function summary(session: Session, atMs: number, extras: StripExtras): SessionSu
     canPause: session.expGained > 0 || session.paused === true,
     closeOutBy: extras.closeOutBy,
     askForMesos: extras.askForMesos,
+    mesosRead: (session.lg?.b ?? null) !== null,
     potCostPerHour: extras.potCostPerHour,
     potsUncounted: extras.potsUncounted,
     levelUps: session.levelUps,
@@ -789,7 +793,7 @@ definePlugin({
     /** The stretch since the running session's last gain; null before one, or after End or Reset. */
     let quiet: Quiet | null = null;
     /** Starts the stretch afresh from now, on the map the player is on. */
-    const quietFrom = (atMs: number): Quiet => ({ map, atMs, ms: 0, played: 0, steps: [], keepMs: killTime(session.recent), left: null });
+    const quietFrom = (atMs: number): Quiet => ({ map, atMs, ms: 0, played: 0, steps: [], keepMs: killTime(session), left: null });
 
     /** Saves when `gapMs` has passed since the last save (0: now). */
     const persist = (atMs: number, gapMs = SAVE_EVERY_MS) => {
@@ -1079,6 +1083,8 @@ definePlugin({
             const lead = Math.min(session.activeMs, LEAD_MS);
             session.startedAtMs = atMs - lead;
             session.activeMs = lead;
+            // The gain was timed on the play clock before it restarted: it's the restarted clock's now.
+            session.recent = session.recent.map(([, amount, at]) => [lead, amount, at]);
             session.startLevel = before?.level ?? event.level;
             session.expLost = 0;
             // The lead is no potion time: a potion drunk before the first gain isn't the session's,
