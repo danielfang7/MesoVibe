@@ -86,6 +86,10 @@
   --spot: #8cc5a8;
   --spot-ground: #243630;
 
+  /* The header: the board's color, a little see-through, so what scrolls under it shows faintly. */
+  --header-h: 64px;
+  --header-ground: rgba(240, 241, 233, 0.86);
+
   --font-body: "Atkinson Hyperlegible Next", system-ui, sans-serif;
   --font-display: "Manrope", var(--font-body);
   --font-meta: "DM Mono", ui-monospace, monospace;
@@ -123,6 +127,7 @@
     --warn-edge: #e6b450;
     --select: #2c3a32;
     --pace-rule: #5e957a;
+    --header-ground: rgba(25, 26, 22, 0.86);
   }
 }
 
@@ -152,7 +157,17 @@
 
 html {
   -webkit-text-size-adjust: 100%;
-  scroll-padding-top: 16px;
+  /* A link to a part of the page lands it below the header, not under it. */
+  scroll-padding-top: calc(var(--header-h) + 16px);
+  /* Room for a scroll bar even on a page too short to need one, so nothing shifts sideways between
+     the home page and the Docs, or between Docs pages. */
+  scrollbar-gutter: stable;
+}
+
+/* Moving between the home page and the Docs: the pages fade into each other under a header that
+   stays put. Each page turns this on in its own head; this sets how long the fade takes. */
+::view-transition-group(*) {
+  animation-duration: 160ms;
 }
 
 body {
@@ -251,12 +266,13 @@ a:hover {
   white-space: nowrap;
 }
 
-/* First in the page for keyboard users; shows only when focused. */
+/* First in the page for keyboard users; shows only when focused, over the header and the Docs'
+   folded-out menu. */
 .skip-link {
   position: absolute;
   top: 8px;
   left: 8px;
-  z-index: 10;
+  z-index: 50;
   padding: 8px 14px;
   border-radius: 6px;
   background: var(--ink-action);
@@ -272,16 +288,44 @@ a:hover {
   outline-color: var(--on-ink);
 }
 
-/* Header. It wraps (links under the name) when a large text size leaves no room for both. */
+/* Header, the same on the home page and the Docs. It stays at the top while the page scrolls, as a
+   frosted strip of the board's color under a fine line: at the top of the home page it reads as part
+   of the board, and further down the page shows through it softly. Its contents line up with the
+   page's column. Links drop out on narrow screens rather than wrap, so it keeps its height. */
 
 .site-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  height: var(--header-h);
+  border-bottom: 1px solid var(--line);
+  background: var(--header-ground);
+  -webkit-backdrop-filter: blur(16px) saturate(1.5);
+  backdrop-filter: blur(16px) saturate(1.5);
+  color: var(--text);
+  /* Held in place, not faded, when the visitor moves to the other page. */
+  view-transition-name: site-header;
+}
+/* Solid where the page behind can't be blurred, or the visitor asks for less transparency. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .site-header {
+    background: var(--board);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .site-header {
+    background: var(--board);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+.site-header-inner {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px 32px;
-  min-height: 72px;
-  padding-block: 12px;
+  gap: 12px;
+  height: 100%;
 }
 
 .brand {
@@ -300,15 +344,15 @@ a:hover {
 .wordmark {
   font-family: var(--font-display);
   font-weight: 700;
-  font-size: 1.375rem;
+  font-size: 1.25rem;
   letter-spacing: -0.03em;
+  white-space: nowrap;
 }
 
 .header-links {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 4px 28px;
+  gap: 24px;
 }
 .header-link,
 .header-link:visited {
@@ -320,10 +364,18 @@ a:hover {
   font-weight: 700;
   font-size: 1rem;
   text-decoration: none;
+  white-space: nowrap;
 }
 .header-link:hover {
   text-decoration: underline;
   text-decoration-thickness: 2px;
+}
+/* The page the visitor is on: a short teal rule under its name, as the Docs' sidebar marks it. */
+.header-link[aria-current="page"] {
+  text-decoration: underline;
+  text-decoration-color: var(--action);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.4em;
 }
 
 /* Buttons: a flat teal fill inside a darker edge, fine corners, no shadow. */
@@ -384,9 +436,6 @@ a:hover {
     radial-gradient(ellipse at 80% 46%, var(--board-glow), transparent 42%),
     var(--board);
   color: var(--text);
-}
-.board .site-header {
-  border-bottom: 1px solid var(--line);
 }
 
 /* Hero: text on the left, MesoVibe's own output on the right, running to the window's edge. */
@@ -930,9 +979,7 @@ h1 {
   :root {
     --gutter: 16px;
   }
-  .site-header {
-    min-height: 64px;
-  }
+  /* Phones can't run MesoVibe; the home page shows them a note in place of the downloads. */
   .header-download {
     display: none;
   }
@@ -974,6 +1021,13 @@ h1 {
   }
   .chat-row {
     margin-top: 48px;
+  }
+}
+
+/* The smallest phones: GitHub, which the page links again further down, makes room for the name. */
+@media (max-width: 359px) {
+  .header-github {
+    display: none;
   }
 }
 

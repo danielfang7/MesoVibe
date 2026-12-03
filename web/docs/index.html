@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <!-- Fades between this page and the home page, as in the home page's head. -->
+  <style>@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }</style>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>MesoVibe Docs</title>
   <meta name="description" content="How to set up MesoVibe on Windows or a Mac, and how its EXP, loot, price, potion and chat features work.">
@@ -11,8 +13,8 @@
   <meta property="og:title" content="MesoVibe Docs">
   <meta property="og:description" content="Setup and feature guides for MesoVibe, the read-only companion for MapleStory Classic World.">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#edf4f0" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#272822" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f0f1e9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#191a16" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="../favicon.svg" type="image/svg+xml">
   <link rel="preload" href="../fonts/atkinson-hyperlegible-next.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="../fonts/manrope.woff2" as="font" type="font/woff2" crossorigin>
@@ -20,6 +22,9 @@
   <link rel="stylesheet" href="../docs.css">
   <!-- Runs before the page draws, so it shows one page at a time from the start. -->
   <script src="../docs.js"></script>
+  <!-- The first paint waits until the whole page has arrived, so docs.js can pick the page to show
+       before it's drawn and a fade in from the home page never shows an empty column. -->
+  <link rel="expect" href="#search" blocking="render">
 </head>
 <body class="docs">
   <a class="skip-link" href="#main">Skip to content</a>
@@ -48,25 +53,26 @@
     <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17h.01"/></symbol>
   </svg>
 
-  <header class="docs-top">
-    <a class="brand" href="/" aria-label="MesoVibe home">
-      <img class="mark" src="../favicon.svg" alt="" width="32" height="32">
-      <span class="wordmark">MesoVibe</span>
-    </a>
-    <span class="docs-badge">Docs</span>
-    <button type="button" class="search-open" aria-haspopup="dialog" aria-controls="search">
-      <svg class="i"><use href="#i-search"/></svg>
-      <span class="search-open-text">Search the docs…</span>
-      <kbd class="search-key" aria-hidden="true">/</kbd>
-    </button>
-    <nav class="docs-top-links" aria-label="Site">
-      <a class="header-link" href="/">Home</a>
-      <a class="header-link" href="https://github.com/danielfang7/MesoVibe">GitHub</a>
-      <a class="button primary button-small" href="#setup">
-        <svg class="i"><use href="#i-download"/></svg>
-        Download
+  <!-- The home page's header, with the Docs' name and search added. -->
+  <header class="site-header">
+    <div class="site-header-inner wrap">
+      <a class="brand" href="/" aria-label="MesoVibe home">
+        <img class="mark" src="../favicon.svg" alt="" width="32" height="32">
+        <span class="wordmark">MesoVibe</span>
       </a>
-    </nav>
+      <span class="docs-badge">Docs</span>
+      <button type="button" class="search-open" aria-haspopup="dialog" aria-controls="search">
+        <svg class="i"><use href="#i-search"/></svg>
+        <span class="search-open-text">Search the docs…</span>
+        <kbd class="search-key" aria-hidden="true">/</kbd>
+      </button>
+      <nav class="header-links" aria-label="Site">
+        <a class="header-link" href="/docs/" aria-current="page">Docs</a>
+        <a class="header-link" href="/#faq">FAQ</a>
+        <a class="header-link header-github" href="https://github.com/danielfang7/MesoVibe">GitHub</a>
+        <a class="button button-small header-download" href="#setup">Download</a>
+      </nav>
+    </div>
   </header>
 
   <!-- On narrow screens the sidebar folds away behind this bar. -->

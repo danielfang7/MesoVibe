@@ -1,11 +1,9 @@
 /* The Docs page (docs/index.html): a sidebar of pages, one page at a time in the middle, and the
-   page's headings on the right. It loads after style.css and uses its colors, fonts and buttons:
-   the top bar sits on the app's pale green strip, and the rest on warm paper, which turns graphite
-   under a dark system setting. Without scripts, every page shows one after another. */
+   page's headings on the right. It loads after style.css and uses its colors, fonts, buttons and
+   header (with the Docs' name and search added here); the rest sits on warm paper, which turns
+   graphite under a dark system setting. Without scripts, every page shows one after another. */
 
 :root {
-  --top-h: 64px;
-
   /* Colors only the Docs use. Each has a dark value below. */
   --nav-hover: #edf4f0;
   --nav-current: #eaf3f3;
@@ -32,16 +30,11 @@
 }
 
 html {
-  scroll-padding-top: calc(var(--top-h) + 24px);
+  scroll-padding-top: calc(var(--header-h) + 24px);
 }
 
 body.docs {
   background: var(--page);
-}
-
-/* Over the sticky top bar and the folded-out menu, so it can be seen when it has focus. */
-.skip-link {
-  z-index: 50;
 }
 
 .sprite {
@@ -77,25 +70,8 @@ kbd,
   line-height: 1.5;
 }
 
-/* Top bar, on the app's pale green strip: the name, the search box in the middle, links and the
-   download on the right. */
-
-.docs-top {
-  position: sticky;
-  top: 0;
-  z-index: 20;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  height: var(--top-h);
-  padding: 0 24px;
-  border-bottom: 1px solid var(--line);
-  background: var(--band);
-  color: var(--text);
-}
-.docs-top .wordmark {
-  font-size: 1.25rem;
-}
+/* Added to the header (style.css): the Docs' name after the site's, and the search box in the
+   middle. */
 
 /* "Docs" after the name, set off by a thin rule rather than a tag. */
 .docs-badge {
@@ -147,12 +123,6 @@ html:not(.js) .search-open {
   visibility: hidden;
 }
 
-.docs-top-links {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-}
-
 .button-small .i {
   width: 18px;
   height: 18px;
@@ -162,12 +132,13 @@ html:not(.js) .search-open {
   display: none;
 }
 
-/* The three columns. */
+/* The three columns, as wide as the header's, so the sidebar lines up under the name and the
+   headings column under the download. */
 
 .docs-shell {
   display: grid;
   grid-template-columns: 272px minmax(0, 1fr) 232px;
-  max-width: 1440px;
+  max-width: calc(var(--content) + 2 * var(--gutter));
   margin: 0 auto;
 }
 
@@ -175,9 +146,9 @@ html:not(.js) .search-open {
 
 .docs-nav {
   position: sticky;
-  top: var(--top-h);
+  top: var(--header-h);
   align-self: start;
-  height: calc(100vh - var(--top-h));
+  height: calc(100vh - var(--header-h));
   overflow-y: auto;
   padding: 28px 16px 48px 24px;
   overscroll-behavior: contain;
@@ -732,9 +703,9 @@ html:not(.js) .doc-page + .doc-page {
 
 .docs-toc {
   position: sticky;
-  top: var(--top-h);
+  top: var(--header-h);
   align-self: start;
-  max-height: calc(100vh - var(--top-h));
+  max-height: calc(100vh - var(--header-h));
   overflow-y: auto;
   padding: 48px 24px 40px 8px;
 }
@@ -883,9 +854,10 @@ html:not(.js) .doc-page + .doc-page {
 
 @media (max-width: 860px) {
   html {
-    scroll-padding-top: calc(var(--top-h) + 48px + 16px);
+    scroll-padding-top: calc(var(--header-h) + 48px + 16px);
   }
-  .docs-top-links .header-link {
+  /* The header keeps the Docs' name, the search and the download; the sidebar links home. */
+  .header-links .header-link {
     display: none;
   }
   .search-open {
@@ -910,7 +882,7 @@ html:not(.js) .doc-page + .doc-page {
   }
   .js .docs-subbar {
     position: sticky;
-    top: var(--top-h);
+    top: var(--header-h);
     z-index: 15;
     display: flex;
     align-items: center;
@@ -998,14 +970,15 @@ html:not(.js) .doc-page + .doc-page {
   }
 }
 
-@media (max-width: 560px) {
-  .docs-top {
-    gap: 8px;
-    padding: 0 16px;
-  }
-  .docs-top-links .button {
+/* On a phone the download goes too (style.css), and with it the links' row, so the search sits at
+   the header's edge. */
+@media (max-width: 599px) {
+  .header-links {
     display: none;
   }
+}
+
+@media (max-width: 560px) {
   .docs-main {
     padding: 28px 16px 48px;
     font-size: 1rem;

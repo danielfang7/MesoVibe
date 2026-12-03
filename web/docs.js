@@ -6,7 +6,11 @@
 // Set before the page draws, so it never flashes every page at once.
 document.documentElement.classList.add("js");
 
-document.addEventListener("DOMContentLoaded", function () {
+let started = false;
+
+function start() {
+  if (started) return;
+  started = true;
   const pages = Array.from(document.querySelectorAll(".doc-page"));
   if (pages.length === 0) return;
   const nav = document.getElementById("docs-nav");
@@ -440,4 +444,13 @@ document.addEventListener("DOMContentLoaded", function () {
 
   window.addEventListener("hashchange", route);
   route();
+}
+
+// It starts once the whole page has arrived (DOMContentLoaded). The browser can draw its first frame
+// a moment before that, so where it announces that frame (pagereveal), the page is picked there
+// instead: the first frame, and the fade in from the home page, then show it, not an empty column.
+// Only once the search box, the last thing on the page, is in: before that, pages may be missing.
+window.addEventListener("pagereveal", function () {
+  if (document.querySelector("#search .search-empty")) start();
 });
+document.addEventListener("DOMContentLoaded", start);
