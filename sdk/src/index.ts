@@ -209,6 +209,14 @@ export interface SessionSummary {
    */
   askForMesos: boolean;
   /**
+   * A meso total was read for this session (since any change of character), so asking for the
+   * inventory again is a reminder for a new mesos/hr, not the start of counting: the mini-HUD
+   * words its ask by it.
+   *
+   * @experimental May change before the meso total is read.
+   */
+  mesosRead?: boolean;
+  /**
    * Mesos spent on potions per hour, while potions are counted and some were; null before a
    * minute of counting, with none counted, or where they can't be.
    *

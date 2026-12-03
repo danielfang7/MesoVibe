@@ -284,6 +284,41 @@ test("Pause stops time and EXP, and Resume counts only what's gained after it", 
   assert.equal(summary().activeMs, activeMs + 1_000);
 });
 
+// A paused session's figures stand still, the 5-minute rate with the rest, however long the pause.
+// Fails if any of them keeps moving: the 5-minute rate used to sink as its gains aged by the clock.
+test("every figure stands still while the session is paused", () => {
+  const { send, sent, now } = grind();
+  const figures = () => {
+    const { expPerHour, recentExpPerHour, minutesToLevel, activeMs, lootPerHour, potCostPerHour, expGained } = last(sent, "summary").summary;
+    return { expPerHour, recentExpPerHour, minutesToLevel, activeMs, lootPerHour, potCostPerHour, expGained };
+  };
+  send({ type: "action", action: "pause", atMs: now });
+  const before = figures();
+  assert.ok(before.recentExpPerHour > 0);
+  for (let s = 1; s <= 10 * 60; s++) send({ type: "tick", atMs: now + s * 1000 });
+  assert.deepEqual(figures(), before);
+});
+
+// A session's clock starts again at its first gain, and that gain is timed on the new clock. Fails
+// if it's timed on the old one: after a long wait it would stay in the 5-minute rate long after
+// five minutes of play.
+test("the first gain leaves the 5-minute rate after five minutes of play, however long the wait before it", () => {
+  const { send, sent } = run();
+  const t0 = 1_800_000_000_000;
+  send({ type: "start", saved: null, atMs: t0, capture: "capturing" });
+  send(exp(230_000, t0));
+  let t = t0;
+  for (let s = 1; s <= 10 * 60; s++) send({ type: "tick", atMs: (t = t0 + s * 1000) });
+  let value = 240_000;
+  send(exp(value, t));
+  for (let s = 1; s <= 6 * 60; s++) {
+    send({ type: "tick", atMs: (t += 1000) });
+    if (s % 10 === 0) send(exp((value += 63), t));
+  }
+  // The 30 gains of 63 in the last five minutes, without the first gain's 10,000.
+  assert.equal(last(sent, "summary").summary.recentExpPerHour, 63 * 30 * 12);
+});
+
 // Fails if Pause is offered before the session starts, End or Reset leave the next session paused,
 // or a level-up while paused loses the session's start level.
 test("Pause waits for the first gain, a level-up while paused keeps the levels, and End starts unpaused", () => {

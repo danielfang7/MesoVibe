@@ -108,6 +108,10 @@ pub struct Summary {
     /// mini-HUD asks for the inventory.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ask_for_mesos: bool,
+    /// A meso total was read this session, so the ask for the inventory is a reminder for a new
+    /// mesos/hr rather than the start of counting; absent from an older panel.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mesos_read: bool,
     /// The session is paused, by the player or on its own: the mini-HUD says so and dims.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub paused: bool,
@@ -1518,6 +1522,7 @@ mod tests {
         assert_eq!(older.recent_exp_per_hour, None);
         assert_eq!(older.exp_gained, 0.0);
         assert!(!older.ask_for_mesos);
+        assert!(!older.mesos_read);
         assert!(!older.paused);
         assert_eq!(older.pot_cost_per_hour, None);
         assert_eq!(older.level, Some(42));
@@ -1532,6 +1537,7 @@ mod tests {
             "lootPerHour": 21480.0,
             "closeOutBy": 1800000000000.0,
             "askForMesos": true,
+            "mesosRead": true,
             "potCostPerHour": null,
             "paused": true,
             "autoPaused": true,
@@ -1539,7 +1545,7 @@ mod tests {
         });
         let summary: Summary = serde_json::from_value(asking.clone()).unwrap();
         assert_eq!(summary.close_out_by, Some(1_800_000_000_000.0));
-        assert!(summary.ask_for_mesos);
+        assert!(summary.ask_for_mesos && summary.mesos_read);
         assert!(summary.paused && summary.auto_paused && summary.pots_uncounted);
         latest.set(Some(summary));
         assert_eq!(serde_json::to_value(latest.get()).unwrap(), asking);

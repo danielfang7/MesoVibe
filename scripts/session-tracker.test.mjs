@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import {
   MAX_TICK_MS,
   MIN_RATE_MS,
+  RECENT_KEEP_MS,
   RECENT_MS,
   advance,
   compare,
@@ -125,7 +126,23 @@ test("the recent rate covers the last five minutes, and time to level uses the s
   assert.ok(rate < recent, "the two rates differ here");
   const minutes = minutesToLevel(session);
   assert.ok(Math.abs(minutes - ((NEEDED_42 - exp) / rate) * 60) < 1e-6, "the session rate, as the strip shows");
-  assert.ok(session.recent.every(([t]) => t > session.lastAtMs - RECENT_MS));
+  assert.ok(session.recent.every(([t]) => t > session.activeMs - RECENT_KEEP_MS), "older gains are let go");
+});
+
+// Paused, or with the game out of sight, the session's clock stops and so must the 5-minute rate.
+// Fails if gains drop out of the window by the wall clock, so the rate sinks while nothing plays.
+test("the recent rate stands still while the session's clock does", () => {
+  const steps = [[0, at(42, 200_000)]];
+  let exp = 200_000;
+  for (let i = 0; i < 30; i++) steps.push([10, at(42, (exp += 63))]);
+  const { session, now } = play(steps);
+  const before = recentRate(session);
+  assert.ok(before > 0);
+  for (let s = 1; s <= 20 * 60; s++) advance(session, now + s * 1000, false);
+  assert.equal(recentRate(session), before, "20 minutes later, nothing played");
+  // Play again: the window moves on from where it stopped.
+  for (let s = 1; s <= RECENT_MS / 1000; s++) advance(session, now + 20 * 60_000 + s * 1000, true);
+  assert.equal(recentRate(session), null, "five minutes of play with no gain empty it");
 });
 
 test("a finished session keeps its totals, and an empty one isn't kept", () => {
