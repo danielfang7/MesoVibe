@@ -1813,8 +1813,10 @@ test("the website", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHRO
       assert.deepEqual(seen["/docs/"], seen["/"], `the Docs at ${width}px`);
       assert.deepEqual(seen["/donate/"], seen["/"], `Donate at ${width}px`);
     }
+    // 305px is a 320px window on a desktop that draws a 15px scrollbar, as Windows does, so this
+    // fails here too and not only on such machines.
     for (const path of ["/", "/donate/"]) {
-      for (const width of [320, 390]) {
+      for (const width of [305, 320, 390]) {
         const page = await browser.open(`${origin}${path}`, { width, height: 700, reducedMotion: true });
         await page.until(`document.readyState === "complete" && document.fonts.status === "loaded"`, `${path} at ${width}px`);
         const inner = `document.querySelector(".site-header-inner")`;

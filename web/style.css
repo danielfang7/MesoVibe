@@ -1026,7 +1026,7 @@ h1 {
   }
   /* Phones can't run MesoVibe; the home page shows them a note in place of the downloads. GitHub,
      linked again under the downloads and in the footer, makes room for Donate, and the links close
-     up a little so Docs, FAQ and Donate fit beside the name on the smallest phones. */
+     up a little so Docs, FAQ and Donate fit beside the name. */
   .header-download,
   .header-github {
     display: none;
@@ -1072,6 +1072,15 @@ h1 {
   }
   .chat-row {
     margin-top: 48px;
+  }
+}
+
+/* The smallest screens: FAQ, further down the home page, makes room for the name. Below 360px the
+   three links need all but a few pixels of a 320px phone, and a desktop window that narrow loses
+   15px more to its scrollbar. */
+@media (max-width: 359px) {
+  .header-faq {
+    display: none;
   }
 }
 
