@@ -9,7 +9,7 @@ import { join } from "node:path";
 
 const WEB = fileURLToPath(new URL("../web/", import.meta.url));
 const REPO = fileURLToPath(new URL("../", import.meta.url));
-const PAGES = ["index.html", "docs/index.html"];
+const PAGES = ["index.html", "docs/index.html", "donate/index.html"];
 const STYLES = ["style.css", "docs.css"];
 
 /** A path on the site itself, not a link elsewhere, an in-page anchor or inline data. */
@@ -129,6 +129,15 @@ test("every download link names one of the two files each release uploads", () =
     return !(path.startsWith("latest/download/") && stable.has(path.slice("latest/download/".length)));
   });
   assert.deepEqual(wrong, []);
+});
+
+// Fails when a Donate amount holds a test-mode link, where no real payment goes through, or the
+// same link as another amount, which would charge the wrong amount.
+test("each Donate amount opens its own live Stripe payment link", () => {
+  const links = [...read("donate/index.html").matchAll(/\sdata-donate="[^"]*"\s+href="([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(links.length > 0, "the Donate page has its buttons");
+  for (const link of links) assert.match(link, /^https:\/\/buy\.stripe\.com\/(?!test_)[A-Za-z0-9]+$/);
+  assert.equal(new Set(links).size, links.length, "each amount has its own link");
 });
 
 /** A WebP file's pixel size, read from its header (lossy VP8, lossless VP8L or extended VP8X). */

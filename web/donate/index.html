@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <!-- Fades between this page and the others, as in the home page's head. -->
+  <style>@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }</style>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Donate to MesoVibe</title>
+  <meta name="description" content="MesoVibe is free, with no ads, and open source. A donation helps pay for what it costs to make.">
+  <link rel="canonical" href="https://mesovibe.com/donate/">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://mesovibe.com/donate/">
+  <meta property="og:title" content="Donate to MesoVibe">
+  <meta property="og:description" content="MesoVibe is free and open source. A donation helps pay for what it costs to make.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f0f1e9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#191a16" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="../fonts/manrope.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../fonts/atkinson-hyperlegible-next.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <!-- The home page's header, so it stays put when a visitor moves between the pages. -->
+  <header class="site-header">
+    <div class="site-header-inner wrap">
+      <a class="brand" href="/" aria-label="MesoVibe home">
+        <img class="mark" src="../favicon.svg" alt="" width="32" height="32">
+        <span class="wordmark">MesoVibe</span>
+      </a>
+      <nav class="header-links" aria-label="Site">
+        <a class="header-link" href="/docs/">Docs</a>
+        <a class="header-link" href="/#faq">FAQ</a>
+        <a class="header-link header-github" href="https://github.com/danielfang7/MesoVibe">GitHub</a>
+        <a class="header-link" href="/donate/" aria-current="page">Donate</a>
+        <a class="button button-small header-download" href="/#download">Download</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <div class="board">
+      <section class="donate-hero wrap" aria-labelledby="donate-title">
+        <p class="eyebrow">Free and open source</p>
+        <h1 id="donate-title">Support MesoVibe</h1>
+        <p class="lede">MesoVibe is free, has no ads and locks nothing away. If it's made your grind better, you can chip in toward what it costs to make.</p>
+        <!-- One Stripe payment link per amount. Stripe hosts the checkout and emails the receipt, so
+             this site never handles a payment. -->
+        <div class="donate-action">
+          <p class="donate-label" id="donate-label">Donate once</p>
+          <div class="donate-amounts" role="group" aria-labelledby="donate-label">
+            <a class="button" data-donate="1" href="https://buy.stripe.com/fZufZhbiNbri2eZanK3F601">$1</a>
+            <a class="button" data-donate="3" href="https://buy.stripe.com/6oU14ncmR66Y8DnbrO3F600">$3</a>
+            <a class="button" data-donate="10" href="https://buy.stripe.com/aFa28rfz3dzq4n73Zm3F602">$10</a>
+            <a class="button" data-donate="100" href="https://buy.stripe.com/9B614n86B52U7zj67u3F603">$100</a>
+          </div>
+        </div>
+        <p class="donate-note">Each amount, in US dollars, opens Stripe's checkout, and Stripe emails your receipt. MesoVibe never sees your card. A donation is a one-time payment and doesn't unlock anything: everyone gets the same MesoVibe. MesoVibe isn't a charity, so donations aren't tax-deductible.</p>
+      </section>
+    </div>
+
+    <section class="band" aria-label="Where donations go, and other ways to help">
+      <div class="wrap donate-columns">
+        <div>
+          <h2>Where it goes</h2>
+          <ul class="points">
+            <li>The Apple developer membership that lets a Mac open MesoVibe without a warning.</li>
+            <li>The website, and the price service behind the price label.</li>
+            <li>Time to keep MesoVibe reading the game as it changes.</li>
+          </ul>
+        </div>
+        <div>
+          <h2>Other ways to help</h2>
+          <ul class="points">
+            <li><a href="https://github.com/danielfang7/MesoVibe/issues/new/choose">Report a bug</a>, or something MesoVibe misreads.</li>
+            <li>Star <a href="https://github.com/danielfang7/MesoVibe">MesoVibe on GitHub</a>.</li>
+            <li>Tell your party and guild about it.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="ink site-footer">
+    <div class="wrap">
+      <p>Free, with no ads, and open source under the <a href="https://github.com/danielfang7/MesoVibe/blob/main/LICENSE">BSD-2-Clause license</a>. <a href="/docs/">Docs</a> · <a href="https://github.com/danielfang7/MesoVibe">GitHub</a></p>
+      <p>Not affiliated with or endorsed by Nexon. MapleStory is a trademark of Nexon.</p>
+    </div>
+  </footer>
+</body>
+</html>

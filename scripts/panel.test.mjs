@@ -1780,9 +1780,9 @@ test("the website", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHRO
   // Fails when a change breaks a WCAG A or AA rule the checker can see on either page, in either
   // color scheme, on a wide screen or a phone: a missing label or name, low contrast, a broken
   // landmark or heading order.
-  await t.test("both pages pass the accessibility checker in both color schemes, wide and narrow", async () => {
+  await t.test("every page passes the accessibility checker in both color schemes, wide and narrow", async () => {
     const axe = readFileSync(join(REPO, "node_modules", "axe-core", "axe.min.js"), "utf8");
-    for (const path of ["/", "/docs/"]) {
+    for (const path of ["/", "/docs/", "/donate/"]) {
       for (const scheme of ["light", "dark"]) {
         for (const width of [1440, 390]) {
           const page = await browser.open(`${origin}${path}`, { width, height: 900, scheme, reducedMotion: true });
@@ -1796,13 +1796,13 @@ test("the website", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHRO
     }
   });
 
-  // Fails if the header jumps between the two pages, scrolls away or overflows a small phone, or the
+  // Fails if the header jumps between the pages, scrolls away or overflows a small phone, or the
   // Docs fade in before picking the page to show, flashing an empty column.
-  await t.test("the header stays put between the home page and the Docs, and on top as they scroll", async () => {
+  await t.test("the header stays put between the home page, the Docs and Donate, and on top as they scroll", async () => {
     const layout = `[".site-header", ".site-header .brand", ...[...document.querySelectorAll(".header-links > *")].map((_, i) => ".header-links > :nth-child(" + (i + 1) + ")")].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return s + " " + [r.x, r.y, r.width, r.height].map(Math.round).join(","); })`;
     for (const width of [1512, 1100]) {
       const seen = {};
-      for (const path of ["/", "/docs/"]) {
+      for (const path of ["/", "/docs/", "/donate/"]) {
         const page = await browser.open(`${origin}${path}`, { width, height: 800, reducedMotion: true });
         await page.until(`document.readyState === "complete" && document.fonts.status === "loaded"`, `${path} at ${width}px`);
         seen[path] = await page.evaluate(layout);
@@ -1810,14 +1810,17 @@ test("the website", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHRO
         assert.equal(await page.evaluate(`document.querySelector(".site-header").getBoundingClientRect().top`), 0, `${path} at ${width}px: the header stays on top`);
         await page.close();
       }
-      assert.deepEqual(seen["/docs/"], seen["/"], `at ${width}px`);
+      assert.deepEqual(seen["/docs/"], seen["/"], `the Docs at ${width}px`);
+      assert.deepEqual(seen["/donate/"], seen["/"], `Donate at ${width}px`);
     }
-    for (const width of [320, 390]) {
-      const page = await browser.open(`${origin}/`, { width, height: 700, reducedMotion: true });
-      await page.until(`document.readyState === "complete" && document.fonts.status === "loaded"`, `the home page at ${width}px`);
-      const inner = `document.querySelector(".site-header-inner")`;
-      assert.ok(await page.evaluate(`${inner}.scrollWidth <= ${inner}.clientWidth`), `the home page's header fits at ${width}px`);
-      await page.close();
+    for (const path of ["/", "/donate/"]) {
+      for (const width of [320, 390]) {
+        const page = await browser.open(`${origin}${path}`, { width, height: 700, reducedMotion: true });
+        await page.until(`document.readyState === "complete" && document.fonts.status === "loaded"`, `${path} at ${width}px`);
+        const inner = `document.querySelector(".site-header-inner")`;
+        assert.ok(await page.evaluate(`${inner}.scrollWidth <= ${inner}.clientWidth`), `${path}: the header fits at ${width}px`);
+        await page.close();
+      }
     }
 
     // What each page shows in the first frame it draws, where a fade from the other page lands.
