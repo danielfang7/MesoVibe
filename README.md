@@ -1,12 +1,10 @@
-<p align="center"><img src="app/icons/128x128@2x.png" alt="MesoVibe" width="96" height="96"></p>
+![MesoVibe](app/icons/128x128@2x.png)
 
-# MesoVibe [![CI](https://github.com/danielfang7/MesoVibe/actions/workflows/ci.yml/badge.svg)](https://github.com/danielfang7/MesoVibe/actions/workflows/ci.yml) [![Latest release](https://img.shields.io/github/v/release/danielfang7/MesoVibe)](https://github.com/danielfang7/MesoVibe/releases/latest)
+# MesoVibe ![CI](https://github.com/danielfang7/MesoVibe/actions/workflows/ci.yml/badge.svg) ![Latest release](https://img.shields.io/github/v/release/danielfang7/MesoVibe)
 
 MesoVibe is a free, open-source companion for MapleStory Classic World. It reads the game window the way a stream viewer sees it and shows your EXP per hour, time to level, the mesos you pick up and what shops pay for your loot, what you spend on potions, your sessions map by map and your chat, in a panel beside the game or a small overlay on it.
 
 A session pauses on its own after a minute with no EXP, from your last kill, and your next kill picks it up again. Leave the map and gain no EXP for a minute, and it ends from when you left, so a session you forgot to end doesn't count the time after it. You can turn this off in Settings.
-
-MesoVibe opens in a bright Light look made to sit beside the game. Settings > Display has a Dark look for late nights; the price label keeps the game tooltip's navy in both.
 
 ## Download
 
