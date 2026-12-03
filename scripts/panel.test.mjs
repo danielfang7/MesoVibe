@@ -1827,6 +1827,9 @@ test("the website", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHRO
     const init = `addEventListener("pagereveal", (e) => requestAnimationFrame(() => sessionStorage.setItem("frame:" + location.pathname, (e.viewTransition ? "fade " : "no fade ") + (document.querySelector(".doc-page.current")?.id ?? "-"))));`;
     const page = await browser.open(`${origin}/`, { width: 1280, height: 800, reducedMotion: false, init });
     await page.until(`document.readyState === "complete"`, "the home page");
+    // Chrome skips the fade when the click comes before the page's first frame, sooner than any
+    // visitor could click, so wait for that frame.
+    await page.until(`sessionStorage.getItem("frame:/")`, "the home page's first frame");
     await page.evaluate(`sessionStorage.clear()`);
     await page.evaluate(`document.querySelector('.header-links a[href="/docs/"]').click()`);
     await page.until(`location.pathname === "/docs/" && document.readyState === "complete"`, "the Docs");
