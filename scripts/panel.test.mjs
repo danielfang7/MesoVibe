@@ -1795,4 +1795,45 @@ test("the website", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHRO
       }
     }
   });
+
+  // Fails if the header jumps between the two pages, scrolls away or overflows a small phone, or the
+  // Docs fade in before picking the page to show, flashing an empty column.
+  await t.test("the header stays put between the home page and the Docs, and on top as they scroll", async () => {
+    const layout = `[".site-header", ".site-header .brand", ...[...document.querySelectorAll(".header-links > *")].map((_, i) => ".header-links > :nth-child(" + (i + 1) + ")")].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return s + " " + [r.x, r.y, r.width, r.height].map(Math.round).join(","); })`;
+    for (const width of [1512, 1100]) {
+      const seen = {};
+      for (const path of ["/", "/docs/"]) {
+        const page = await browser.open(`${origin}${path}`, { width, height: 800, reducedMotion: true });
+        await page.until(`document.readyState === "complete" && document.fonts.status === "loaded"`, `${path} at ${width}px`);
+        seen[path] = await page.evaluate(layout);
+        await page.evaluate(`window.scrollTo(0, 1500)`);
+        assert.equal(await page.evaluate(`document.querySelector(".site-header").getBoundingClientRect().top`), 0, `${path} at ${width}px: the header stays on top`);
+        await page.close();
+      }
+      assert.deepEqual(seen["/docs/"], seen["/"], `at ${width}px`);
+    }
+    for (const width of [320, 390]) {
+      const page = await browser.open(`${origin}/`, { width, height: 700, reducedMotion: true });
+      await page.until(`document.readyState === "complete" && document.fonts.status === "loaded"`, `the home page at ${width}px`);
+      const inner = `document.querySelector(".site-header-inner")`;
+      assert.ok(await page.evaluate(`${inner}.scrollWidth <= ${inner}.clientWidth`), `the home page's header fits at ${width}px`);
+      await page.close();
+    }
+
+    // What each page shows in the first frame it draws, where a fade from the other page lands.
+    const init = `addEventListener("pagereveal", (e) => requestAnimationFrame(() => sessionStorage.setItem("frame:" + location.pathname, (e.viewTransition ? "fade " : "no fade ") + (document.querySelector(".doc-page.current")?.id ?? "-"))));`;
+    const page = await browser.open(`${origin}/`, { width: 1280, height: 800, reducedMotion: false, init });
+    await page.until(`document.readyState === "complete"`, "the home page");
+    await page.evaluate(`sessionStorage.clear()`);
+    await page.evaluate(`document.querySelector('.header-links a[href="/docs/"]').click()`);
+    await page.until(`location.pathname === "/docs/" && document.readyState === "complete"`, "the Docs");
+    await page.until(`sessionStorage.getItem("frame:/docs/")`, "the Docs' first frame");
+    assert.equal(await page.evaluate(`sessionStorage.getItem("frame:/docs/")`), "fade introduction");
+    await page.evaluate(`document.querySelector('.header-links a[href="/#faq"]').click()`);
+    await page.until(`location.pathname === "/" && document.readyState === "complete"`, "the home page again");
+    await page.until(`sessionStorage.getItem("frame:/")`, "the home page's first frame");
+    assert.equal(await page.evaluate(`sessionStorage.getItem("frame:/")`), "fade -");
+    assert.deepEqual(page.errors, []);
+    await page.close();
+  });
 });

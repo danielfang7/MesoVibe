@@ -2,6 +2,10 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <!-- Fades between this page and the Docs (see style.css). Here rather than in style.css: Chrome
+       cancels the fade if it styles the page before the stylesheet arrives. Browsers without it,
+       and visitors who ask for less motion, just change pages. -->
+  <style>@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }</style>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>MesoVibe: your MapleStory Classic World companion</title>
   <meta name="description" content="Free, open-source companion for MapleStory Classic World. EXP per hour, Free Market prices under item tooltips from Cozy Markets, and your mesos and profit per hour. It only reads your screen and never touches the game.">
@@ -17,6 +21,9 @@
   <link rel="preload" href="fonts/manrope.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/atkinson-hyperlegible-next.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
+  <!-- The first paint waits until the whole hero has arrived, so a fade in from the Docs never shows
+       it half drawn. Browsers without this draw as usual. -->
+  <link rel="expect" href="#hero-caption" blocking="render">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -124,20 +131,24 @@
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
 
-  <div class="board">
-    <header class="site-header wrap">
+  <!-- The same header as the Docs page's, apart from its links' targets, so it stays put when a
+       visitor moves between the two. -->
+  <header class="site-header">
+    <div class="site-header-inner wrap">
       <a class="brand" href="/" aria-label="MesoVibe home">
-        <img class="mark" src="favicon.svg" alt="" width="36" height="36">
+        <img class="mark" src="favicon.svg" alt="" width="32" height="32">
         <span class="wordmark">MesoVibe</span>
       </a>
       <nav class="header-links" aria-label="Site">
         <a class="header-link" href="/docs/">Docs</a>
         <a class="header-link" href="#faq">FAQ</a>
-        <a class="header-link" href="https://github.com/danielfang7/MesoVibe">GitHub</a>
+        <a class="header-link header-github" href="https://github.com/danielfang7/MesoVibe">GitHub</a>
         <a class="button button-small header-download" href="#download">Download</a>
       </nav>
-    </header>
+    </div>
+  </header>
 
+  <div class="board">
     <section class="hero" aria-labelledby="hero-title">
       <div class="hero-text">
         <p class="eyebrow">Read-only companion for MapleStory Classic World</p>
