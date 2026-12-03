@@ -912,6 +912,50 @@ h1 {
   margin-top: 28px;
 }
 
+/* The Donate page: the ask on the board, then where donations go beside other ways to help. */
+
+.donate-hero {
+  padding-block: 56px 80px;
+}
+.donate-hero .eyebrow {
+  margin-bottom: 18px;
+}
+.donate-action {
+  margin-top: 32px;
+}
+.donate-label {
+  margin-bottom: 12px;
+  font-family: var(--font-display);
+  font-size: 1.0625rem;
+  font-weight: 700;
+}
+/* Four equal amounts in one row, narrow enough to stay one row on the smallest phones. */
+.donate-amounts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  max-width: 400px;
+}
+.donate-amounts .button {
+  padding-inline: 8px;
+}
+.donate-note {
+  max-width: 36em;
+  margin-top: 16px;
+  color: var(--text-muted);
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+.donate-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 48px 80px;
+}
+.donate-columns h2 {
+  margin-bottom: 20px;
+}
+
 /* Footer: on the ink ground. */
 
 .site-footer {
@@ -953,7 +997,8 @@ h1 {
   .feature-media {
     justify-self: start;
   }
-  .promises {
+  .promises,
+  .donate-columns {
     grid-template-columns: minmax(0, 1fr);
   }
   .band,
@@ -979,9 +1024,15 @@ h1 {
   :root {
     --gutter: 16px;
   }
-  /* Phones can't run MesoVibe; the home page shows them a note in place of the downloads. */
-  .header-download {
+  /* Phones can't run MesoVibe; the home page shows them a note in place of the downloads. GitHub,
+     linked again under the downloads and in the footer, makes room for Donate, and the links close
+     up a little so Docs, FAQ and Donate fit beside the name. */
+  .header-download,
+  .header-github {
     display: none;
+  }
+  .header-links {
+    gap: 16px;
   }
   .hero {
     padding-top: 24px;
@@ -1024,9 +1075,11 @@ h1 {
   }
 }
 
-/* The smallest phones: GitHub, which the page links again further down, makes room for the name. */
+/* The smallest screens: FAQ, further down the home page, makes room for the name. Below 360px the
+   three links need all but a few pixels of a 320px phone, and a desktop window that narrow loses
+   15px more to its scrollbar. */
 @media (max-width: 359px) {
-  .header-github {
+  .header-faq {
     display: none;
   }
 }
