@@ -454,10 +454,6 @@ a:hover {
   grid-column: text;
 }
 
-.hero-text .eyebrow {
-  margin-bottom: 18px;
-}
-
 h1 {
   font-size: clamp(2.5rem, 4.2vw, 3.5rem);
   line-height: 1.04;
@@ -916,9 +912,6 @@ h1 {
 
 .donate-hero {
   padding-block: 56px 80px;
-}
-.donate-hero .eyebrow {
-  margin-bottom: 18px;
 }
 .donate-action {
   margin-top: 32px;
