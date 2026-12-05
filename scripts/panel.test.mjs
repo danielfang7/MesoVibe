@@ -548,6 +548,10 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     const heading = (selector) => `(() => { const h = document.querySelector(${JSON.stringify(selector)}); const s = getComputedStyle(h); const i = h.querySelector("svg").getBoundingClientRect(); return [s.fontFamily, s.fontSize, s.fontWeight, i.width].join(); })()`;
     assert.equal(await page.evaluate(heading(".session-rest .splitter-heading")), await page.evaluate(heading("#session-overview-title")), "like Session overview");
     await page.evaluate(`document.querySelector('[data-key="strip-end"]').click()`);
+    // End's recap moves the focus to its Undo when it shows. Wait for that first: on a busy
+    // machine it can show after the focus below and take it away.
+    await page.until(`document.querySelector(".notice")?.textContent.includes("Saved:")`, "End's recap");
+    await page.until(`document.activeElement?.dataset?.key === "notice-undo"`, "focus on End's Undo");
     await page.evaluate(`${fold}.click()`);
     // The tracker draws its view again every second: the choice stays, and so does the keyboard.
     await page.evaluate(`${fold}.focus()`);
