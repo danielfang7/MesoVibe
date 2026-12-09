@@ -173,7 +173,7 @@ export function mockHost(scenario: string): Host {
     dock: true,
     miniHud: true,
     miniHudCorner: "top-right",
-    chatOverlay: true,
+    chatOverlay: false,
     chatOverlayChannels: { whisper: true, party: true, friend: true },
     chatOverlayColors: { whisper: "#66ff66", party: "#ff88cc", friend: "#ffaa44" },
     chatOverlayPosition: "left",
