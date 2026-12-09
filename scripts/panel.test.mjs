@@ -1097,9 +1097,13 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     assert.equal(await page.evaluate(badge), "1");
     assert.equal(await page.evaluate(`document.querySelector(".chat-gap")?.textContent`), "Some lines may be missing here.");
 
-    // Chat over the game starts on, with its choices showing.
-    assert.equal(await page.evaluate(`document.querySelector('[data-key="chat-overlay"]').getAttribute("aria-checked")`), "true");
+    // Chat over the game starts off with its choices hidden; turned on, they show.
+    const overlaySwitch = `document.querySelector('[data-key="chat-overlay"]')`;
     const pick = (channel) => `document.querySelector('[data-key="chat-overlay-${channel}"]')`;
+    assert.equal(await page.evaluate(`${overlaySwitch}.getAttribute("aria-checked")`), "false");
+    assert.equal(await page.evaluate(`${pick("whisper")}`), null, "no choices while it's off");
+    await page.evaluate(`${overlaySwitch}.click()`);
+    await page.until(`${overlaySwitch}.getAttribute("aria-checked") === "true"`, "chat over the game on");
     assert.equal(await page.until(`${pick("whisper")}?.textContent`, "the overlay's chat types"), "✓ Whispers");
     await page.evaluate(`${pick("whisper")}.click()`);
     await page.until(`${pick("whisper")}.getAttribute("aria-pressed") === "false"`, "whispers off the overlay");

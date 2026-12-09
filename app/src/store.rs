@@ -76,8 +76,11 @@ pub struct Settings {
     pub mini_hud: bool,
     /// The corner of the game area the mini-HUD sits in.
     pub mini_hud_corner: Corner,
-    /// The chat overlay: the latest whisper, party and friend lines over the game (Chat Hub). On
-    /// until the player turns it off.
+    /// The chat overlay: the latest whisper, party and friend lines over the game (Chat Hub). Off
+    /// on a new install. Every file saved since 0.2.0 has this field, so an existing player keeps
+    /// what they see. A file without it is from 0.1.0 and never saved since; MesoVibe 0.3.0 and
+    /// later showed that player the overlay, so it stays on.
+    #[serde(default = "on")]
     pub chat_overlay: bool,
     /// Where the chat overlay sits: on the game's chat box, or in a box at either side.
     pub chat_overlay_position: ChatPosition,
@@ -184,6 +187,11 @@ impl Default for ChatColors {
     }
 }
 
+/// The chat overlay's value for a settings file saved without it ([`Settings::chat_overlay`]).
+fn on() -> bool {
+    true
+}
+
 /// `#` and six lowercase hex digits.
 fn is_color(color: &str) -> bool {
     color.len() == 7
@@ -222,7 +230,7 @@ impl Default for Settings {
             dock: true,
             mini_hud: true,
             mini_hud_corner: Corner::TopRight,
-            chat_overlay: true,
+            chat_overlay: false,
             chat_overlay_position: ChatPosition::Left,
             chat_overlay_channels: ChatChannels::default(),
             chat_overlay_colors: ChatColors::default(),
@@ -600,6 +608,41 @@ mod tests {
         assert_eq!(settings.look, None);
         assert!(!dir.join("settings.json.corrupt").exists());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    // A new install starts with chat over the game off, and its first start saves it off, while
+    // an updated install keeps the overlay it had. Fails if a new install shows it, or an update
+    // turns off an overlay a player was seeing.
+    #[test]
+    fn chat_over_the_game_starts_off_only_on_a_new_install() {
+        let dir = temp_dir("chat-overlay-default");
+        let fresh = Store::open(dir.clone());
+        assert!(!fresh.settings().chat_overlay, "a new install");
+        fresh.update(Settings::finish_first_run).unwrap();
+        assert!(
+            !Store::open(dir.clone()).settings().chat_overlay,
+            "after the first start"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+
+        for (saved, kept) in [
+            (r#"{ "firstRunDone": true, "chatOverlay": true }"#, true),
+            (r#"{ "firstRunDone": true, "chatOverlay": false }"#, false),
+            (r#"{ "disclosureAccepted": true }"#, true),
+        ] {
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("settings.json"), saved).unwrap();
+            let updated = Store::open(dir.clone());
+            assert_eq!(updated.settings().chat_overlay, kept, "{saved}");
+            // Saved again, the file keeps it, so the next start sees the same.
+            updated.update(|_| {}).unwrap();
+            assert_eq!(
+                Store::open(dir.clone()).settings().chat_overlay,
+                kept,
+                "{saved}, saved again"
+            );
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 
     // The one-time "brighter look" line shows on an install set up before there was a Look, and
