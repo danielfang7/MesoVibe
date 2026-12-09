@@ -46,7 +46,10 @@ export function replace(parent: Element, ...children: Child[]): void {
   append(parent, ...children);
   if (key !== undefined) {
     const again = parent.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`);
-    again?.focus();
+    // Without scrolling: the Session Tracker redraws its view every second, and a plain focus()
+    // would scroll back to the focused button each time, so a player who pressed Show more and
+    // scrolled up was pulled back down.
+    again?.focus({ preventScroll: true });
   }
 }
 

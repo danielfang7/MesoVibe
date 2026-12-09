@@ -117,26 +117,29 @@ function chatter(handler: (lines: ChatLine[]) => void): void {
   }, 1000);
 }
 
+/** A half-hour session from a build that counted loot from the pickup notices. */
+function noticeEraSession(startedAtMs: number): unknown {
+  return {
+    startedAtMs,
+    endedAtMs: startedAtMs + 1_800_000,
+    activeMs: 1_800_000,
+    expGained: 41_667,
+    expLost: 0,
+    startLevel: 41,
+    endLevel: 42,
+    maps: [{ k: "0a1b2c3d4e5f6071", p: 1_800_000, x: 41_667, m: 57_800, r: 57_800, l: 1_800_000, s: 41, e: 42, i: [{ k: "#4000028", c: 30 }] }],
+  };
+}
+
 /**
  * What the `loot` scenario starts with saved: one session from a build that counted loot from the
- * pickup notices, which the Loot tab still shows, as an estimate.
+ * pickup notices, which the Loot tab still shows, as an estimate. `count` sessions an hour apart,
+ * newest first, for the `history` scenario.
  */
-function noticeEraSave(now: number): unknown {
-  const startedAtMs = now - 86_400_000;
+function noticeEraSave(now: number, count = 1): unknown {
   return {
     version: 1,
-    history: [
-      {
-        startedAtMs,
-        endedAtMs: startedAtMs + 1_800_000,
-        activeMs: 1_800_000,
-        expGained: 41_667,
-        expLost: 0,
-        startLevel: 41,
-        endLevel: 42,
-        maps: [{ k: "0a1b2c3d4e5f6071", p: 1_800_000, x: 41_667, m: 57_800, r: 57_800, l: 1_800_000, s: 41, e: 42, i: [{ k: "#4000028", c: 30 }] }],
-      },
-    ],
+    history: Array.from({ length: count }, (_, i) => noticeEraSession(now - 86_400_000 - i * 3_600_000)),
     current: null,
     allTime: { mesos: 0, playedMs: 0 },
     catalog: { "#4000028": { n: "Tablecloth", t: "Etc", v: 34 } },
@@ -182,7 +185,9 @@ export function mockHost(scenario: string): Host {
   };
   const statusHandlers: ((status: Status) => void)[] = [];
   const eventHandlers: ((event: GameEvent, atMs: number) => void)[] = [];
-  const stored = new Map<string, unknown>(scenario === "loot" ? [["session-tracker", noticeEraSave(Date.now())]] : []);
+  // `history`: 30 past sessions, more than Past sessions shows before Show more.
+  const saved = scenario === "loot" ? 1 : scenario === "history" ? 30 : 0;
+  const stored = new Map<string, unknown>(saved === 0 ? [] : [["session-tracker", noticeEraSave(Date.now(), saved)]]);
   /** Plugin reads and saves, for the panel tests (`window.__mockStorage`). */
   const storage = { reads: 0, saves: 0 };
   (window as unknown as { __mockStorage: typeof storage }).__mockStorage = storage;
