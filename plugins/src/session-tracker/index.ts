@@ -571,14 +571,18 @@ function pastLines(past: Past): string[] {
   return [dayAndTime(past), levels(past)].filter((line): line is string => line !== null);
 }
 
+/**
+ * A past session's delete button, the same in the Session view and the Loot tab: either one deletes
+ * the whole session, with Undo.
+ */
+function deleteButton(past: Past): RowAction {
+  return { icon: "delete", label: `Delete the session from ${when(past.startedAtMs)}`, action: `${DELETE_SESSION}${past.startedAtMs}` };
+}
+
 /** A Past sessions row: [cells, detail lines, its delete button]. */
 function pastRow(past: Past, first: Map<string, number>): [Cell[], string[], RowAction] {
   const gained = formatCompact(past.expGained);
-  const remove: RowAction = {
-    icon: "delete",
-    label: `Delete the session from ${when(past.startedAtMs)}`,
-    action: `${DELETE_SESSION}${past.startedAtMs}`,
-  };
+  const remove = deleteButton(past);
   const { cell, main } = pastMap(past, first);
   // No map's name read, or a session from before maps were tracked: its own EXP/hr.
   if (main === null) {
@@ -598,7 +602,7 @@ function pastRow(past: Past, first: Map<string, number>): [Cell[], string[], Row
  * Under each: what it spent, any rise not counted, until when sales still count for it, and with
  * potions counted (`pots`) a line of its potions. A session saved before mesos came from meso
  * totals keeps what its pickup notices counted, marked "≈" and said so. Sessions from before loot
- * tracking aren't listed.
+ * tracking aren't listed. Each row has the Session view's delete button.
  */
 function lootView(
   session: Session,
@@ -611,7 +615,7 @@ function lootView(
 ): ViewNode[] {
   const first = firstPlayed(history, session);
   const tracked = history.filter((past) => past.maps !== undefined);
-  const rows = tracked.slice(0, showMore ? SHOWN_MORE : SHOWN_HISTORY).map((past): [Cell[], string[]] => {
+  const rows = tracked.slice(0, showMore ? SHOWN_MORE : SHOWN_HISTORY).map((past): [Cell[], string[], RowAction] => {
     const map = pastMap(past, first).cell;
     const lines = pastLines(past);
     const ledger = past.lg;
@@ -638,7 +642,7 @@ function lootView(
     if (ledger?.co !== undefined && ledger.co > atMs) lines.push(`Sales count until ${clockTime(ledger.co)}`);
     const line = pots ? potsLine(past, catalog) : null;
     if (line !== null) lines.push(line);
-    return [cells, lines];
+    return [cells, lines, deleteButton(past)];
   });
   // Rises the session just ended held out of Profit can still be counted until its close-out ends.
   const closing = history[0]?.lg;
@@ -656,6 +660,7 @@ function lootView(
             numeric: [false, true, true],
             rows: rows.map(([cells]) => cells),
             details: rows.map(([, lines]) => lines),
+            rowActions: rows.map(([, , remove]) => remove),
           },
           ...countable,
           ...(tracked.length > SHOWN_HISTORY

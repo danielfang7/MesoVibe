@@ -138,7 +138,7 @@
   --font-body: "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", system-ui, sans-serif;
   /* Figures: Manrope with tabular digits, so rates never jitter as they change. */
   --font-num: "Manrope", var(--font-body);
-  /* Small technical metadata: "CURRENT MAP", "5 min window". */
+  /* Small technical metadata: "CURRENT MAP", "Last 5 min". */
   --font-meta: "DM Mono", ui-monospace, monospace;
   /* Checksums, versions and What MesoVibe sees readouts: characters to compare. */
   --font-mono: "Atkinson Hyperlegible Mono", ui-monospace, monospace;

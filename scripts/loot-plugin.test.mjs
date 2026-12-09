@@ -394,6 +394,40 @@ test("the Loot tab's Past sessions is empty before loot tracking, and has its ow
   assert.equal(sessionRows(), 25);
 });
 
+// The Loot tab's rows have the Session view's delete button: it deletes the whole session from
+// both lists, with Undo. Fails if a row has no button, a button names the wrong session, or the
+// delete or its Undo reaches only one of the two lists.
+test("a past session can be deleted from the Loot tab, with Undo", () => {
+  const tracked = (i) => ({
+    startedAtMs: T0 - (i + 1) * 3_600_000,
+    endedAtMs: T0 - (i + 1) * 3_600_000 + 600_000,
+    activeMs: 600_000,
+    expGained: 100 + i,
+    expLost: 0,
+    startLevel: 42,
+    endLevel: 42,
+    maps: [{ k: "aaaa", p: 600_000, x: 100 + i, m: 0, r: 0, l: 0, s: 42, e: 42 }],
+  });
+  const history = [tracked(0), tracked(1)];
+  const { send, sent } = run();
+  send({ type: "start", saved: { version: 1, history, current: null }, atMs: T0, capture: "capturing", readers: MESOS });
+  const lootDeletes = () => lootTable(sent).rowActions.map((a) => a.action);
+  const sessionDeletes = () => pastSessions(sent).find((n) => n.kind === "table").rowActions.map((a) => a.action);
+  const both = history.map((past) => `delete-session:${past.startedAtMs}`);
+  assert.deepEqual(lootDeletes(), both);
+  assert.deepEqual(lootTable(sent).rowActions.map((a) => a.icon), ["delete", "delete"]);
+  assert.match(lootTable(sent).rowActions[0].label, /^Delete the session from /);
+
+  send(action(lootDeletes()[1], T0 + 1_000));
+  assert.deepEqual(last(sent, "notice"), { type: "notice", text: "Session deleted.", undo: "undo-delete" });
+  assert.deepEqual(lootDeletes(), [both[0]]);
+  assert.deepEqual(sessionDeletes(), [both[0]], "gone from the Session view too");
+
+  send(action("undo-delete", T0 + 2_000));
+  assert.deepEqual(lootDeletes(), both);
+  assert.deepEqual(sessionDeletes(), both);
+});
+
 // The meso ledger's arithmetic, driven directly with trusted totals.
 const grinding = (playMs, key = "aaaa") => ({ playMs, map: key, away: false });
 const ledgerOf = (fields) => fields.lg;

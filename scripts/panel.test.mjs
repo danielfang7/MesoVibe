@@ -145,7 +145,8 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     await page.until(allTime, "the Loot tab's All time");
     // A session saved by an older build keeps what its pickup notices counted, marked "≈" and read
     // aloud as "about". Fails if the estimate loses its mark or its spoken "about".
-    const estimate = `document.querySelector(".view table tbody td:last-child")`;
+    // Profit/hr, the third column; the delete button's cell comes after it.
+    const estimate = `document.querySelector(".view table tbody td:nth-child(3)")`;
     assert.match(await page.until(`${estimate}?.textContent`, "the older session's row"), /^≈about [\d.]+K$/);
     assert.equal(await page.evaluate(`${estimate}.querySelector(".visually-hidden")?.textContent`), "about ", "screen readers hear the estimate as about");
     // The Loot tab keeps up while it's open. Fails if mesos read with it open only show once the
@@ -578,6 +579,28 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     assert.ok(await page.click("Undo"));
     await page.until(`document.querySelector(".notice")?.textContent.includes("Session restored.")`, "the undo");
     await page.until(`${bin}?.getAttribute("aria-label") === ${JSON.stringify(label)}`, "the row back");
+    assert.deepEqual(page.errors, []);
+    page.close();
+  });
+
+  // A click leaves Show more focused, and the tracker redraws its view every second. Fails if a
+  // redraw scrolls the view back down to the focused button after the player scrolled up.
+  await t.test("after Show more, a redraw leaves the view where the player scrolled it", async () => {
+    const page = await browser.open(at("history"));
+    const fold = `document.querySelector('[data-key="fold:Past sessions"]')`;
+    await page.until(`${fold}?.getAttribute("aria-expanded") === "false"`, "Past sessions");
+    await page.evaluate(`${fold}.click()`);
+    const more = (label) => `[...document.querySelectorAll(".view button")].find((b) => b.textContent === ${JSON.stringify(label)})`;
+    await page.until(`${more("Show more")} !== undefined`, "Show more");
+    // A real press of the mouse, which focuses the button as it does in the Windows panel.
+    const { x, y } = await page.evaluate(`(() => { const b = ${more("Show more")}; b.scrollIntoView({ block: "center" }); const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    for (const type of ["mousePressed", "mouseReleased"]) await page.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+    await page.until(`${more("Show fewer")} !== undefined && document.activeElement === ${more("Show fewer")}`, "Show fewer, focused");
+    await page.evaluate(`document.querySelector(".view").scrollTop = 0`);
+    await page.evaluate(redrawsCounted);
+    await page.until(`window.__redraws >= 2`, "two redraws of the tracker's view");
+    assert.equal(await page.evaluate(`document.querySelector(".view").scrollTop`), 0);
+    assert.equal(await page.evaluate(`document.activeElement === ${more("Show fewer")}`), true, "the keyboard keeps its place");
     assert.deepEqual(page.errors, []);
     page.close();
   });
