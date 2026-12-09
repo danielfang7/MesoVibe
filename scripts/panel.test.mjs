@@ -145,7 +145,8 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     await page.until(allTime, "the Loot tab's All time");
     // A session saved by an older build keeps what its pickup notices counted, marked "≈" and read
     // aloud as "about". Fails if the estimate loses its mark or its spoken "about".
-    const estimate = `document.querySelector(".view table tbody td:last-child")`;
+    // Profit/hr, the third column; the delete button's cell comes after it.
+    const estimate = `document.querySelector(".view table tbody td:nth-child(3)")`;
     assert.match(await page.until(`${estimate}?.textContent`, "the older session's row"), /^≈about [\d.]+K$/);
     assert.equal(await page.evaluate(`${estimate}.querySelector(".visually-hidden")?.textContent`), "about ", "screen readers hear the estimate as about");
     // The Loot tab keeps up while it's open. Fails if mesos read with it open only show once the
