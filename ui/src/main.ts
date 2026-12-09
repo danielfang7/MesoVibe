@@ -427,7 +427,7 @@ function shell(initial: Settings): void {
   const pace = h(
     "section",
     { class: "pace", attrs: { "aria-label": "Recent leveling pace" } },
-    h("div", { class: "pace-label" }, h("span", { class: "meta" }, "Recent pace"), h("span", { class: "meta pace-window" }, "5 min window")),
+    h("div", { class: "pace-label" }, h("span", { class: "meta" }, "Recent pace"), h("span", { class: "meta pace-window" }, "Last 5 min")),
     heroBox,
     heroEmpty,
     paceStale,
