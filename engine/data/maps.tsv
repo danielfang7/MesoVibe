@@ -28,6 +28,7 @@ id	region	name
 10000001	Victoria Road	Lith Harbor Armor Shop
 10000002	Victoria Road	Lith Harbor Department Store
 10000003	Victoria Road	Lith Harbor Weapon Shop
+10000004	Victoria Road	Guild Headquarters <Harbor Registry Office>
 10000010	Victoria Road	Right Around Lith Harbor
 10000011	Victoria Road	Thicket Around the Beach I
 10000012	Victoria Road	Thicket Around the Beach II
@@ -286,6 +287,8 @@ id	region	name
 10006122	Hidden Street	Rotten House
 10006130	Deep Passage	Decayed Tunnel II
 10006140	Deep Passage	Decayed Tunnel III
+10006141	Deep Passage	Rotting Shaft I
+10006142	Deep Passage	Rotting Shaft II
 10006150	Deep Passage	Lingering Regret
 10006152	Deep Passage	Bygone Days
 10006160	Deep Passage	Precipice of Darkness
@@ -298,6 +301,8 @@ id	region	name
 10007030	Florina Road	Lorang and Clang
 10007031	Florina Road	Clang and Lorang
 10007040	Florina Road	Hot Sand
+10007041	Hidden Street	Scorching Sand
+10007042	Hidden Street	The King's Sandbar
 80000000	Hidden Street	1st Accompaniment <1st Stage>
 80000100	Hidden Street	1st Accompaniment <2nd Stage>
 80000200	Hidden Street	1st Accompaniment <3rd Stage>
@@ -335,6 +340,15 @@ id	region	name
 80003200	Hidden Street	Pig Town
 80003300	Hidden Street	Back to Town
 80003400	Hidden Street	Shortcut
+80004000	Hidden Street	Down and Down
+80004100	Hidden Street	Deep Burrow
+80004200	Hidden Street	Crossroads of Corruption
+80004300	Hidden Street	The Tricolor Halls
+80004400	Hidden Street	The Dimlit Path
+80004500	Hidden Street	The Abandoned House
+80004600	Hidden Street	Zelya’s Home
+80004700	Hidden Street	Road’s End
+80004800	Hidden Street	The Hidden Hollow
 88000000	Victoria Road	Yellow Mushroom House
 88001000	Victoria Road	Backalley Semi-Basement
 89000000	Truth Booth	Truth Booth
@@ -361,5 +375,23 @@ id	region	name
 90040203	Hidden Street	G* Coconut Season
 90050000	Hidden Street	Leaving the Event
 90050001	Hidden Street	Receiving the Reward For the Event
+91000000	Hidden Street	Happyville
+91000001	Hidden Street	Extra Frosty Snow Zone
+91000002	Hidden Street	The Hill of Christmas
+91000003	Hidden Street	The Hill of Christmas
+91000004	Hidden Street	The Hill of Christmas
+91000005	Hidden Street	The Hill of Christmas
+91000006	Hidden Street	The Hill of Christmas
+91000007	Hidden Street	The Hill of Christmas
+91000008	Hidden Street	The Hill of Christmas
+91000009	Hidden Street	The Hill of Christmas
+91000010	Hidden Street	The Hill of Christmas
+91000011	Hidden Street	The Hill of Christmas
+91000012	Hidden Street	The Hill of Christmas
+91000013	Hidden Street	The Hill of Christmas
+91000014	Hidden Street	The Hill of Christmas
+91000015	Hidden Street	The Hill of Christmas
+91000016	Hidden Street	The Hill of Christmas
+92000000	Hidden Street	New Year Hill
 99999999	White Room	White Room
 900000000	Hidden Street	The Manager's Room
