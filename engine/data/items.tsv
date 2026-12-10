@@ -225,6 +225,7 @@ id	tab	sell	flags	name
 1002999	Equip	1		Wizet Invincible Hat
 1003000	Equip	1400		Cap of Memories
 1003001	Equip	1		Moon Bunny Hat
+1003002	Equip	1		Rudolph's Horn
 1032000	Equip	2250		Single Earring
 1032001	Equip	2250		Amethyst Earrings
 1032002	Equip	3000		Weighted Earrings
@@ -571,7 +572,7 @@ id	tab	sell	flags	name
 1060038	Equip	2400		Dark Brown Stealer Pants
 1060039	Equip	2400		Dark Silver Stealer Pants
 1060040	Equip	2400		Red / Gold Stealer Pants
-1060041	Equip	2400		Silver / Black Stealer Pants
+1060041	Equip	2400		Silver Black Stealer Pants
 1060042	Equip	4000		White Martial Arts Shorts
 1060043	Equip	4000		Green Legolier Pants
 1060044	Equip	4000		Brown Legolier Pants
@@ -985,6 +986,7 @@ id	tab	sell	flags	name
 1092020	Equip	38000		Steel Ancient Shield
 1092021	Equip	38000		Silver Ancient Shield
 1092022	Equip	38000		Gold Ancient Shield
+1092023	Equip	6000		Manhole Cover
 1102000	Equip	3750		Old Raggedy Cape
 1102001	Equip	11280		Green Icarus Cape
 1102002	Equip	11280		Yellow Icarus Cape
@@ -1046,6 +1048,7 @@ id	tab	sell	flags	name
 1312010	Equip	21500		Mikhail
 1312011	Equip	11500		Green Paint Brush
 1312012	Equip	15500		Black Paint Brush
+1312013	Equip	11500		Kaiser
 1322000	Equip			Wooden Club
 1322001	Equip	1500		Steel Pipe
 1322002	Equip	1900		Leather Purse
@@ -1073,6 +1076,7 @@ id	tab	sell	flags	name
 1322024	Equip	17500		Tamus
 1322025	Equip	21500		The Judgement
 1322026	Equip	15500		Frying Pan
+1322027	Equip	11500		Iron Truncheon
 1322999	Equip	1		Wizet Secret Agent Suitcase
 1332000	Equip	250		Razor
 1332001	Equip	750		Fruit Knife
@@ -1140,6 +1144,7 @@ id	tab	sell	flags	name
 1412007	Equip	16500		The Rising
 1412008	Equip	21500		The Shining
 1412009	Equip	26500		Chrono
+1412010	Equip	14000		Bardiche
 1422000	Equip	2500		Wooden Mallet
 1422001	Equip	3500		Heavy Mace
 1422002	Equip	4500		Square Hammer
@@ -1150,6 +1155,7 @@ id	tab	sell	flags	name
 1422007	Equip	16500		Golden Mole
 1422008	Equip	21500		The Blessing
 1422009	Equip	26500		Gigantic Sledge
+1422010	Equip	14000		Spiked Mace
 1432000	Equip	2500		Spear
 1432001	Equip	3500		Fork on a Stick
 1432002	Equip	4500		Fish Spear
@@ -1160,6 +1166,7 @@ id	tab	sell	flags	name
 1432007	Equip	21500		Holy Spear
 1432008	Equip	26500		Redemption
 1432009	Equip	14000		Bamboo Spear
+1432010	Equip	14000		Heavenpiercer
 1442000	Equip	2500		Pole Arm
 1442001	Equip	3500		Iron Ball
 1442002	Equip	4500		Studded Polearm
@@ -1173,6 +1180,10 @@ id	tab	sell	flags	name
 1442010	Equip	14000		Yellow Mop
 1442011	Equip	14000		White Mop
 1442012	Equip	14000		Indigo Mop
+1442013	Equip	14000		Ascetic Path
+1442014	Equip	1		Sky Snowboard
+1442015	Equip	1		Aqua Snowboard
+1442016	Equip	1		Silver Snowboard
 1452000	Equip	2500		War Bow
 1452001	Equip	3500		Composite Bow
 1452002	Equip	4500		Hunter's Bow
@@ -1255,6 +1266,7 @@ id	tab	sell	flags	name
 2002012	Use	300		Supreme Dexterity Potion
 2002013	Use	375		Sharpness Potion
 2002014	Use	375		Destructive Potion
+2002015	Use	100		Blessing of the Shining Flower
 2010000	Use		untradeable	Roger's Apple
 2010001	Use	2		Apple
 2010002	Use	3		Egg
@@ -1300,6 +1312,17 @@ id	tab	sell	flags	name
 2020029	Use	1		Gravy
 2020030	Use	1		Turkey Leg
 2020031	Use	1		Cranberry Sauce
+2020032	Use	1		Hot Chocolate
+2020033	Use	1		Christmas Candy
+2020034	Use	1		Gingerbread Man Cookie
+2020035	Use	1		Gingerbread Woman Cookie
+2020036	Use	1		Maplemas Ham
+2020037	Use	1		Snow Cake Piece
+2020038	Use	1		Hot Coffee
+2020039	Use	1		Amazing Hot Chocolate
+2020040	Use	1		Roasted Chestnut
+2020041	Use	1		Roasted Sweet Potato
+2020042	Use	1		Alaskan Ice Candy
 2022000	Use	112		Pure Water
 2022001	Use	40		Red Bean Porridge
 2022002	Use	1		Cider
@@ -1307,6 +1330,7 @@ id	tab	sell	flags	name
 2023000	Use			GM's Blessing of Wind
 2023001	Use			GM's Blessing of the Keen Eye
 2023002	Use			Inkwell's Blessing
+2023003	Use	1		Happy New Year! Buff
 2028000	Use			Mysterious Meso Pouch
 2028001	Use		untradeable	10,000 Meso Pouch
 2028002	Use		untradeable	50,000 Meso Pouch
@@ -1583,10 +1607,12 @@ id	tab	sell	flags	name
 2210001	Use		untradeable	Red Snail Invasion
 2210002	Use		untradeable	Orange Mushroom Invasion
 2210003	Use		untradeable	Ribbon Pig Invasion
-2210004	Use		untradeable	Red Snail Daydream
-2210005	Use		untradeable	Orange Mushroom Daydream
-2210006	Use		untradeable	Ribbon Pig Daydream
+2210004	Use			Red Snail Daydream
+2210005	Use			Orange Mushroom Daydream
+2210006	Use			Ribbon Pig Daydream
 2210007	Use		untradeable	Jr. Balrog Invasion
+2210008	Use	1		Snowman Transformation
+2270000	Use		untradeable	Cliff's Magic Cane
 2375000	Use	1		The Songs of Solomon
 2430000	Use		untradeable	Companion's Magic Box
 2430001	Use	1000		Nyroth’s Mystery Deco Box
@@ -1656,6 +1682,16 @@ id	tab	sell	flags	name
 2430066	Use			Turkey Exchange Coupon
 2430067	Use			Baby Turkey Carriage Exchange Coupon
 2430068	Use			Roasted Relaxer Exchange Coupon
+2430069	Use			Winter Box
+2430070	Use			Maplemas Furniture Box
+2430071	Use			Maple Claws' Gift Box
+2430072	Use			Mysterious Love Letter
+2430073	Use			Small Firework
+2430074	Use			Big Firework
+2430075	Use			Green Christmas Recharger Chair Exchange Coupon
+2430076	Use			Red Christmas Recharger Chair Exchange Coupon
+2430077	Use			Christmas Tree Exchange Coupon
+2430078	Use			Snowman Exchange Coupon
 2450000	Use			1.5x EXP Coupon (15 min)
 2450001	Use			2x EXP Coupon (15 min)
 2450002	Use			3x EXP Coupon (15 min)
@@ -1765,6 +1801,16 @@ id	tab	sell	flags	name
 3000088	Setup	10		Harvest Feast Table
 3000089	Setup	10		Harvest Hay Bale
 3000090	Setup	10		Pumpkin Harvest Wagon
+3000091	Setup	500		Conch Shell Ceiling Lamp
+3000092	Setup	10		Maplemas Wooden Doll (Santa)
+3000093	Setup	10		Maplemas Wooden Doll (Reindeer)
+3000094	Setup	10		Maplemas Wooden Doll (Snowman)
+3000095	Setup	10		Potted Poinsettia
+3000096	Setup	10		Winter Snow Globe
+3000097	Setup	10		Maplemas Tree Garland
+3000098	Setup	10		Checkered Rocker
+3000099	Setup	10		Maplemas Chandelier
+3000100	Setup	10		Maplemas Light Bulb Tree
 3010000	Setup		untradeable	The Green Relaxer
 3010001	Setup		untradeable	The Yellow Relaxer
 3010002	Setup		untradeable	The Red Relaxer
@@ -1867,29 +1913,57 @@ id	tab	sell	flags	name
 3990022	Setup	50		Green " + "
 3990023	Setup	50		Green " - "
 3991000	Setup	50		Red "A"
-3991001	Setup	50		Red "C"
-3991002	Setup	50		Red "E"
-3991003	Setup	50		Red "H"
-3991004	Setup	50		Red "I"
-3991005	Setup	50		Red "M"
-3991006	Setup	50		Red "P"
-3991007	Setup	50		Red "R"
-3991008	Setup	50		Red "S"
-3991009	Setup	50		Red "T"
-3991010	Setup	50		Red "X"
-3991011	Setup	50		Red "Y"
-3991012	Setup	50		Green "A"
-3991013	Setup	50		Green "C"
-3991014	Setup	50		Green "E"
-3991015	Setup	50		Green "H"
-3991016	Setup	50		Green "I"
-3991017	Setup	50		Green "M"
-3991018	Setup	50		Green "P"
-3991019	Setup	50		Green "R"
-3991020	Setup	50		Green "S"
-3991021	Setup	50		Green "T"
-3991022	Setup	50		Green "X"
-3991023	Setup	50		Green "Y"
+3991001	Setup	50		Red "B"
+3991002	Setup	50		Red "C"
+3991003	Setup	50		Red "D"
+3991004	Setup	50		Red "E"
+3991005	Setup	50		Red "F"
+3991006	Setup	50		Red "G"
+3991007	Setup	50		Red "H"
+3991008	Setup	50		Red "I"
+3991009	Setup	50		Red "J"
+3991010	Setup	50		Red "K"
+3991011	Setup	50		Red "L"
+3991012	Setup	50		Red "M"
+3991013	Setup	50		Red "N"
+3991014	Setup	50		Red "O"
+3991015	Setup	50		Red "P"
+3991016	Setup	50		Red "Q"
+3991017	Setup	50		Red "R"
+3991018	Setup	50		Red "S"
+3991019	Setup	50		Red "T"
+3991020	Setup	50		Red "U"
+3991021	Setup	50		Red "V"
+3991022	Setup	50		Red "W"
+3991023	Setup	50		Red "X"
+3991024	Setup	50		Red "Y"
+3991025	Setup	50		Red "Z"
+3991026	Setup	50		Green "A"
+3991027	Setup	50		Green "B"
+3991028	Setup	50		Green "C"
+3991029	Setup	50		Green "D"
+3991030	Setup	50		Green "E"
+3991031	Setup	50		Green "F"
+3991032	Setup	50		Green "G"
+3991033	Setup	50		Green "H"
+3991034	Setup	50		Green "I"
+3991035	Setup	50		Green "J"
+3991036	Setup	50		Green "K"
+3991037	Setup	50		Green "L"
+3991038	Setup	50		Green "M"
+3991039	Setup	50		Green "N"
+3991040	Setup	50		Green "O"
+3991041	Setup	50		Green "P"
+3991042	Setup	50		Green "Q"
+3991043	Setup	50		Green "R"
+3991044	Setup	50		Green "S"
+3991045	Setup	50		Green "T"
+3991046	Setup	50		Green "U"
+3991047	Setup	50		Green "V"
+3991048	Setup	50		Green "W"
+3991049	Setup	50		Green "X"
+3991050	Setup	50		Green "Y"
+3991051	Setup	50		Green "Z"
 3992000	Setup	75		Santa Ornament
 3992001	Setup	75		Rudolph Ornament
 3992002	Setup	75		Mushroom Ornament
@@ -1916,7 +1990,7 @@ id	tab	sell	flags	name
 3992023	Setup	75		Candy Cane
 3992024	Setup	300		Circular Tree Ornament
 3992025	Setup	300		King-sized Star
-3992026	Setup	300		Christmas wreath
+3992026	Setup	300		Maplemas Wreath
 3992027	Setup	75		Red Candle
 3992028	Setup	75		Blue Candle
 3992029	Setup	75		Yellow Candle
@@ -2338,7 +2412,31 @@ id	tab	sell	flags	name
 4031148	Etc		quest	Pie Flour
 4031149	Etc		quest	Milk Jug
 4031151	Etc	1	quest,untradeable	Maple Leaf
+4031152	Etc	1	quest	Overdue Storybook
+4031153	Etc	1	quest	Faded Spell Scroll
+4031154	Etc	1	quest	Codex Page
+4031160	Etc	1	quest	Sea Lark Recipe Card
+4031161	Etc	1	quest	K&B Chowder Sample
+4031162	Etc	1	quest	Rael's Spice Note
+4031163	Etc	1	quest	Chef's Letter
+4031170	Etc	1	quest	Life-Touched Kindling
+4031171	Etc	1	quest	Shane's Stew Recipe
+4031172	Etc	1	quest	Estelle's Spicy Mushroom Sauce
+4031180	Etc	1	quest	Worn Leather Bracer
+4031181	Etc	1	quest	Kirdan's Unsent Letter
+4031182	Etc	1	quest	Crested Leather Bracer
+4031185	Etc	1	quest	Parade Invitation
+4031186	Etc	1	quest	Natalie's Spare Glasses
+4031187	Etc	1	quest	Jenny's Storage Ticket
+4031188	Etc	1	quest	Blackened Bluebell
+4031189	Etc	1	quest	Glowing Pollen
 4031250	Etc	1	quest	Glowspore Ward
+4031251	Etc		quest,untradeable	Tamed Rudolph
+4031252	Etc		quest,untradeable	Torr's Antlers
+4031253	Etc			Delicious Snowball
+4031254	Etc			Magic Christmas Socks
+4031255	Etc		quest	Cliff's Gift Box
+4031256	Etc			Red-Nose Gift Box
 4080000	Etc	1		Slime & Mushroom Omok Set
 4080001	Etc	1		Slime & Pig Omok Set
 4080002	Etc	1		Slime & Octopus Omok Set
