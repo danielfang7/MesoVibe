@@ -319,6 +319,26 @@ test("the first gain leaves the 5-minute rate after five minutes of play, howeve
   assert.equal(last(sent, "summary").summary.recentExpPerHour, 63 * 30 * 12);
 });
 
+// The session keeps a minute of the walk to the map as its first kill's time; the 5-minute rate
+// counts one kill's worth of it. Fails if it counts the whole minute, reading half the pace a minute in.
+test("the 5-minute rate is the kills' pace soon after the first kill, after a long walk", () => {
+  const { send, sent } = run();
+  const t0 = 1_800_000_000_000;
+  send({ type: "start", saved: null, atMs: t0, capture: "capturing" });
+  send(exp(230_000, t0));
+  let t = t0;
+  for (let s = 1; s <= 3 * 60; s++) send({ type: "tick", atMs: (t = t0 + s * 1000) });
+  let value = 230_063;
+  send(exp(value, t));
+  for (let s = 1; s <= 60; s++) {
+    send({ type: "tick", atMs: (t += 1000) });
+    if (s % 10 === 0) send(exp((value += 63), t));
+  }
+  const summary = last(sent, "summary").summary;
+  assert.equal(summary.recentExpPerHour, 63 * 6 * 60);
+  assert.equal(summary.expPerHour, 63 * 7 * 30, "the session rate still counts the minute kept");
+});
+
 // Fails if Pause is offered before the session starts, End or Reset leave the next session paused,
 // or a level-up while paused loses the session's start level.
 test("Pause waits for the first gain, a level-up while paused keeps the levels, and End starts unpaused", () => {
