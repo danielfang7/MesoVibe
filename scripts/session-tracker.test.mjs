@@ -129,6 +129,21 @@ test("the recent rate covers the last five minutes, and time to level uses the s
   assert.ok(session.recent.every(([t]) => t > session.activeMs - RECENT_KEEP_MS), "older gains are let go");
 });
 
+// A minute's wait, then a kill every 10 s: the recent rate is the kills' pace from the second gain,
+// not after five minutes. Fails if the whole wait counts again (a minute in, it read 58% of the pace).
+test("the recent rate counts about one kill of the wait before the first gain", () => {
+  const steps = [[0, at(42, 200_000)], [60, at(42, 200_063)]];
+  const alone = play([...steps, [5, null]]).session;
+  assert.equal(recentRate(alone), (63 * 3_600_000) / 65_000, "one gain alone keeps the whole wait");
+  let exp = 200_063;
+  for (let i = 0; i < 6; i++) steps.push([10, at(42, (exp += 63))]);
+  const { session } = play(steps);
+  assert.equal(recentRate(session), 63 * 6 * 60, "a minute after the first kill");
+  // Later it covers five minutes of play, the first gain and the wait gone.
+  for (let i = 0; i < 30; i++) steps.push([10, at(42, (exp += 63))]);
+  assert.equal(recentRate(play(steps).session), 63 * 6 * 60);
+});
+
 // Paused, or with the game out of sight, the session's clock stops and so must the 5-minute rate.
 // Fails if gains drop out of the window by the wall clock, so the rate sinks while nothing plays.
 test("the recent rate stands still while the session's clock does", () => {

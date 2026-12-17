@@ -34,7 +34,10 @@ export const RECENT_MS = 5 * 60_000;
  * back, to gains that must still be there.
  */
 export const RECENT_KEEP_MS = 2 * RECENT_MS;
-/** The shortest session time a rate is shown for, so the first gain isn't a silly number. */
+/**
+ * The shortest session time a rate is shown for, and the shortest time the recent rate divides by,
+ * so the first gains aren't a silly number.
+ */
 export const MIN_RATE_MS = 10_000;
 
 export interface SessionState {
@@ -145,14 +148,37 @@ export function sessionRate(session: SessionState): number | null {
   return (session.expGained * 3_600_000) / session.activeMs;
 }
 
-/** EXP per hour over the last five minutes of play. */
+/**
+ * EXP per hour over the last five minutes of play. Before five minutes, over the play so far, with
+ * the wait before the first gain cut to about one kill's time.
+ */
 export function recentRate(session: SessionState): number | null {
-  const window = Math.min(RECENT_MS, session.activeMs);
-  if (window < MIN_RATE_MS) return null;
+  if (session.activeMs < MIN_RATE_MS) return null;
+  const window = Math.min(RECENT_MS, Math.max(session.activeMs - waitBeyondAKill(session), MIN_RATE_MS));
   const from = session.activeMs - RECENT_MS;
   const gained = session.recent.reduce((sum, [at, amount]) => (at > from ? sum + amount : sum), 0);
   if (gained <= 0) return null;
   return (gained * 3_600_000) / window;
+}
+
+/**
+ * How much of the wait before the session's first gain the recent rate leaves out. The session
+ * keeps up to a minute of that wait as the time spent earning the gain, but a kill takes seconds:
+ * counted whole, it held the recent rate well below the player's pace for most of the first five
+ * minutes. Once a second gain shows how far apart gains come, the first gain gets that much time.
+ * Nothing is left out with a single gain, or once the first gain has been let go.
+ */
+function waitBeyondAKill(session: SessionState): number {
+  const recent = session.recent;
+  const first = recent[0];
+  const last = recent.at(-1);
+  if (first === undefined || last === undefined || recent.length < 2) return 0;
+  // The gains kept add up to the session's EXP only while none has been let go: then the oldest
+  // is the first, and its play time is the wait before it.
+  const kept = recent.reduce((sum, [, amount]) => sum + amount, 0);
+  if (kept !== session.expGained) return 0;
+  const perGain = (last[0] - first[0]) / (recent.length - 1);
+  return Math.max(0, first[0] - perGain);
 }
 
 /**
