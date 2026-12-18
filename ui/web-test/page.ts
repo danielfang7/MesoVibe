@@ -135,7 +135,7 @@ function render() {
     ["Frame", s?.frame ? `${s.frame.format ?? "?"} ${s.frame.width}x${s.frame.height}` : "–"],
     ["Frame colors", s?.frame ? JSON.stringify(s.frame.colorSpace) : "–"],
     ["Copy into BGRA", s?.conversion ?? "–"],
-    ["Game area", tick?.window ? `${tick.window.width}x${tick.window.height} at ${tick.window.scale}x, at (${tick.area?.left ?? "?"}, ${tick.area?.top ?? "?"})${tick.window.minimized ? ", looking again" : ""}` : "not found yet"],
+    ["Game area", tick?.window ? `${tick.window.width}x${tick.window.height} ${(tick.area?.scale ?? 1) > 1 ? `at ${tick.area!.scale}x, each block averaged` : "at 1x"}, at (${tick.area?.left ?? "?"}, ${tick.area?.top ?? "?"})${tick.window.minimized ? ", looking again" : ""}` : "not found yet"],
     ["Found after", s?.locatedAfterMs == null ? "–" : `${(s.locatedAfterMs / 1000).toFixed(2)} s`],
     ["Found again after a size change", s?.relocatedAfterMs == null ? "–" : `${(s.relocatedAfterMs / 1000).toFixed(2)} s`],
     ["Ticks with a new frame, last minute", s ? `${s.freshPerMinute} of ${s.ticksPerMinute}` : "–"],

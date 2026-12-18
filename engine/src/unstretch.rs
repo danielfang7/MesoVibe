@@ -118,6 +118,11 @@ impl Picture {
         .expect("a picture's buffer fits its size")
         .with_source(self.source)
     }
+
+    /// The pixels of rows `first_row..height`, as [`Picture::frame`] reads them.
+    pub fn into_bgra(self) -> Vec<u8> {
+        self.bgra
+    }
 }
 
 /// How many captured pixel rows a frame at `scale` must hold for [`unscale`] to recover `rows`
@@ -158,6 +163,49 @@ pub fn block_offset(frame: &Frame) -> Option<(u32, u32)> {
 fn unscale_found_in(frame: &Frame, probe: &Frame) -> Option<Picture> {
     let offset = block_offset(probe)?;
     (frame.scale() >= 2).then(|| sample(frame, offset))
+}
+
+/// The game's own picture behind a frame that declares a backing scale above 1, each block
+/// averaged into one pixel, the blocks starting at the frame's top-left corner. `None` at scale 1.
+///
+/// For the pictures a browser shares, where [`unscale`] finds no block of one color: a browser
+/// hands a shared window over as video, which keeps each pixel's brightness but stores color at
+/// half size, so a pixel's color runs into its neighbors'. At a backing scale of 2 each 2x2 block
+/// is one game pixel, and its average is that pixel, give or take where colors meet. A frame whose
+/// blocks are one color comes back exactly as [`unscale`] gives it.
+pub fn average(frame: &Frame) -> Option<Picture> {
+    let scale = frame.scale();
+    if scale < 2 {
+        return None;
+    }
+    let (width, height) = (frame.width() / scale, frame.height() / scale);
+    let first_row = frame.first_row().div_ceil(scale).min(height);
+    let count = scale * scale;
+    let block = (scale * 4) as usize;
+    let mut bgra = Vec::with_capacity(((height - first_row) * width * 4) as usize);
+    let mut sums = vec![0u32; (width * 4) as usize];
+    for k in first_row..height {
+        sums.fill(0);
+        for y in scale * k..scale * (k + 1) {
+            let row = &frame.row(y)[..width as usize * block];
+            let sums = sums.as_chunks_mut::<4>().0.iter_mut();
+            for (sum, pixels) in sums.zip(row.chunks_exact(block)) {
+                for pixel in pixels.as_chunks::<4>().0 {
+                    for (total, &value) in sum.iter_mut().zip(pixel) {
+                        *total += u32::from(value);
+                    }
+                }
+            }
+        }
+        bgra.extend(sums.iter().map(|total| ((total + count / 2) / count) as u8));
+    }
+    Some(Picture {
+        width,
+        height,
+        first_row,
+        bgra,
+        source: frame.source(),
+    })
 }
 
 /// One pixel from each block of a frame at a backing scale, with the blocks starting at
@@ -1185,6 +1233,60 @@ mod tests {
         assert!(unscale(&frame).is_none());
         let one_row = Frame::bottom(120, 1536, 1535, stride, &strip[39 * stride..]).unwrap();
         assert!(unscale(&one_row.with_scale(2).unwrap()).is_none());
+    }
+
+    /// A doubled picture (blocks from the corner) as a browser shares it: no block one color, each
+    /// block's pixels a level above and below the game pixel's, averaging to it.
+    fn dithered(mut bgra: Vec<u8>, width: u32) -> Vec<u8> {
+        let stride = (width * 4) as usize;
+        for (i, value) in bgra.iter_mut().enumerate() {
+            let (x, y) = ((i % stride) / 4, i / stride);
+            if i % 4 < 3 && (1..=254).contains(value) {
+                *value = if (x + y) % 2 == 0 {
+                    *value + 1
+                } else {
+                    *value - 1
+                };
+            }
+        }
+        bgra
+    }
+
+    // A browser's share of a Retina window has no block of one color, so the blocks are averaged
+    // instead of sampled. Fails if a game pixel comes back off, or a row is dropped or shifted at
+    // the top of a strip that starts partway through a block.
+    #[test]
+    fn averages_blocks_a_browser_shared_back_into_game_pixels() {
+        let (width, height) = (120, 40);
+        let picture: Vec<[u8; 3]> = busy_picture(width)[..(width * height) as usize].to_vec();
+        let bgra = dithered(doubled(&picture, width, (0, 0)), 2 * width);
+        let stride = (2 * width * 4) as usize;
+        let whole = Frame::new(2 * width, 2 * height, stride, &bgra)
+            .and_then(|f| f.with_scale(2))
+            .unwrap();
+        assert!(unscale(&whole).is_none(), "no block is one color");
+        for from in [0, 2 * height - 25] {
+            let strip = Frame::bottom(
+                2 * width,
+                2 * height,
+                from,
+                stride,
+                &bgra[from as usize * stride..],
+            )
+            .and_then(|f| f.with_scale(2))
+            .unwrap();
+            let averaged = average(&strip).unwrap();
+            let averaged = averaged.frame();
+            assert_eq!((averaged.width(), averaged.height()), (width, height));
+            assert_eq!(averaged.first_row(), from.div_ceil(2));
+            for y in averaged.first_row()..height {
+                for x in 0..width {
+                    let truth = picture[(y * width + x) as usize];
+                    assert_eq!(averaged.rgb(x, y), truth, "from row {from}, at ({x}, {y})");
+                }
+            }
+        }
+        assert!(average(&Frame::new(2 * width, 2 * height, stride, &bgra).unwrap()).is_none());
     }
 
     #[test]

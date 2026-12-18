@@ -11,6 +11,11 @@
 //! window in Full Screen is all game area, with black bars the readers already cut
 //! ([`letterbox`]).
 //!
+//! At a backing scale of 2 the HUD is looked for with each 2x2 block averaged into one pixel
+//! ([`unstretch::average`]), the way the browser then reads the area: a browser shares a window as
+//! video, which runs a pixel's color into its neighbors', so no block is one color and the app's
+//! exact Retina reading finds nothing.
+//!
 //! Nothing is found while the HUD isn't on screen: the login and character screens have none, so
 //! a caller keeps looking. Looking costs up to a few hundred small HUD checks when nothing is
 //! found, so a caller looks about once a second, not on every frame.
@@ -63,7 +68,7 @@ pub fn locate(window: &Frame) -> Option<Area> {
     let mut row_off = None;
     for scale in SCALES {
         for area in candidates(window.width(), window.height(), scale) {
-            match area.in_picture(window).and_then(|f| exp_bar::hud_row(&f)) {
+            match area.in_picture(window).and_then(|f| hud_row(&f)) {
                 Some(0) => return Some(area),
                 Some(_) => row_off = row_off.or(Some(area)),
                 None => {}
@@ -71,6 +76,22 @@ pub fn locate(window: &Frame) -> Option<Area> {
         }
     }
     row_off.or_else(|| full_screen(window))
+}
+
+/// Where the HUD shows in a game area's picture, as the browser reads the area: at a backing scale
+/// above 1, with each block of the rows the HUD takes up averaged into one pixel.
+fn hud_row(area: &Frame) -> Option<i32> {
+    let scale = area.scale();
+    if scale < 2 {
+        return exp_bar::hud_row(area);
+    }
+    let (width, height) = (area.width() / scale, area.height() / scale);
+    let rows = std::iter::once(area.source())
+        .chain(unstretch::sources(width, height))
+        .map(|source| exp_bar::rows_needed(height, source))
+        .max()?;
+    let strip = area.bottom_rows(unstretch::scaled_rows(rows, scale));
+    unstretch::average(&strip).and_then(|picture| exp_bar::hud_row(&picture.frame()))
 }
 
 /// The areas a `width` x `height` picture of a game window at `scale` could hold: each size the
@@ -123,7 +144,7 @@ fn full_screen(window: &Frame) -> Option<Area> {
         let frame = window.with_scale(scale)?;
         let bar = letterbox::bottom_bar(&frame)?;
         let picture = letterbox::inside(&frame, bar)?;
-        exp_bar::hud_row(&picture).is_some().then_some(Area {
+        hud_row(&picture).is_some().then_some(Area {
             left: 0,
             top: 0,
             width: window.width() / scale,
@@ -236,6 +257,37 @@ mod tests {
             }
         }
         let picture = window(&doubled(&lower, 2), 56, 0, 0);
+        assert_eq!(
+            locate(&picture.frame()),
+            Some(Area {
+                left: 0,
+                top: 56,
+                width: 1366,
+                height: 768,
+                scale: 2
+            })
+        );
+    }
+
+    // A browser shares a Retina window as video, so no 2x2 block is one color. The area is still
+    // found at scale 2, as the browser then reads it, not taken for a picture stretched to twice
+    // its size at scale 1. Fails if a Retina candidate needs blocks of one color.
+    #[test]
+    fn finds_a_retina_game_shared_without_blocks_of_one_color() {
+        let hud = Hud::new();
+        let mut area = doubled(&game(&hud, 1366, 768), 2);
+        let width = area.width;
+        for (i, value) in area.bgra.iter_mut().enumerate() {
+            let (x, y) = ((i / 4) as u32 % width, (i / 4) as u32 / width);
+            if i % 4 < 3 && (1..=254).contains(value) {
+                *value = if (x + y) % 2 == 0 {
+                    *value + 1
+                } else {
+                    *value - 1
+                };
+            }
+        }
+        let picture = window(&area, 56, 0, 0);
         assert_eq!(
             locate(&picture.frame()),
             Some(Area {

@@ -43,7 +43,7 @@ test("reads a confirmed EXP from a shared window's pictures", () => {
     last = t;
   }
   assert.equal(last.state, "Capturing");
-  assert.deepEqual(last.area, { left: 1, top: 31 });
+  assert.deepEqual(last.area, { left: 1, top: 31, scale: 1 });
   assert.equal(last.exp.confirmed, true, JSON.stringify(last));
   assert.ok(strips > 16, `most ticks copied a strip: ${strips}`);
   assert.equal(panic_message(), undefined);

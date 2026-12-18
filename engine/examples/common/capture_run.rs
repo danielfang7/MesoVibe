@@ -10,6 +10,10 @@
 //! A run recorded in Full Screen on a display of another shape holds the black bar under the
 //! game's picture, as the engine's grabs do. [`Scene`] cuts the bars off the way the engine does,
 //! and finds the size Full Screen scaled up the way it does.
+//!
+//! Runs the browser test page recorded on a Retina Mac are read as the browser reads them: each
+//! 2x2 block averaged into one game pixel, at the game's own size. A browser shares the window as
+//! video, which runs a pixel's color into its neighbors', so no block is one color.
 
 use std::fs::File;
 use std::io::BufReader;
@@ -19,7 +23,7 @@ use std::sync::OnceLock;
 use mesovibe_engine::frame::Frame;
 use mesovibe_engine::letterbox;
 use mesovibe_engine::recognizers::exp_bar::{self, ExpReading, Unreadable};
-use mesovibe_engine::unstretch::NATIVE_HEIGHT;
+use mesovibe_engine::unstretch::{self, NATIVE_HEIGHT};
 
 /// A capture frame's game area as BGRA, cropped using the run's meta.json, in captured pixels.
 /// A run saved with --crop-bottom holds only the game area's bottom rows, from `first_row` down,
@@ -243,6 +247,19 @@ pub fn load(run: &Path, png_path: &Path) -> Result<Image, String> {
             };
             out[x * 4..x * 4 + 4].copy_from_slice(&[b, g, r, alpha]);
         }
+    }
+    if meta["tool"].as_str() == Some("browser-test") && scale > 1 {
+        let averaged = Frame::bottom(cw, ch, ch - rows, cw as usize * 4, &bgra)
+            .and_then(|f| f.with_scale(scale))
+            .and_then(|f| unstretch::average(&f))
+            .ok_or_else(|| format!("{}: not a whole number of blocks", png_path.display()))?;
+        return Ok(Image {
+            width: cw / scale,
+            height: ch / scale,
+            first_row: averaged.frame().first_row(),
+            scale: 1,
+            bgra: averaged.into_bgra(),
+        });
     }
     Ok(Image {
         width: cw,

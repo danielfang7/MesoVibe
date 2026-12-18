@@ -9,6 +9,9 @@ struct Shared {
     hud: bool,
     /// Captured pixels per game pixel: 2 doubles every pixel, as a Retina display shows the window.
     scale: u32,
+    /// Each doubled block's pixels a level above and below the game pixel's, as a browser shares a
+    /// Retina window: video runs a pixel's color into its neighbors', so no block is one color.
+    blurred: bool,
 }
 
 impl Shared {
@@ -19,6 +22,7 @@ impl Shared {
             border: 1,
             hud: true,
             scale: 1,
+            blurred: false,
         }
     }
 
@@ -31,7 +35,19 @@ impl Shared {
         for y in 0..height * s {
             for x in 0..width * s {
                 let i = (((y / s) * width + x / s) * 4) as usize;
-                doubled.extend_from_slice(&picture[i..i + 4]);
+                let mut pixel = [picture[i], picture[i + 1], picture[i + 2], picture[i + 3]];
+                if self.blurred {
+                    for value in &mut pixel[..3] {
+                        if (1..=254).contains(value) {
+                            *value = if (x + y) % 2 == 0 {
+                                *value + 1
+                            } else {
+                                *value - 1
+                            };
+                        }
+                    }
+                }
+                doubled.extend_from_slice(&pixel);
             }
         }
         (width * s, height * s, doubled)
@@ -84,7 +100,7 @@ fn reads_a_confirmed_exp_through_a_shared_window() {
         last = tick;
     }
     assert_eq!(last["state"], "Capturing", "{last}");
-    assert_eq!(last["area"], json!({"left": 1, "top": 31}));
+    assert_eq!(last["area"], json!({"left": 1, "top": 31, "scale": 1}));
     assert_eq!(last["exp"]["confirmed"], true, "{last}");
     assert_eq!(
         last["exp"]["exp"],
@@ -192,15 +208,17 @@ fn a_grab_for_rows_not_copied_is_stale_not_an_error() {
     assert!(grab.frame().is_some());
 }
 
-// A Retina Mac shares its window with every game pixel doubled under a 56-pixel title bar: the area
-// is found at scale 2, and the strips copied at that scale read. Fails if a strip's rows or offsets
-// are worked out at the wrong scale.
+// A Retina Mac shares its window with every game pixel doubled under a 56-pixel title bar, and as
+// video, so no block is one color. The area is found at scale 2, the strips are copied at that
+// scale, and the engine reads them averaged back to the game's own 1366x768. Fails if a strip's
+// rows or offsets are worked out at the wrong scale, or the blocks are read as the app reads a
+// Retina capture, which needs each one a single color.
 #[test]
 fn reads_a_retina_window_through_doubled_strips() {
     let mut engine = Engine::new();
     engine.start_share();
     let mut shared = Shared::new((1366, 768));
-    (shared.title, shared.border, shared.scale) = (28, 0, 2);
+    (shared.title, shared.border, shared.scale, shared.blurred) = (28, 0, 2, true);
     let mut last = Value::Null;
     let mut strips = 0;
     for step in 0..GRIND.len() * 2 {
@@ -209,8 +227,11 @@ fn reads_a_retina_window_through_doubled_strips() {
         strips += usize::from(rect.height < 2 * (28 + 768));
         last = tick;
     }
-    assert_eq!(last["window"]["scale"], 2, "{last}");
-    assert_eq!(last["area"], json!({"left": 0, "top": 56}));
+    assert_eq!(
+        last["window"],
+        json!({"width": 1366, "height": 768, "scale": 1, "minimized": false})
+    );
+    assert_eq!(last["area"], json!({"left": 0, "top": 56, "scale": 2}));
     assert_eq!(last["exp"]["confirmed"], true, "{last}");
     assert!(strips > GRIND.len(), "most ticks copied a strip: {strips}");
 }

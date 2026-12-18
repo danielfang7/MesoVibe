@@ -368,7 +368,8 @@ async function record(
   const file = `${String(run.saved + 1).padStart(6, "0")}.png`;
   await write(run.run, file, await png.convertToBlob({ type: "image/png" }));
   if (run.shape === null) {
-    const { width: w, height: h, scale } = report.window;
+    const { width: w, height: h } = report.window;
+    const { scale } = report.area;
     const meta = {
       tool: "browser-test",
       toolVersion: 1,

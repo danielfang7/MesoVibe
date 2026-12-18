@@ -3,8 +3,10 @@
 /** A tick as the engine reports it (wasm/src/lib.rs `report`). */
 export interface TickReport {
   state: "NoGame" | "Capturing" | "Paused" | "CaptureBlocked";
+  /** The game window as the engine reads it: at the game's own size, scale 1 (a Retina picture's blocks are averaged). */
   window: { width: number; height: number; scale: number; minimized: boolean } | null;
-  area: { left: number; top: number } | null;
+  /** Where the game area is in the shared picture, in its pixels, and its pixels per game pixel. */
+  area: { left: number; top: number; scale: number } | null;
   exp:
     | { level: number | null; exp: number | null; pct_hundredths: number; confirmed: boolean }
     | { unreadable: string }

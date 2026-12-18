@@ -184,6 +184,18 @@ impl<'a> Frame<'a> {
         [r, g, b]
     }
 
+    /// Row `y` as stored: `width` pixels of BGRA. Panics outside the rows the frame holds.
+    pub fn row(&self, y: u32) -> &'a [u8] {
+        assert!(
+            y < self.height && y >= self.first_row,
+            "row {y} is outside the frame's rows {}..{}",
+            self.first_row,
+            self.height
+        );
+        let i = (y - self.first_row) as usize * self.stride;
+        &self.bgra[i..i + self.width as usize * 4]
+    }
+
     /// The pixel at (x, y) as stored, BGRA. Alpha is below 255 only where the window itself is
     /// see-through, like a Mac window's rounded corners. Panics outside the rows the frame holds.
     pub fn bgra(&self, x: u32, y: u32) -> [u8; 4] {

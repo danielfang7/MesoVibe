@@ -6,6 +6,13 @@
 //! copies only the rows the readers need ([`Engine::copy_rect`]) straight into this module's
 //! memory ([`Engine::buffer`]) and the engine reads them, exactly as the app does.
 //!
+//! One difference: a browser hands the shared window over as video, which keeps each pixel's
+//! brightness but stores color at half size, so a pixel's color runs into its neighbors'. On a
+//! Retina Mac, where every game pixel is a 2x2 block, no block is then one color, and the app's
+//! exact Retina reading would find nothing. So the copied rows are read with each block averaged
+//! into one game pixel ([`unstretch::average`]), and the engine sees a plain picture at the game's
+//! own size.
+//!
 //! Like the app, this only ever reads pixels the player chose to share: it sends no input to the
 //! game, reads no game memory or files, and touches no network traffic (see Fair play in
 //! README.md).
@@ -166,12 +173,14 @@ impl Share {
             .flatten()
     }
 
+    /// The game window as the engine reads it: at the game's own size and scale 1, since a grab
+    /// averages each block of a Retina picture into one game pixel.
     fn window(&self, area: Area) -> GameWindow {
         GameWindow {
             id: self.id,
             width: area.width,
             height: area.height,
-            scale: area.scale,
+            scale: 1,
             minimized: false,
             placement: None,
         }
@@ -196,10 +205,11 @@ impl Backend for Share {
         }
     }
 
-    /// The bottom `rows` game rows of the area, from the copied rows. A copy that doesn't hold them
-    /// all (the area changed on this tick, or the label wanted more) hands back what it holds as
-    /// not fresh, never an error: an error would block capture for a while, and the next copy
-    /// holds what the next tick asks for.
+    /// The bottom `rows` game rows of the area, from the copied rows, at the game's own size: a
+    /// Retina picture's blocks averaged into game pixels. A copy that doesn't hold them all (the
+    /// area changed on this tick, or the label wanted more) hands back what it holds as not fresh,
+    /// never an error: an error would block capture for a while, and the next copy holds what the
+    /// next tick asks for.
     fn grab(&mut self, _window: &GameWindow, rows: u32) -> Result<Grab, CaptureError> {
         let fresh = std::mem::take(&mut self.fresh);
         let Some(area) = self.area() else {
@@ -238,13 +248,30 @@ impl Backend for Share {
                 }
             }
         }
+        if area.scale == 1 {
+            return Ok(Grab {
+                width,
+                height,
+                first_row,
+                bgra,
+                scale: 1,
+                fresh: fresh && first_row <= wanted,
+            });
+        }
+        let averaged = Frame::bottom(width, height, first_row, row, &bgra)
+            .and_then(|frame| frame.with_scale(area.scale))
+            .and_then(|frame| unstretch::average(&frame));
+        let (first_row, bgra) = match averaged {
+            Some(picture) => (picture.frame().first_row(), picture.into_bgra()),
+            None => (area.height, Vec::new()),
+        };
         Ok(Grab {
-            width,
-            height,
+            width: area.width,
+            height: area.height,
             first_row,
             bgra,
-            scale: area.scale,
-            fresh: fresh && first_row <= wanted,
+            scale: 1,
+            fresh: fresh && first_row <= area.height - rows.min(area.height),
         })
     }
 
@@ -369,7 +396,7 @@ fn report(tick: &Tick, area: Option<Area>) -> Value {
             "scale": w.scale,
             "minimized": w.minimized,
         })),
-        "area": area.map(|a| json!({"left": a.left, "top": a.top})),
+        "area": area.map(|a| json!({"left": a.left, "top": a.top, "scale": a.scale})),
         "exp": tick.exp.as_ref().map(|reading| match reading {
             Ok(r) => json!({
                 "level": r.level,
