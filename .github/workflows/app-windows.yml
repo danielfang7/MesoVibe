@@ -8,6 +8,7 @@ on:
     paths:
       - "app/**"
       - "engine/**"
+      - "host/**"
       - "ui/**"
       - "sdk/**"
       - "plugins/**"

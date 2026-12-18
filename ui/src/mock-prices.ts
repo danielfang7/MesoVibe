@@ -1,6 +1,6 @@
 // The development stand-in's Free Market prices (see mock.ts), so the Prices tab can be looked at
 // and tested without the price service. Real game items with made-up prices; the search is a plain
-// name match, not the host's (app/src/prices.rs).
+// name match, not the host's (host/src/prices.rs).
 import type { Host, PriceDetail, PriceRow, PriceStatus, World } from "./ipc.js";
 
 interface MockItem {

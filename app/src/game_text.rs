@@ -1,47 +1,18 @@
-//! Pictures of game text MesoVibe can't read as words, kept by the key the engine gives each
-//! name's exact shape (a map's `map_key`), so Past sessions can show a map's name long after it
-//! was on screen. Kept in the app's data folder like everything else; nothing leaves the device.
+//! Pictures of game text MesoVibe can't read as words (`mesovibe_host::names`), kept in the app's
+//! data folder like everything else; nothing leaves the device.
 //!
 //! The file follows the store's rules: written whole, and never saved over when it was there but
-//! couldn't be opened. It's bounded: past [`MAX_BYTES`] the pictures seen longest ago go first, and
-//! their rows show "Name not available" until the name is seen again.
+//! couldn't be opened.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
 use mesovibe_engine::recognizers::NamePicture;
-use serde::{Deserialize, Serialize};
+pub use mesovibe_host::names::Picture;
+use mesovibe_host::names::{NamePictures, Saved};
 
-use crate::chat::coverage_png;
 use crate::store::{try_read_json, write_bytes};
-
-/// The most the pictures may take on disk, as JSON.
-const MAX_BYTES: usize = 4 * 1024 * 1024;
-
-/// One name's picture, as the panel draws it: a PNG data URL, white with the text as alpha.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Picture {
-    pub width: u32,
-    pub height: u32,
-    pub png: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Kept {
-    #[serde(flatten)]
-    picture: Picture,
-    /// When the name was last on screen, in milliseconds since the epoch.
-    seen_ms: u64,
-}
-
-#[derive(Debug, Default, Serialize, Deserialize)]
-struct Saved {
-    version: u32,
-    names: BTreeMap<String, Kept>,
-}
 
 pub struct GameText {
     path: PathBuf,
@@ -49,7 +20,7 @@ pub struct GameText {
 }
 
 struct Inner {
-    names: BTreeMap<String, Kept>,
+    pictures: NamePictures,
     /// The file was there but couldn't be opened: nothing is saved over it this run.
     unreadable: bool,
 }
@@ -57,13 +28,16 @@ struct Inner {
 impl GameText {
     /// Opens the pictures kept in `path`.
     pub fn open(path: PathBuf) -> GameText {
-        let (names, unreadable) = match try_read_json::<Saved>(&path) {
-            Ok(saved) => (saved.map(|s| s.names).unwrap_or_default(), false),
-            Err(_) => (BTreeMap::new(), true),
+        let (pictures, unreadable) = match try_read_json::<Saved>(&path) {
+            Ok(saved) => (saved.map(NamePictures::from).unwrap_or_default(), false),
+            Err(_) => (NamePictures::default(), true),
         };
         GameText {
             path,
-            inner: Mutex::new(Inner { names, unreadable }),
+            inner: Mutex::new(Inner {
+                pictures,
+                unreadable,
+            }),
         }
     }
 
@@ -71,52 +45,16 @@ impl GameText {
     /// saved with the next new one.
     pub fn remember(&self, key: &str, picture: &NamePicture, now_ms: u64) -> Result<(), String> {
         let mut inner = self.lock();
-        if let Some(kept) = inner.names.get_mut(key) {
-            kept.seen_ms = now_ms;
+        if !inner.pictures.remember(key, picture, now_ms)? || inner.unreadable {
             return Ok(());
         }
-        let png = coverage_png(picture.width, picture.height, &picture.coverage)
-            .ok_or("the picture couldn't be encoded")?;
-        let kept = Kept {
-            picture: Picture {
-                width: picture.width,
-                height: picture.height,
-                png,
-            },
-            seen_ms: now_ms,
-        };
-        inner.names.insert(key.to_string(), kept);
-        if inner.unreadable {
-            return Ok(());
-        }
-        let bytes = loop {
-            let saved = Saved {
-                version: 1,
-                names: std::mem::take(&mut inner.names),
-            };
-            let bytes = serde_json::to_vec(&saved).map_err(|e| e.to_string())?;
-            inner.names = saved.names;
-            if bytes.len() <= MAX_BYTES || inner.names.len() <= 1 {
-                break bytes;
-            }
-            let oldest = inner
-                .names
-                .iter()
-                .min_by_key(|(_, kept)| kept.seen_ms)
-                .map(|(key, _)| key.clone());
-            if let Some(oldest) = oldest {
-                inner.names.remove(&oldest);
-            }
-        };
+        let bytes = inner.pictures.saved()?;
         write_bytes(&self.path, &bytes)
     }
 
     /// The pictures kept for `keys`; a key with none is left out.
     pub fn pictures(&self, keys: &[String]) -> BTreeMap<String, Picture> {
-        let inner = self.lock();
-        keys.iter()
-            .filter_map(|key| Some((key.clone(), inner.names.get(key)?.picture.clone())))
-            .collect()
+        self.lock().pictures.pictures(keys)
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
@@ -128,6 +66,8 @@ impl GameText {
 
 #[cfg(test)]
 mod tests {
+    use mesovibe_host::names::MAX_BYTES;
+
     use super::*;
 
     fn temp(name: &str) -> PathBuf {

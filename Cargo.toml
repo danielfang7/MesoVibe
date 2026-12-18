@@ -1,5 +1,5 @@
 [workspace]
-members = ["engine", "app", "wasm", "tools/capture/windows"]
+members = ["engine", "host", "app", "wasm", "tools/capture/windows"]
 resolver = "3"
 
 [workspace.package]

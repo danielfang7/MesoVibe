@@ -30,6 +30,7 @@ MesoVibe is not affiliated with or endorsed by Nexon. MapleStory is a trademark 
 ## Project layout
 
 - [engine](engine/) - screen capture and the recognizers that read the game's EXP bar, HP and MP numbers, chat, map name and the meso total in the inventory, shop and storage windows and the quick slots (a pickup-notice reader is in the code but not used at present), plus the bundled item and map data in [engine/data](engine/data/)
+- [host](host/) - the parts around the engine that don't need the desktop app: the status the panel shows, the chat log, prices and the price label's decisions
 - [app](app/) - the Tauri desktop app: windows, tray, settings, session storage and updates
 - [ui](ui/) - the panel, the mini-HUD and the chat overlay
 - [sdk](sdk/) - the plugin API, `@mesovibe/sdk`

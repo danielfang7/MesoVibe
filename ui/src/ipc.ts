@@ -35,7 +35,7 @@ export interface ChatOverlayChoice {
   position: ChatPosition;
 }
 
-/** One whisper, party or friend line, as a picture of its text (app/src/chat.rs). */
+/** One whisper, party or friend line, as a picture of its text (host/src/chat.rs). */
 export interface ChatLine {
   id: number;
   channel: ChatChannel;
@@ -52,7 +52,7 @@ export interface ChatLine {
   words: [number, number][];
 }
 
-/** A world's Free Market: each has its own prices (app/src/prices.rs). */
+/** A world's Free Market: each has its own prices (host/src/prices.rs). */
 export type World = "windia" | "zenith";
 
 /** Where the Free Market prices stand (app/src/prices.rs). */
@@ -260,7 +260,7 @@ export interface Reading {
   confirmed: boolean;
 }
 
-/** What the engine saw and did on its last tick (app/src/engine.rs). */
+/** What the engine saw and did on its last tick (host/src/status.rs). */
 export interface Status {
   reading: boolean;
   state: State;
