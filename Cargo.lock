@@ -2158,6 +2158,7 @@ name = "mesovibe-app"
 version = "0.13.0"
 dependencies = [
  "mesovibe-engine",
+ "mesovibe-host",
  "objc2-app-kit",
  "png",
  "reqwest",
@@ -2201,6 +2202,16 @@ dependencies = [
  "serde_json",
  "ts-rs",
  "windows",
+]
+
+[[package]]
+name = "mesovibe-host"
+version = "0.13.0"
+dependencies = [
+ "mesovibe-engine",
+ "png",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

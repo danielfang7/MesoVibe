@@ -15,7 +15,7 @@
 //! them, so they read from the first frame instead of learning again.
 //!
 //! An error (a panic) in one step doesn't stop the thread: the step is dropped, along with the
-//! runner, and reading starts over from the kept shapes. Otherwise one odd frame would end
+//! engine, and reading starts over from the kept shapes. Otherwise one odd frame would end
 //! reading until MesoVibe restarted, with the mini-HUD left frozen over the game.
 
 use std::panic::{self, AssertUnwindSafe};
@@ -23,19 +23,13 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use mesovibe_engine::capture::{Backend, CaptureState, Grab};
-use mesovibe_engine::events::Event;
-use mesovibe_engine::hp_mp_health::HpMpState;
-use mesovibe_engine::recognizers::chat::ChatUnreadable;
-use mesovibe_engine::recognizers::exp_bar::{Calibration, ExpBarReader, Unreadable};
-use mesovibe_engine::recognizers::meso_total::{MesoReader, MesoState};
-use mesovibe_engine::recognizers::quick_slots::QuickSlotState;
-use mesovibe_engine::runner::{Runner, Tick};
+use mesovibe_engine::capture::{CaptureState, Grab};
 use mesovibe_engine::unstretch;
-use serde::Serialize;
+use mesovibe_host::chat::ChatLog;
+use mesovibe_host::status::{Stamped, off_status};
+use mesovibe_host::{HostCore, Kept, Shapes};
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::chat::ChatLog;
 use crate::dock::{self, Docker};
 use crate::label::LabelFollower;
 use crate::presence::{self, Presence};
@@ -106,98 +100,6 @@ pub fn recovers_here() -> bool {
     std::thread::current().name() == Some(THREAD)
 }
 
-/// What the panel shows about capture and the EXP bar, every tick.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Status {
-    /// Reading is switched on.
-    pub reading: bool,
-    /// `off`, `no_game`, `capturing`, `paused` or `blocked`.
-    pub state: &'static str,
-    pub game: Option<Game>,
-    /// The game window covers its whole display: Full Screen, where the game scales its picture
-    /// to the display and only some of its sizes can be read.
-    pub full_screen: bool,
-    /// The EXP bar this tick, when it was read.
-    pub exp: Option<Reading>,
-    /// Why the EXP bar couldn't be read this tick (`learning`, `screen_dark`, `hud_not_found`,
-    /// ...), when it wasn't.
-    pub unreadable: Option<&'static str>,
-    /// Why capture is blocked, in words the player can act on.
-    pub error: Option<String>,
-    /// The chat box this tick: `reading`, `not_found`, `scrolled_back` or `unsupported`, when
-    /// capturing.
-    pub chat: Option<&'static str>,
-    /// `learning`, `provisional` or `confirmed`.
-    pub calibration: &'static str,
-    /// This tick brought no new frame.
-    pub stale: bool,
-    /// The HP and MP numbers this tick, when they were read.
-    pub hp_mp: Option<HpMpReading>,
-    /// How the HP and MP numbers are being read: `off`, `learning`, `reading`, `covered`,
-    /// `not_found` or `missing_digits`.
-    pub hp_mp_state: HpMpState,
-    /// While `missing_digits`: the digits the EXP field hasn't shown yet, such as "7" or "045".
-    /// The one the numbers wait for is among them.
-    pub hp_mp_missing: Option<String>,
-    /// The map the player is on: `None` before one settled; its key, or no key when its name
-    /// can't be read.
-    pub map: Option<MapStatus>,
-    /// How the meso total is read: `reading`, `learning` or `unsupported` (at this game size), or
-    /// `None` while reading is off. Plugins hear it as `Readers.mesos`.
-    pub mesos: Option<MesoState>,
-    /// How the quick slots are read: `reading`, `not_found` or `unsupported` (at this game size),
-    /// or `None` while reading is off. Plugins hear it as `Readers.slots`.
-    pub slots: Option<QuickSlotState>,
-    /// How item tooltips are read for the price label: `learning` (the game's letters, from the
-    /// items the player points at) or `reading`; `None` while the label or reading is off.
-    pub tooltips: Option<&'static str>,
-    pub at_ms: u64,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MapStatus {
-    pub key: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Game {
-    pub width: u32,
-    pub height: u32,
-    pub scale: u32,
-}
-
-#[derive(Debug, Clone, Copy, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Reading {
-    pub level: Option<u16>,
-    /// Worked out from the percent when the HUD shows only that (`exp_shown` false), and `None`
-    /// when the level's EXP needed isn't known to work it out from.
-    pub exp: Option<u64>,
-    pub exp_shown: bool,
-    pub pct_hundredths: u16,
-    pub needed: Option<u64>,
-    pub confirmed: bool,
-}
-
-#[derive(Debug, Clone, Copy, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct HpMpReading {
-    pub hp: u32,
-    pub max_hp: u32,
-    pub mp: u32,
-    pub max_mp: u32,
-}
-
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Stamped<'a> {
-    at_ms: u64,
-    event: &'a Event,
-}
-
 /// The wait after a tick in `state`.
 fn tick_wait(state: CaptureState) -> Duration {
     match state {
@@ -207,16 +109,13 @@ fn tick_wait(state: CaptureState) -> Duration {
 }
 
 fn run(app: &AppHandle, inbox: &Receiver<Command>, mut reading: bool) {
-    let mut runner: Option<Runner<Platform>> = None;
+    let mut host: Option<HostCore<Platform>> = None;
     let mut docker = Docker::default();
     let mut presence = Presence::default();
     // A command that ended a long wait early, handled first on the next tick.
     let mut woke: Option<Command> = None;
     let mut watching = false;
     let mut last_snapshot: Option<Instant> = None;
-    // Why capture is blocked, kept while it stays blocked: the error comes on one tick only.
-    let mut blocked: Option<String> = None;
-    let mut kept = Kept::default();
     let mut label = LabelFollower::default();
     loop {
         let started = Instant::now();
@@ -227,39 +126,30 @@ fn run(app: &AppHandle, inbox: &Receiver<Command>, mut reading: bool) {
                 match command {
                     Command::SetReading(on) => reading = on,
                     Command::Retry => {
-                        if let Some(runner) = runner.as_mut() {
-                            runner.retry();
+                        if let Some(host) = host.as_mut() {
+                            host.retry();
                         }
-                        blocked = None;
                     }
                     Command::Watch(on) => {
                         watching = on;
                         last_snapshot = None;
                     }
                     Command::TeachTooltip { token, choice } => {
-                        if let Some(runner) = runner.as_mut() {
-                            label.teach(app, runner, token, choice.as_deref());
+                        if let Some(host) = host.as_mut() {
+                            label.teach(app, host.runner_mut(), token, choice.as_deref());
                         }
                     }
                 }
             }
             if reading {
-                let (state, grabbed) = tick(
-                    app,
-                    &mut runner,
-                    &mut docker,
-                    &mut presence,
-                    &mut blocked,
-                    &mut kept,
-                    &mut label,
-                );
+                let (state, grabbed) = tick(app, &mut host, &mut docker, &mut presence, &mut label);
                 let due = last_snapshot.is_none_or(|t| t.elapsed() >= SNAPSHOT_EVERY);
                 if watching && grabbed && due {
                     // Only the bottom strip, never a whole frame read for the map's name or the
                     // meso total; a tick that read one leaves the picture as it was. While a meso
                     // box stays in view every tick reads a whole frame, so the picture waits until
                     // it closes.
-                    let strip = runner.as_ref().and_then(|runner| runner.last_strip());
+                    let strip = host.as_ref().and_then(|host| host.runner().last_strip());
                     if let Some(strip) = strip {
                         if let Some(png) = snapshot(strip) {
                             let _ = app.emit("engine://snapshot", png);
@@ -269,12 +159,11 @@ fn run(app: &AppHandle, inbox: &Receiver<Command>, mut reading: bool) {
                 }
                 tick_wait(state)
             } else {
-                // Dropping the runner stops capture and frees what it holds.
-                runner = None;
-                blocked = None;
+                // Dropping the engine stops capture and frees what it holds.
+                host = None;
                 docker.rest(app);
                 presence.follow(app, presence::Game::Unknown, None);
-                let _ = app.emit("engine://status", off_status());
+                let _ = app.emit("engine://status", off_status(now_ms()));
                 OFF_WAIT
             }
         }));
@@ -283,8 +172,7 @@ fn run(app: &AppHandle, inbox: &Receiver<Command>, mut reading: bool) {
             Err(_) => {
                 // The readers may be midway through a frame: start them again, from the kept
                 // shapes, on the next step.
-                runner = None;
-                blocked = None;
+                host = None;
                 AFTER_ERROR
             }
         };
@@ -307,29 +195,17 @@ fn run(app: &AppHandle, inbox: &Receiver<Command>, mut reading: bool) {
 /// capture state, and whether the engine grabbed rows (for the "What MesoVibe sees" thumbnail).
 fn tick(
     app: &AppHandle,
-    runner: &mut Option<Runner<Platform>>,
+    host: &mut Option<HostCore<Platform>>,
     docker: &mut Docker,
     presence: &mut Presence,
-    blocked: &mut Option<String>,
-    kept: &mut Kept,
     label: &mut LabelFollower,
 ) -> (CaptureState, bool) {
-    let runner = runner.get_or_insert_with(|| {
-        let (runner, now) = kept_runner(app);
-        *kept = now;
-        runner
-    });
-    let tick = runner.tick(steady_ms());
-    let exp_bar = runner.exp_reader().knowledge();
-    keep(app, Learned::ExpBar, exp_bar, &mut kept.exp_bar);
-    let mesos = runner.meso_reader().knowledge();
-    keep(app, Learned::MesoTotal, mesos, &mut kept.mesos);
-    if let Some(error) = &tick.error {
-        *blocked = Some(error.0.clone());
+    let host = host.get_or_insert_with(|| HostCore::new(platform(), &stored_shapes(app)));
+    let out = host.tick(steady_ms());
+    for (shapes, now) in out.keep {
+        keep(app, host, shapes, now);
     }
-    if tick.state != CaptureState::CaptureBlocked {
-        *blocked = None;
-    }
+    let tick = out.tick;
     let full_screen = tick
         .window
         .as_ref()
@@ -337,14 +213,14 @@ fn tick(
         .is_some_and(|p| dock::fills_display(p, &dock::displays(app)));
     let _ = app.emit(
         "engine://status",
-        status(&tick, runner, blocked.clone(), full_screen, label.state()),
+        host.status(&tick, full_screen, label.state(), now_ms()),
     );
     let chat_box = match &tick.chat {
         Some(Ok(reading)) => reading.place,
         _ => None,
     };
     docker.follow(app, tick.window.as_ref(), tick.source, chat_box);
-    label.follow(app, runner, &tick, docker);
+    label.follow(app, host.runner_mut(), &tick, docker);
     let game = match &tick.window {
         Some(window) => presence::Game::Present {
             placed: window.placement.is_some(),
@@ -378,43 +254,29 @@ fn tick(
     (tick.state, tick.exp.is_some() || tick.stale)
 }
 
-/// The readers' confirmed shapes as last kept on this computer.
-#[derive(Default)]
-struct Kept {
-    exp_bar: Option<String>,
-    mesos: Option<String>,
-}
-
-/// A runner whose EXP bar and meso total readers start from the shapes kept on this computer,
-/// where they still read, and the text they would keep.
-fn kept_runner(app: &AppHandle) -> (Runner<Platform>, Kept) {
+/// The readers' confirmed shapes as kept on this computer.
+fn stored_shapes(app: &AppHandle) -> Kept {
     let store = app.try_state::<Store>();
     let text = |reader| store.as_ref().and_then(|store| store.knowledge(reader));
-    let exp = text(Learned::ExpBar)
-        .and_then(|text| ExpBarReader::from_knowledge(&text))
-        .unwrap_or_default();
-    let mesos = text(Learned::MesoTotal)
-        .and_then(|text| MesoReader::from_knowledge(&text))
-        .unwrap_or_default();
-    let kept = Kept {
-        exp_bar: exp.knowledge(),
-        mesos: mesos.knowledge(),
-    };
-    (Runner::with_readers(platform(), exp, mesos), kept)
+    Kept {
+        exp_bar: text(Learned::ExpBar),
+        mesos: text(Learned::MesoTotal),
+    }
 }
 
-/// Keeps a reader's confirmed shapes when they change (one more learned), and forgets them when
-/// the reader dropped them because they no longer fit the game: a confirmed reader has knowledge
-/// until it drops it.
-fn keep(app: &AppHandle, reader: Learned, now: Option<String>, kept: &mut Option<String>) {
-    if now == *kept {
-        return;
-    }
+/// Keeps a reader's confirmed shapes when they changed (one more learned), and forgets them when
+/// the reader dropped them because they no longer fit the game. A write that fails is tried again
+/// on the next tick.
+fn keep(app: &AppHandle, host: &mut HostCore<Platform>, shapes: Shapes, now: Option<String>) {
     let Some(store) = app.try_state::<Store>() else {
         return;
     };
+    let reader = match shapes {
+        Shapes::ExpBar => Learned::ExpBar,
+        Shapes::Mesos => Learned::MesoTotal,
+    };
     if store.keep_knowledge(reader, now.as_deref()).is_ok() {
-        *kept = now;
+        host.kept(shapes, now);
     }
 }
 
@@ -433,7 +295,7 @@ fn platform() -> Platform {
 pub struct Unsupported;
 
 #[cfg(not(any(windows, target_os = "macos")))]
-impl Backend for Unsupported {
+impl mesovibe_engine::capture::Backend for Unsupported {
     fn find(&mut self) -> Option<mesovibe_engine::capture::GameWindow> {
         None
     }
@@ -452,7 +314,7 @@ impl Backend for Unsupported {
 /// Milliseconds on a steady clock, for the engine's own timing (the HP and MP checks), which
 /// measures only the time between ticks. Unlike [`now_ms`], it never jumps when the system clock
 /// is set.
-fn steady_ms() -> u64 {
+pub(crate) fn steady_ms() -> u64 {
     static START: OnceLock<Instant> = OnceLock::new();
     u64::try_from(START.get_or_init(Instant::now).elapsed().as_millis()).unwrap_or(u64::MAX)
 }
@@ -462,119 +324,6 @@ fn now_ms() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
-}
-
-fn off_status() -> Status {
-    Status {
-        reading: false,
-        state: "off",
-        game: None,
-        full_screen: false,
-        exp: None,
-        unreadable: None,
-        error: None,
-        chat: None,
-        calibration: "learning",
-        stale: false,
-        hp_mp: None,
-        hp_mp_state: HpMpState::Off,
-        hp_mp_missing: None,
-        map: None,
-        mesos: None,
-        slots: None,
-        tooltips: None,
-        at_ms: now_ms(),
-    }
-}
-
-fn status<B: Backend>(
-    tick: &Tick,
-    runner: &Runner<B>,
-    blocked: Option<String>,
-    full_screen: bool,
-    tooltips: Option<&'static str>,
-) -> Status {
-    let (exp, unreadable) = match &tick.exp {
-        Some(Ok(r)) => (
-            Some(Reading {
-                level: r.level,
-                exp: r.exp,
-                exp_shown: r.exp_shown,
-                pct_hundredths: r.pct_hundredths,
-                needed: r.needed,
-                confirmed: r.confirmed,
-            }),
-            None,
-        ),
-        Some(Err(why)) => (None, Some(reason(why))),
-        None => (None, None),
-    };
-    Status {
-        reading: true,
-        state: match tick.state {
-            CaptureState::NoGame => "no_game",
-            CaptureState::Capturing => "capturing",
-            CaptureState::Paused => "paused",
-            CaptureState::CaptureBlocked => "blocked",
-        },
-        game: tick.window.map(|w| Game {
-            width: w.width,
-            height: w.height,
-            scale: w.scale,
-        }),
-        full_screen,
-        exp,
-        unreadable,
-        error: blocked,
-        chat: tick.chat.as_ref().map(|chat| match chat {
-            Ok(_) => "reading",
-            Err(ChatUnreadable::NotFound) => "not_found",
-            Err(ChatUnreadable::ScrolledBack) => "scrolled_back",
-            Err(ChatUnreadable::Unsupported(_)) => "unsupported",
-        }),
-        calibration: match runner.exp_reader().calibration() {
-            Calibration::Learning => "learning",
-            Calibration::Provisional => "provisional",
-            Calibration::Confirmed => "confirmed",
-        },
-        stale: tick.stale,
-        hp_mp: match tick.hp_mp {
-            Some(Ok(r)) => Some(HpMpReading {
-                hp: r.hp,
-                max_hp: r.max_hp,
-                mp: r.mp,
-                max_mp: r.max_mp,
-            }),
-            _ => None,
-        },
-        hp_mp_state: runner.hp_mp_state(),
-        hp_mp_missing: runner.hp_mp_missing(),
-        map: runner.current_map().map(|key| MapStatus {
-            key: key.map(str::to_string),
-        }),
-        mesos: Some(runner.meso_state()),
-        slots: Some(runner.quick_slot_state()),
-        tooltips: match tick.state {
-            CaptureState::Capturing => tooltips,
-            _ => None,
-        },
-        at_ms: now_ms(),
-    }
-}
-
-/// A stable name for why the EXP bar wasn't read, for the panel.
-pub fn reason(why: &Unreadable) -> &'static str {
-    match why {
-        Unreadable::UnsupportedSize { .. } => "unsupported_size",
-        Unreadable::UnsupportedScale { .. } => "unsupported_scale",
-        Unreadable::NotCalibrated => "not_calibrated",
-        Unreadable::Learning => "learning",
-        Unreadable::HudNotFound => "hud_not_found",
-        Unreadable::ScreenDark => "screen_dark",
-        Unreadable::NoText(_) => "no_text",
-        Unreadable::UnknownGlyph(_) => "unknown_glyph",
-        Unreadable::Garbled(_) => "garbled",
-    }
 }
 
 /// The rows the engine read, at the game's own pixel size, as a PNG data URL: exactly what
@@ -604,25 +353,10 @@ pub fn snapshot(grab: &Grab) -> Option<String> {
         let mut writer = encoder.write_header().ok()?;
         writer.write_image_data(&rgb).ok()?;
     }
-    Some(format!("data:image/png;base64,{}", base64(&png)))
-}
-
-pub(crate) fn base64(bytes: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let n = u32::from(chunk[0]) << 16
-            | u32::from(*chunk.get(1).unwrap_or(&0)) << 8
-            | u32::from(*chunk.get(2).unwrap_or(&0));
-        for i in 0..4 {
-            if i <= chunk.len() {
-                out.push(char::from(ALPHABET[(n >> (18 - 6 * i) & 63) as usize]));
-            } else {
-                out.push('=');
-            }
-        }
-    }
-    out
+    Some(format!(
+        "data:image/png;base64,{}",
+        mesovibe_host::base64(&png)
+    ))
 }
 
 #[cfg(test)]
@@ -640,15 +374,6 @@ mod tests {
         ] {
             assert_eq!(tick_wait(state), Duration::from_millis(250), "{state:?}");
         }
-    }
-
-    #[test]
-    fn base64_matches_the_standard_alphabet() {
-        assert_eq!(base64(b""), "");
-        assert_eq!(base64(b"f"), "Zg==");
-        assert_eq!(base64(b"fo"), "Zm8=");
-        assert_eq!(base64(b"foo"), "Zm9v");
-        assert_eq!(base64(b"foobar"), "Zm9vYmFy");
     }
 
     #[test]

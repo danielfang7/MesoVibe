@@ -1,13 +1,9 @@
 //! The price label over the game: each tick, from the engine's item tooltip reading and the
 //! prices downloaded (prices.rs), what the label says and where it goes (dock.rs), or that it
-//! hides; and which item the player points at, for the Prices tab.
-//!
-//! The label shows only while the latest tick confirmed the tooltip (two whole frames in a row
-//! agreeing on its box's size and its name), and moves with it as the cursor drifts. It hides on
-//! the first tick that doesn't confirm it, after 600 ms with no confirming tick, whenever capture
-//! isn't running, and while the game isn't in front. A name read unsure shows nothing, except a
-//! name held back only by letters not learned yet: then the same card says MesoVibe is learning
-//! the game's letters (and, when the Prices tab can teach it, to pick it there).
+//! hides; and which item the player points at, for the Prices tab. The decisions (when it shows,
+//! holds and hides, the learning card, what the Prices tab is told) are shared with the browser
+//! version (`mesovibe_host::label`); this places the label window over the game, which also hides
+//! while the game isn't in front.
 //!
 //! The tooltip reader is on only while the player has "Prices next to item tooltips" on; off, no
 //! tooltip is read and no whole frame is grabbed for one. What it learned of the name font is
@@ -16,20 +12,18 @@
 //! doesn't have) are given to it with their ids, so they're priced like any item.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
-use mesovibe_engine::capture::{Backend, CaptureState};
-use mesovibe_engine::recognizers::tooltip::{Candidate, Stuck, TooltipReader};
+use mesovibe_engine::capture::Backend;
+use mesovibe_engine::recognizers::tooltip::{Stuck, TooltipReader};
 use mesovibe_engine::runner::{Runner, Tick};
+use mesovibe_host::label::{Decision, LabelCore, LearningCard, glimpse};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::dock::{self, Docker};
 use crate::prices::{self, LabelView, PriceBook, Prices};
 use crate::store::{Learned, Store};
-
-/// How long a label stays without a tick confirming it, as when frames stop coming.
-const HOLD: Duration = Duration::from_millis(600);
 
 /// What the label window is told: what it says, and how wide its card is.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -45,53 +39,19 @@ pub struct LabelShown {
     pub card_left: f64,
 }
 
-/// The card shown while a name's letters are being learned.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LearningCard {
-    /// The Prices tab can teach this name: it lists what the name could be.
-    pub pick: bool,
-}
-
-/// What the player points at, for the Prices tab (`prices://pointed`): the items named, or a name
-/// being learned that the tab can teach.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Pointed {
-    pub ids: Vec<u32>,
-    pub stuck: Option<PointedStuck>,
-}
-
-/// A name being learned, for the Prices tab's "Which item is this?": its token, which the tab's
-/// answer carries back, and the items it could be.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PointedStuck {
-    pub token: u64,
-    pub candidates: Vec<Candidate>,
-}
-
-/// Follows the engine's tooltip readings from tick to tick.
+/// Follows the engine's tooltip readings from tick to tick: the reader, the files it keeps, and
+/// the label window, around the decisions in [`LabelCore`].
 #[derive(Default)]
 pub struct LabelFollower {
-    /// When a tick last confirmed a tooltip.
-    confirmed_at: Option<Instant>,
-    /// What was last told to the Prices tab, so each pointing is told once.
-    pointed: Option<Pointed>,
+    core: LabelCore,
+    /// The name being learned that the Prices tab was last told about, as the reader needs it to
+    /// learn from the player's answer.
+    stuck: Option<Stuck>,
     /// The price file the reader was last given the names that aren't items from.
     names_from: Option<Arc<Prices>>,
     /// The reader's letters and dismissed names as last kept on this computer.
     kept: Option<String>,
     dismissed_kept: Option<String>,
-    /// The name being learned that the Prices tab was last told about, by its token. Kept after
-    /// its tooltip is gone: the player answers in the panel, away from the game.
-    stuck: Option<(u64, Stuck)>,
-    tokens: u64,
-    /// The label is on.
-    on: bool,
-    /// Letters were kept from an earlier session, or a price label showed in this one: past
-    /// learning the game's letters from scratch.
-    learned: bool,
 }
 
 impl LabelFollower {
@@ -107,18 +67,18 @@ impl LabelFollower {
             return;
         };
         let settings = store.settings();
-        self.on = settings.price_label;
         if !settings.price_label {
             if runner.tooltip_reader_mut().is_some() {
                 runner.set_tooltip_reader(None);
             }
             docker.close_label(app);
-            self.confirmed_at = None;
+            self.core.off();
             self.names_from = None;
             self.stuck = None;
             return;
         }
-        if runner.tooltip_reader_mut().is_none() {
+        let started = runner.tooltip_reader_mut().is_none();
+        if started {
             let kept = store.knowledge(Learned::TooltipFont);
             let mut reader = kept
                 .as_deref()
@@ -130,11 +90,11 @@ impl LabelFollower {
             }
             self.kept = reader.knowledge();
             self.dismissed_kept = reader.dismissed_knowledge();
-            self.learned |= self.kept.is_some();
             self.names_from = None;
             self.stuck = None;
             runner.set_tooltip_reader(Some(reader));
         }
+        self.core.on(started, self.kept.is_some());
         let book = app.try_state::<PriceBook>();
         let prices = book.as_ref().and_then(|book| book.prices());
         if let (Some(reader), Some(file)) = (runner.tooltip_reader_mut(), &prices)
@@ -153,85 +113,54 @@ impl LabelFollower {
         }
         self.keep(&store, runner);
 
-        if tick.state != CaptureState::Capturing {
-            self.confirmed_at = None;
-            docker.hide_label(app);
-            return;
+        let (glimpse, stuck) = glimpse(tick);
+        if let Some(stuck) = stuck {
+            self.stuck = Some(stuck.clone());
         }
-        let Some(reading) = &tick.tooltip else {
-            // No whole frame this tick: a shown label holds a moment, as frames may come again.
-            if self.confirmed_at.is_none_or(|at| at.elapsed() > HOLD) {
-                self.confirmed_at = None;
-                docker.hide_label(app);
+        let price =
+            |ids: &[u32]| prices::label(prices.as_deref(), settings.price_world, ids, now_ms());
+        let (decision, pointed) = self.core.decide(glimpse, price, crate::engine::steady_ms());
+        if let Some(pointed) = pointed {
+            let _ = app.emit_to(dock::PANEL, "prices://pointed", pointed);
+        }
+        match decision {
+            Decision::Stay => {}
+            Decision::Hide => docker.hide_label(app),
+            Decision::Show {
+                rect,
+                view,
+                learning,
+            } => {
+                let place = tick.window.as_ref().and_then(|window| {
+                    let placement = window.placement.as_ref()?;
+                    let frame = dock::Rect::from(placement.frame);
+                    let scale =
+                        dock::display_of(&frame, &dock::displays(app)).map_or(1.0, |d| d.scale);
+                    dock::label_rect(
+                        window,
+                        placement,
+                        tick.source,
+                        (rect.x, rect.y, rect.width, rect.height),
+                        scale,
+                    )
+                });
+                match place {
+                    Some(place) => {
+                        self.core.shown(view.is_some());
+                        docker.show_label(
+                            app,
+                            &place,
+                            &LabelShown {
+                                view,
+                                learning,
+                                card_width: place.card_width,
+                                card_left: place.card_left,
+                            },
+                        );
+                    }
+                    None => docker.hide_label(app),
+                }
             }
-            return;
-        };
-        let confirmed = reading.tooltip.as_ref().filter(|t| t.confirmed);
-        let (Some(tooltip), Some(window)) = (confirmed, tick.window.as_ref()) else {
-            self.confirmed_at = None;
-            docker.hide_label(app);
-            return;
-        };
-        self.confirmed_at = Some(Instant::now());
-        let shown = if let Some(ids) = &tooltip.items {
-            self.point(
-                app,
-                Pointed {
-                    ids: ids.clone(),
-                    stuck: None,
-                },
-            );
-            prices::label(prices.as_deref(), settings.price_world, ids, now_ms())
-                .map(|view| LabelView {
-                    untradable: tooltip.untradable,
-                    stats: tooltip.stats,
-                    ..view
-                })
-                .map(|view| (Some(view), None))
-        } else if let Some(stuck) = &tooltip.stuck {
-            let token = self.stuck_token(stuck);
-            self.point(
-                app,
-                Pointed {
-                    ids: Vec::new(),
-                    stuck: Some(PointedStuck {
-                        token,
-                        candidates: stuck.candidates.clone(),
-                    }),
-                },
-            );
-            let pick = !stuck.candidates.is_empty();
-            Some((None, Some(LearningCard { pick })))
-        } else {
-            None
-        };
-        let place = window.placement.as_ref().and_then(|placement| {
-            let frame = dock::Rect::from(placement.frame);
-            let scale = dock::display_of(&frame, &dock::displays(app)).map_or(1.0, |d| d.scale);
-            let r = tooltip.rect;
-            dock::label_rect(
-                window,
-                placement,
-                tick.source,
-                (r.x, r.y, r.width, r.height),
-                scale,
-            )
-        });
-        match (shown, place) {
-            (Some((view, learning)), Some(place)) => {
-                self.learned |= view.is_some();
-                docker.show_label(
-                    app,
-                    &place,
-                    &LabelShown {
-                        view,
-                        learning,
-                        card_width: place.card_width,
-                        card_left: place.card_left,
-                    },
-                );
-            }
-            _ => docker.hide_label(app),
         }
     }
 
@@ -245,13 +174,12 @@ impl LabelFollower {
         token: u64,
         choice: Option<&str>,
     ) {
-        let Some((current, stuck)) = self.stuck.take() else {
-            return;
-        };
-        if current != token {
-            self.stuck = Some((current, stuck));
+        if !self.core.answered(token) {
             return;
         }
+        let Some(stuck) = self.stuck.take() else {
+            return;
+        };
         let Some(reader) = runner.tooltip_reader_mut() else {
             return;
         };
@@ -262,42 +190,15 @@ impl LabelFollower {
             None => reader.dismiss(&stuck),
         }
         // Told again from the next tooltip, whatever it is.
-        self.pointed = None;
+        self.core.repoint();
         if let Some(store) = app.try_state::<Store>() {
             self.keep(&store, runner);
         }
     }
 
-    /// How item tooltips are read, for What MesoVibe sees and the Prices tab: `learning` until
-    /// letters were kept from an earlier session or a price label has shown, then `reading`;
-    /// `None` while the label is off.
+    /// How item tooltips are read: see [`LabelCore::state`].
     pub fn state(&self) -> Option<&'static str> {
-        self.on
-            .then_some(if self.learned { "reading" } else { "learning" })
-    }
-
-    /// The token for a name being learned: the same while the tooltip keeps offering the same
-    /// items (its pieces change with the scene behind the box), a new one for another name.
-    fn stuck_token(&mut self, stuck: &Stuck) -> u64 {
-        match &mut self.stuck {
-            Some((token, last)) if last.candidates == stuck.candidates => {
-                *last = stuck.clone();
-                *token
-            }
-            _ => {
-                self.tokens += 1;
-                self.stuck = Some((self.tokens, stuck.clone()));
-                self.tokens
-            }
-        }
-    }
-
-    /// Tells the Prices tab what the player points at, once per change.
-    fn point(&mut self, app: &AppHandle, pointed: Pointed) {
-        if self.pointed.as_ref() != Some(&pointed) {
-            let _ = app.emit_to(dock::PANEL, "prices://pointed", pointed.clone());
-            self.pointed = Some(pointed);
-        }
+        self.core.state()
     }
 
     /// Keeps what the reader learned, and the names dismissed, when they changed.
