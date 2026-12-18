@@ -642,6 +642,242 @@ mod tests {
         }
     }
 
+    /// A backend with no game, for a runner whose own state (calibration, HP and MP, map, mesos,
+    /// slots) is as it starts.
+    struct NoGame;
+
+    impl Backend for NoGame {
+        fn find(&mut self) -> Option<mesovibe_engine::capture::GameWindow> {
+            None
+        }
+        fn grab(
+            &mut self,
+            _window: &mesovibe_engine::capture::GameWindow,
+            _rows: u32,
+        ) -> Result<Grab, mesovibe_engine::capture::CaptureError> {
+            Err(mesovibe_engine::capture::CaptureError("no game".into()))
+        }
+        fn stop(&mut self) {}
+    }
+
+    fn tick_in(state: CaptureState) -> Tick {
+        Tick {
+            state,
+            window: None,
+            exp: None,
+            hp_mp: None,
+            chat: None,
+            map: None,
+            mesos: None,
+            whole: None,
+            tooltip: None,
+            events: Vec::new(),
+            error: None,
+            stale: false,
+            source: unstretch::NATIVE_HEIGHT,
+        }
+    }
+
+    /// The status for `tick` as the panel receives it, without its time.
+    fn sent(
+        tick: &Tick,
+        blocked: Option<&str>,
+        full_screen: bool,
+        tooltips: Option<&'static str>,
+    ) -> serde_json::Value {
+        let runner = Runner::new(NoGame);
+        let mut json = serde_json::to_value(status(
+            tick,
+            &runner,
+            blocked.map(str::to_string),
+            full_screen,
+            tooltips,
+        ))
+        .unwrap();
+        json.as_object_mut().unwrap().remove("atMs");
+        json
+    }
+
+    // The panel reads the status by these exact field names and values (ui/src/ipc.ts). Fails if a
+    // field is renamed, dropped, added or mapped differently, which the panel wouldn't notice.
+    #[test]
+    fn the_status_the_panel_receives_keeps_its_fields_and_values() {
+        use mesovibe_engine::capture::GameWindow;
+        use mesovibe_engine::recognizers::exp_bar::ExpReading;
+        use mesovibe_engine::recognizers::hp_mp::HpMp;
+        let mut tick = tick_in(CaptureState::Capturing);
+        tick.window = Some(GameWindow {
+            id: 1,
+            width: 1366,
+            height: 768,
+            scale: 2,
+            minimized: false,
+            placement: None,
+        });
+        tick.exp = Some(Ok(ExpReading {
+            level: Some(41),
+            exp: Some(126_987),
+            exp_shown: true,
+            pct_hundredths: 3916,
+            needed: Some(324_240),
+            confirmed: true,
+        }));
+        tick.hp_mp = Some(Ok(HpMp {
+            hp: 900,
+            max_hp: 1200,
+            mp: 300,
+            max_mp: 450,
+        }));
+        tick.chat = Some(Err(ChatUnreadable::NotFound));
+        tick.stale = true;
+        assert_eq!(
+            sent(&tick, None, true, Some("reading")),
+            serde_json::json!({
+                "reading": true,
+                "state": "capturing",
+                "game": {"width": 1366, "height": 768, "scale": 2},
+                "fullScreen": true,
+                "exp": {
+                    "level": 41,
+                    "exp": 126_987,
+                    "expShown": true,
+                    "pctHundredths": 3916,
+                    "needed": 324_240,
+                    "confirmed": true,
+                },
+                "unreadable": null,
+                "error": null,
+                "chat": "not_found",
+                "calibration": "learning",
+                "stale": true,
+                "hpMp": {"hp": 900, "maxHp": 1200, "mp": 300, "maxMp": 450},
+                "hpMpState": "off",
+                "hpMpMissing": null,
+                "map": null,
+                "mesos": "learning",
+                "slots": "not_found",
+                "tooltips": "reading",
+            })
+        );
+    }
+
+    // Each capture state, each reason the EXP bar wasn't read and each chat state has the name the
+    // panel switches on. Fails if one is renamed or two share a name.
+    #[test]
+    fn each_state_and_reason_keeps_its_name() {
+        use mesovibe_engine::recognizers::exp_bar::Field;
+        use mesovibe_engine::unstretch::No1x;
+        for (state, name) in [
+            (CaptureState::NoGame, "no_game"),
+            (CaptureState::Capturing, "capturing"),
+            (CaptureState::Paused, "paused"),
+            (CaptureState::CaptureBlocked, "blocked"),
+        ] {
+            assert_eq!(sent(&tick_in(state), None, false, None)["state"], name);
+        }
+        for (why, name) in [
+            (
+                Unreadable::UnsupportedSize {
+                    width: 800,
+                    height: 600,
+                },
+                "unsupported_size",
+            ),
+            (
+                Unreadable::UnsupportedScale { scale: 3 },
+                "unsupported_scale",
+            ),
+            (Unreadable::NotCalibrated, "not_calibrated"),
+            (Unreadable::Learning, "learning"),
+            (Unreadable::HudNotFound, "hud_not_found"),
+            (Unreadable::ScreenDark, "screen_dark"),
+            (Unreadable::NoText(Field::Exp), "no_text"),
+            (Unreadable::UnknownGlyph(Field::Level), "unknown_glyph"),
+            (Unreadable::Garbled(Field::Exp), "garbled"),
+        ] {
+            let mut tick = tick_in(CaptureState::Capturing);
+            tick.exp = Some(Err(why));
+            let json = sent(&tick, None, false, None);
+            assert_eq!(
+                (&json["unreadable"], &json["exp"]),
+                (&serde_json::json!(name), &serde_json::Value::Null)
+            );
+        }
+        for (chat, name) in [
+            (Err(ChatUnreadable::NotFound), "not_found"),
+            (Err(ChatUnreadable::ScrolledBack), "scrolled_back"),
+            (Err(ChatUnreadable::Unsupported(No1x::Rows)), "unsupported"),
+        ] {
+            let mut tick = tick_in(CaptureState::Capturing);
+            tick.chat = Some(chat);
+            assert_eq!(sent(&tick, None, false, None)["chat"], name);
+        }
+    }
+
+    // What capture blocked on reaches the panel as written; the tooltip reader's state shows only
+    // while capturing; HP and MP that weren't read send nothing. Fails if a paused or blocked
+    // engine claims to read tooltips, or an error goes missing.
+    #[test]
+    fn errors_tooltips_and_unread_numbers_reach_the_panel_as_they_are() {
+        use mesovibe_engine::recognizers::hp_mp::HpMpUnreadable;
+        let mut blocked = tick_in(CaptureState::CaptureBlocked);
+        blocked.hp_mp = Some(Err(HpMpUnreadable::NoHud));
+        let json = sent(
+            &blocked,
+            Some("Turn on Screen Recording."),
+            false,
+            Some("learning"),
+        );
+        assert_eq!(json["error"], "Turn on Screen Recording.");
+        assert_eq!(json["tooltips"], serde_json::Value::Null);
+        assert_eq!(json["hpMp"], serde_json::Value::Null);
+        assert_eq!(json["game"], serde_json::Value::Null);
+        for state in [CaptureState::NoGame, CaptureState::Paused] {
+            assert_eq!(
+                sent(&tick_in(state), None, false, Some("reading"))["tooltips"],
+                serde_json::Value::Null
+            );
+        }
+        assert_eq!(
+            sent(
+                &tick_in(CaptureState::Capturing),
+                None,
+                false,
+                Some("learning")
+            )["tooltips"],
+            "learning"
+        );
+    }
+
+    // With reading off (Safe mode) the panel gets a status that says so and nothing else.
+    #[test]
+    fn reading_off_sends_an_off_status() {
+        let mut json = serde_json::to_value(off_status()).unwrap();
+        json.as_object_mut().unwrap().remove("atMs");
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "reading": false,
+                "state": "off",
+                "game": null,
+                "fullScreen": false,
+                "exp": null,
+                "unreadable": null,
+                "error": null,
+                "chat": null,
+                "calibration": "learning",
+                "stale": false,
+                "hpMp": null,
+                "hpMpState": "off",
+                "hpMpMissing": null,
+                "map": null,
+                "mesos": null,
+                "slots": null,
+                "tooltips": null,
+            })
+        );
+    }
+
     #[test]
     fn base64_matches_the_standard_alphabet() {
         assert_eq!(base64(b""), "");
