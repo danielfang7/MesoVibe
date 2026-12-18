@@ -2014,27 +2014,28 @@ pub fn events_between(previous: Option<&ExpReading>, current: &ExpReading) -> Ve
     events
 }
 
-/// A synthetic HUD for tests, here and in the engine loop's: invented glyph shapes and colors,
-/// laid out the way the real HUD is. No game pixels are used.
-#[cfg(test)]
-pub(crate) mod test_support {
+/// A synthetic HUD for tests, here, in the engine loop's and in other crates (the `test-support`
+/// feature): invented glyph shapes and colors, laid out the way the real HUD is. No game pixels
+/// are used.
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support {
     use super::*;
 
-    pub(crate) const DARK: [u8; 3] = [40, 44, 52];
-    pub(crate) const WHITE: [u8; 3] = [255, 255, 255];
-    pub(crate) const GREEN: [u8; 3] = [200, 220, 60];
-    pub(crate) const ORANGE: [u8; 3] = [240, 150, 40];
+    pub const DARK: [u8; 3] = [40, 44, 52];
+    pub const WHITE: [u8; 3] = [255, 255, 255];
+    pub const GREEN: [u8; 3] = [200, 220, 60];
+    pub const ORANGE: [u8; 3] = [240, 150, 40];
 
     /// Column bit patterns (bit 0 = top row) for each character of a 7-row face.
-    pub(crate) struct Font {
-        pub(crate) glyphs: Vec<(char, Vec<u8>)>,
+    pub struct Font {
+        pub glyphs: Vec<(char, Vec<u8>)>,
     }
 
     impl Font {
         /// Every column of a digit or letter holds ink in the top row, so segmentation never splits
         /// a glyph and no digit looks like punctuation. Rows 1-6 differ for every pair of characters in every column
         /// (37 and 63 share no factor), and `seed` gives a different face.
-        pub(crate) fn new(chars: &str, seed: u32) -> Font {
+        pub fn new(chars: &str, seed: u32) -> Font {
             let glyphs = chars
                 .chars()
                 .enumerate()
@@ -2066,7 +2067,7 @@ pub(crate) mod test_support {
         /// [`Font::new`] with its digits drawn in the plain style the shape rules read
         /// ([`digit_shapes::test_support::PLAIN`]), except that each pair in `swapped` is drawn
         /// with the other's shape: a font the rules misread.
-        pub(crate) fn plain(chars: &str, swapped: &[(char, char)]) -> Font {
+        pub fn plain(chars: &str, swapped: &[(char, char)]) -> Font {
             let mut font = Font::new(chars, 0);
             for (c, columns) in &mut font.glyphs {
                 let drawn_as = swapped
@@ -2093,7 +2094,7 @@ pub(crate) mod test_support {
             font
         }
 
-        pub(crate) fn columns(&self, c: char) -> &[u8] {
+        pub fn columns(&self, c: char) -> &[u8] {
             &self
                 .glyphs
                 .iter()
@@ -2104,14 +2105,14 @@ pub(crate) mod test_support {
     }
 
     #[derive(Clone)]
-    pub(crate) struct Canvas {
-        pub(crate) width: u32,
-        pub(crate) height: u32,
-        pub(crate) bgra: Vec<u8>,
+    pub struct Canvas {
+        pub width: u32,
+        pub height: u32,
+        pub bgra: Vec<u8>,
     }
 
     impl Canvas {
-        pub(crate) fn new(width: u32, height: u32) -> Canvas {
+        pub fn new(width: u32, height: u32) -> Canvas {
             let mut canvas = Canvas {
                 width,
                 height,
@@ -2121,18 +2122,18 @@ pub(crate) mod test_support {
             canvas
         }
 
-        pub(crate) fn set(&mut self, x: u32, y: u32, [r, g, b]: [u8; 3]) {
+        pub fn set(&mut self, x: u32, y: u32, [r, g, b]: [u8; 3]) {
             let i = ((y * self.width + x) * 4) as usize;
             self.bgra[i..i + 4].copy_from_slice(&[b, g, r, 255]);
         }
 
         /// The pixel at (x, y) as RGB.
-        pub(crate) fn get(&self, x: u32, y: u32) -> [u8; 3] {
+        pub fn get(&self, x: u32, y: u32) -> [u8; 3] {
             let i = ((y * self.width + x) * 4) as usize;
             [self.bgra[i + 2], self.bgra[i + 1], self.bgra[i]]
         }
 
-        pub(crate) fn fill(&mut self, x: u32, y: u32, w: u32, h: u32, color: [u8; 3]) {
+        pub fn fill(&mut self, x: u32, y: u32, w: u32, h: u32, color: [u8; 3]) {
             for yy in y..y + h {
                 for xx in x..x + w {
                     self.set(xx, yy, color);
@@ -2141,7 +2142,7 @@ pub(crate) mod test_support {
         }
 
         /// Draws `text` with its top row at `y`, one column between glyphs.
-        pub(crate) fn text(
+        pub fn text(
             &mut self,
             font: &Font,
             text: &str,
@@ -2162,7 +2163,7 @@ pub(crate) mod test_support {
             }
         }
 
-        pub(crate) fn frame(&self) -> Frame<'_> {
+        pub fn frame(&self) -> Frame<'_> {
             Frame::new(
                 self.width,
                 self.height,
@@ -2173,17 +2174,23 @@ pub(crate) mod test_support {
         }
     }
 
-    pub(crate) struct Hud {
-        pub(crate) exp_font: Font,
-        pub(crate) level_font: Font,
+    pub struct Hud {
+        pub exp_font: Font,
+        pub level_font: Font,
         /// The HP and MP numbers' slash, the one glyph they have that the EXP field doesn't.
-        pub(crate) slash_font: Font,
+        pub slash_font: Font,
         /// Varies the invented "EXP." label's pattern: a game update that redrew it.
-        pub(crate) label: u32,
+        pub label: u32,
+    }
+
+    impl Default for Hud {
+        fn default() -> Self {
+            Self::new()
+        }
     }
 
     impl Hud {
-        pub(crate) fn new() -> Hud {
+        pub fn new() -> Hud {
             Hud {
                 exp_font: Font::new(EXP_CHARS, 0),
                 level_font: Font::new(LEVEL_CHARS, 7),
@@ -2193,19 +2200,19 @@ pub(crate) mod test_support {
         }
 
         /// A HUD whose EXP field has [`Font::plain`] digits.
-        pub(crate) fn plain(swapped: &[(char, char)]) -> Hud {
+        pub fn plain(swapped: &[(char, char)]) -> Hud {
             Hud {
                 exp_font: Font::plain(EXP_CHARS, swapped),
                 ..Hud::new()
             }
         }
 
-        pub(crate) fn draw(&self, width: u32, height: u32, exp_field: &str, level: &str) -> Canvas {
+        pub fn draw(&self, width: u32, height: u32, exp_field: &str, level: &str) -> Canvas {
             self.draw_shifted(width, height, exp_field, level, 0)
         }
 
         /// The HUD moved right by `shift` pixels: a changed UI.
-        pub(crate) fn draw_shifted(
+        pub fn draw_shifted(
             &self,
             width: u32,
             height: u32,
@@ -2247,7 +2254,7 @@ pub(crate) mod test_support {
 
         /// Adds the "HP" and "MP" labels (invented marks) and the two fields, such as `[712/1386]`,
         /// where the HUD draws them: brackets yellow-green, the rest white.
-        pub(crate) fn draw_hp_mp(&self, c: &mut Canvas, hp: &str, mp: &str) {
+        pub fn draw_hp_mp(&self, c: &mut Canvas, hp: &str, mp: &str) {
             let (left, bottom) = ((c.width - 800) / 2, c.height);
             for (from, to) in [(220, 235), (329, 346)] {
                 for x in left + from..left + to {
@@ -2277,7 +2284,7 @@ pub(crate) mod test_support {
             }
         }
 
-        pub(crate) fn draw_values(&self, level: u16, exp: u64, pct_hundredths: u16) -> Canvas {
+        pub fn draw_values(&self, level: u16, exp: u64, pct_hundredths: u16) -> Canvas {
             self.draw(
                 1366,
                 768,
@@ -2287,11 +2294,11 @@ pub(crate) mod test_support {
         }
 
         /// The HUD late in a level, showing only the percent.
-        pub(crate) fn draw_pct(&self, level: u16, pct_hundredths: u16) -> Canvas {
+        pub fn draw_pct(&self, level: u16, pct_hundredths: u16) -> Canvas {
             self.draw(1366, 768, &pct_text(pct_hundredths), &level.to_string())
         }
 
-        pub(crate) fn draw_typed(&self, width: u32, height: u32, r: TypedReading) -> Canvas {
+        pub fn draw_typed(&self, width: u32, height: u32, r: TypedReading) -> Canvas {
             self.draw(
                 width,
                 height,
@@ -2301,9 +2308,10 @@ pub(crate) mod test_support {
         }
     }
 
+    #[cfg(test)]
     /// A 768-line picture as the game stretches it to fill a `width` x `height` game area: only the
     /// HUD's rows and a few above them, which is all the readers need.
-    pub(crate) fn stretched(canvas: &Canvas, width: u32, height: u32) -> Canvas {
+    pub fn stretched(canvas: &Canvas, width: u32, height: u32) -> Canvas {
         let rgb: Vec<[u8; 3]> = canvas
             .bgra
             .as_chunks::<4>()
@@ -2321,16 +2329,16 @@ pub(crate) mod test_support {
     }
 
     /// The bar's percent for `exp` at a level needing `needed`, rounded half up like the game.
-    pub(crate) fn pct_of(exp: u64, needed: u64) -> u16 {
+    pub fn pct_of(exp: u64, needed: u64) -> u16 {
         ((exp * 20_000 + needed) / (2 * needed)) as u16
     }
 
     /// EXP totals from a recorded Windows run (level 41, EXP needed 324,240).
-    pub(crate) const GRIND: [u64; 16] = [
+    pub const GRIND: [u64; 16] = [
         128_027, 128_048, 128_108, 128_168, 128_249, 128_292, 128_313, 128_334, 128_355, 128_398,
         128_406, 128_427, 128_448, 128_469, 128_512, 128_555,
     ];
-    pub(crate) const NEEDED_41: u64 = 324_240;
+    pub const NEEDED_41: u64 = 324_240;
 }
 
 #[cfg(test)]
