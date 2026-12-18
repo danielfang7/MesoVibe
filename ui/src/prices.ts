@@ -1,5 +1,5 @@
 // The Prices tab: Free Market prices from Cozy Markets, found by item name. The app downloads the
-// prices and answers every search (app/src/prices.rs); this file only draws the answers.
+// prices and answers every search (host/src/prices.rs); this file only draws the answers.
 // Every word on screen is a text node, never parsed HTML.
 import { formatCompact, formatDigits } from "@mesovibe/sdk";
 

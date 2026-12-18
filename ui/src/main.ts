@@ -38,7 +38,7 @@ const NO_LINES: Record<ChatChannel, string> = {
   party: "No party chat yet.",
   friend: "No friend chat yet.",
 };
-/** Lines the panel keeps, like the host's log (app/src/chat.rs). */
+/** Lines the panel keeps, like the host's log (host/src/chat.rs). */
 const KEEP_LINES = 1000;
 /** The colors chat over the game can take, named, so a color is never the only sign of a choice. */
 const CHAT_COLORS: [string, string][] = [

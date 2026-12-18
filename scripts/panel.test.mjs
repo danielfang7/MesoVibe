@@ -1073,7 +1073,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     page.close();
   });
 
-  // A chat line as the host hands it over (app/src/chat.rs), with a one-pixel picture: these tests
+  // A chat line as the host hands it over (host/src/chat.rs), with a one-pixel picture: these tests
   // look at what the panel does with lines, not at the pictures.
   const PIXEL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
   const chatLine = (id, channel, { continues = false, gaps = 0, words = [[0, 4], [6, 10]] } = {}) =>

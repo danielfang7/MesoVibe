@@ -18,6 +18,7 @@ tauri-plugin-single-instance = "2.5"
 # Signed updates from GitHub Releases (updater.rs).
 tauri-plugin-updater = "2.14"
 mesovibe-engine = { path = "../engine" }
+mesovibe-host = { path = "../host" }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1"
 # The "What MesoVibe sees" thumbnail.
@@ -43,3 +44,6 @@ windows-sys = { version = "0.61", features = [
   "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
 ] }
+
+[dev-dependencies]
+mesovibe-host = { path = "../host", features = ["test-support"] }
