@@ -452,7 +452,7 @@ impl Backend for Unsupported {
 /// Milliseconds on a steady clock, for the engine's own timing (the HP and MP checks), which
 /// measures only the time between ticks. Unlike [`now_ms`], it never jumps when the system clock
 /// is set.
-fn steady_ms() -> u64 {
+pub(crate) fn steady_ms() -> u64 {
     static START: OnceLock<Instant> = OnceLock::new();
     u64::try_from(START.get_or_init(Instant::now).elapsed().as_millis()).unwrap_or(u64::MAX)
 }
