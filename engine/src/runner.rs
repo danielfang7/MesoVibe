@@ -1,7 +1,9 @@
 //! The engine's loop: find the game window, follow the capture lifecycle, read the screen and
 //! emit typed events (capture, then recognizers, then events).
 //!
-//! The caller drives it with [`Runner::tick`] at up to 4 Hz. A tick reads back only the
+//! The caller drives it with [`Runner::tick`] at up to 4 Hz, passing the time on its own steady
+//! clock, so the engine needs no clock of its own (the browser has none it can use). A caller that
+//! must copy pixels before a tick asks [`Runner::rows_wanted`] first. A tick reads back only the
 //! rows the readers need, and only while capturing, so a paused or blocked engine reads nothing
 //! and emits nothing. Now and then a tick reads the whole game area instead: for the map's name at
 //! the top of the minimap ([`MapFollower`]), at the first capture, after a map change and every
@@ -41,8 +43,6 @@
 //! A grab that fails blocks capture. The player can press Retry, and the engine also tries again on
 //! its own after [`RETRY_AFTER`], then less often while it keeps failing. So a capture that failed
 //! for a moment (the game still starting, or the computer waking from sleep) comes back by itself.
-
-use std::time::Instant;
 
 use crate::capture::{Backend, CaptureError, CaptureSignal, CaptureState, GameWindow, Grab};
 use crate::events::Event;
@@ -180,8 +180,6 @@ pub struct Runner<B> {
     /// The engine's own tries in a row that failed, since capture last worked or the player
     /// pressed Retry.
     tries: u32,
-    /// When the runner started: the clock `hp_mp_health` measures time on.
-    started: Instant,
     /// Capturing on the last tick, so a resumed capture checks the map again.
     was_capturing: bool,
     /// The black bar above and below the game's picture in Full Screen, in game pixels, as last
@@ -230,7 +228,6 @@ impl<B: Backend> Runner<B> {
             stale: 0,
             blocked_for: 0,
             tries: 0,
-            started: Instant::now(),
             was_capturing: false,
             bar: 0,
             source: NATIVE_HEIGHT,
@@ -321,8 +318,47 @@ impl<B: Backend> Runner<B> {
         self.tries = 0;
     }
 
+    /// The rows the next tick grabs from the game window as last found, should it grab: the strip
+    /// the readers need, or the whole game area when the map's name, the meso total or the price
+    /// label wants it. `None` before a game window is found. A tick may grab in any state (a
+    /// paused one still looks whether stopped frames have come back), so a caller that copies
+    /// pixels ahead copies these whatever the state, and asks right before the tick, since
+    /// turning the price label on or off changes the answer. When the window changes on that tick
+    /// (found, closed, resized, moved to a display of another scale, or a new game window), the
+    /// tick asks for its own rows, so such a caller must still answer a grab for rows it didn't
+    /// copy.
+    pub fn rows_wanted(&self) -> Option<u32> {
+        self.window.map(|window| self.grab_for(&window).0)
+    }
+
+    /// For a grab of `window`: the rows to grab, the strip's rows, and who wants the whole area.
+    fn grab_for(&self, window: &GameWindow) -> (u32, u32, WholeFrameFor) {
+        // The chat reader may want more rows than at first, for a chat box the player made
+        // taller, and the map's name and the meso total need the whole game area. Under a
+        // bar, the readers' rows start above it.
+        let area = window.height.saturating_sub(self.bar.saturating_mul(2));
+        let strip = rows_needed(area, self.source).max(self.chat.rows_needed(area, self.source));
+        let wants = WholeFrameFor {
+            map: self.map.wants_whole_frame(),
+            mesos: self
+                .meso
+                .wants_whole_frame((window.width, area), self.source),
+            tooltip: self.tooltips.is_some()
+                && (self.tooltip_in_view
+                    || (self.since_whole + 1 >= LOOK_EVERY
+                        && tooltip::reads_at((window.width, area), self.source, window.scale))),
+        };
+        let rows = match wants.map || wants.mesos || wants.tooltip {
+            true => window.height,
+            false => (self.bar + strip).min(window.height),
+        };
+        (rows, strip, wants)
+    }
+
     /// One step: look for the window, follow the lifecycle, and read the EXP bar if capturing.
-    pub fn tick(&mut self) -> Tick {
+    /// `now_ms` is the time in milliseconds on any steady clock the caller keeps; only the
+    /// differences between ticks matter.
+    pub fn tick(&mut self, now_ms: u64) -> Tick {
         // Blocked for a while: try again, as Retry does, in case what failed has passed.
         if self.state == CaptureState::CaptureBlocked {
             self.blocked_for = self.blocked_for.saturating_add(1);
@@ -394,27 +430,8 @@ impl<B: Backend> Runner<B> {
             && found.is_some_and(|w| !w.minimized);
         let capturing = self.state == CaptureState::Capturing;
         if let Some(window) = found.filter(|_| capturing || probing) {
-            // The chat reader may want more rows than at first, for a chat box the player made
-            // taller, and the map's name and the meso total need the whole game area. Under a
-            // bar, the readers' rows start above it.
-            let area = window.height.saturating_sub(self.bar.saturating_mul(2));
-            let strip =
-                rows_needed(area, self.source).max(self.chat.rows_needed(area, self.source));
-            let wants = WholeFrameFor {
-                map: self.map.wants_whole_frame(),
-                mesos: self
-                    .meso
-                    .wants_whole_frame((window.width, area), self.source),
-                tooltip: self.tooltips.is_some()
-                    && (self.tooltip_in_view
-                        || (self.since_whole + 1 >= LOOK_EVERY
-                            && tooltip::reads_at((window.width, area), self.source, window.scale))),
-            };
+            let (rows, strip, wants) = self.grab_for(&window);
             let whole = wants.map || wants.mesos || wants.tooltip;
-            let rows = match whole {
-                true => window.height,
-                false => (self.bar + strip).min(window.height),
-            };
             let grab = self.backend.grab(&window, rows);
             match grab {
                 Ok(grab) => {
@@ -553,10 +570,11 @@ impl<B: Backend> Runner<B> {
             self.slots.new_look();
         }
         self.was_capturing = capturing;
-        let now = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
         let read = tick.exp.as_ref().zip(tick.hp_mp.as_ref());
         let confirmed = self.exp.calibration() == exp_bar::Calibration::Confirmed;
-        self.hp_mp_state = self.hp_mp_health.observe(now, capturing, read, confirmed);
+        self.hp_mp_state = self
+            .hp_mp_health
+            .observe(now_ms, capturing, read, confirmed);
         tick
     }
 
@@ -636,6 +654,21 @@ mod tests {
         stops: usize,
         /// No new frame arrives: grabs hand back the last picture.
         frozen: bool,
+        /// The test's steady clock, in milliseconds: 250 more each tick.
+        now_ms: u64,
+    }
+
+    /// Ticks at 4 Hz on the fake's own clock, as the app's engine thread does on its real one.
+    trait Step {
+        fn step(&mut self) -> Tick;
+    }
+
+    impl Step for Runner<Fake> {
+        fn step(&mut self) -> Tick {
+            let now = self.backend_mut().now_ms;
+            self.backend_mut().now_ms += 250;
+            self.tick(now)
+        }
     }
 
     impl Backend for Fake {
@@ -682,12 +715,12 @@ mod tests {
     fn waits_for_the_game_and_reads_only_while_capturing() {
         let hud = Hud::new();
         let mut runner = Runner::new(Fake::default());
-        let tick = runner.tick();
+        let tick = runner.step();
         assert_eq!((tick.state, tick.exp), (CaptureState::NoGame, None));
 
         runner.backend_mut().window = Some(GAME);
         runner.backend_mut().canvas = Some(hud_at(&hud, GRIND[0]));
-        let tick = runner.tick();
+        let tick = runner.step();
         assert_eq!(tick.state, CaptureState::Capturing);
         assert_eq!(tick.exp, Some(Err(Unreadable::Learning)));
         // Only the rows the reader needs are asked for, and the engine keeps what it saw.
@@ -709,7 +742,7 @@ mod tests {
             minimized: true,
             ..GAME
         });
-        let tick = runner.tick();
+        let tick = runner.step();
         assert_eq!((tick.state, tick.exp), (CaptureState::Paused, None));
         assert_eq!(
             runner.backend_mut().grabs.len(),
@@ -718,11 +751,11 @@ mod tests {
         );
 
         runner.backend_mut().window = Some(GAME);
-        assert_eq!(runner.tick().state, CaptureState::Capturing);
+        assert_eq!(runner.step().state, CaptureState::Capturing);
         assert_eq!(runner.backend_mut().grabs.len(), 2);
 
         runner.backend_mut().window = None;
-        let tick = runner.tick();
+        let tick = runner.step();
         assert_eq!((tick.state, tick.exp), (CaptureState::NoGame, None));
         assert_eq!(runner.backend_mut().stops, 1, "capture stops with the game");
     }
@@ -740,7 +773,7 @@ mod tests {
             ..Fake::default()
         });
         for _ in 0..4 {
-            runner.tick();
+            runner.step();
         }
         let grabs = &runner.backend_mut().grabs;
         assert_eq!(grabs[0], (7, rows_needed(768, NATIVE_HEIGHT)));
@@ -761,18 +794,18 @@ mod tests {
             fail: Some(CaptureError("denied".to_string())),
             ..Fake::default()
         });
-        let tick = runner.tick();
+        let tick = runner.step();
         assert_eq!(tick.state, CaptureState::CaptureBlocked);
         assert_eq!(tick.error, Some(CaptureError("denied".to_string())));
         assert_eq!(runner.backend_mut().stops, 1);
         // Blocked stays blocked, and reads nothing, while the window is still there, until the
         // player retries or the engine tries again on its own (the next test).
         runner.backend_mut().fail = None;
-        assert_eq!(runner.tick().state, CaptureState::CaptureBlocked);
+        assert_eq!(runner.step().state, CaptureState::CaptureBlocked);
         assert_eq!(runner.backend_mut().grabs.len(), 1);
         runner.retry();
         assert_eq!(runner.state(), CaptureState::NoGame);
-        let tick = runner.tick();
+        let tick = runner.step();
         assert_eq!(tick.state, CaptureState::Capturing);
         assert_eq!(tick.exp, Some(Err(Unreadable::Learning)));
     }
@@ -789,13 +822,13 @@ mod tests {
             fail: Some(CaptureError("no picture yet".to_string())),
             ..Fake::default()
         });
-        assert_eq!(runner.tick().state, CaptureState::CaptureBlocked);
+        assert_eq!(runner.step().state, CaptureState::CaptureBlocked);
         // The ticks after that one on which capture was tried: 10 s, then 20 s and 40 s later.
         let tries = |runner: &mut Runner<Fake>, ticks: u32| {
             let mut at = Vec::new();
             for n in 1..=ticks {
                 let before = runner.backend_mut().grabs.len();
-                runner.tick();
+                runner.step();
                 if runner.backend_mut().grabs.len() > before {
                     at.push(n);
                 }
@@ -808,13 +841,13 @@ mod tests {
         // What failed has passed: the next try, 80 s later, captures again.
         runner.backend_mut().fail = None;
         assert!(tries(&mut runner, 8 * RETRY_AFTER - 1).is_empty());
-        let tick = runner.tick();
+        let tick = runner.step();
         assert_eq!(tick.state, CaptureState::Capturing);
         assert_eq!(tick.exp, Some(Err(Unreadable::Learning)));
 
         // Capture worked, so a new failure is tried again after the first wait.
         runner.backend_mut().fail = Some(CaptureError("no picture yet".to_string()));
-        assert_eq!(runner.tick().state, CaptureState::CaptureBlocked);
+        assert_eq!(runner.step().state, CaptureState::CaptureBlocked);
         assert_eq!(tries(&mut runner, RETRY_AFTER)[0], RETRY_AFTER);
         assert_eq!(
             retry_wait(10),
@@ -832,7 +865,7 @@ mod tests {
         });
         // The map's events are another test's: there's no minimap here.
         let next = |runner: &mut Runner<Fake>| {
-            let mut tick = runner.tick();
+            let mut tick = runner.step();
             tick.events
                 .retain(|e| !matches!(e, Event::MapChanged { .. }));
             tick
@@ -899,7 +932,7 @@ mod tests {
         let mut maps = |runner: &mut Runner<Fake>, ticks: usize| -> Vec<Option<String>> {
             let mut found = Vec::new();
             for _ in 0..ticks {
-                let tick = runner.tick();
+                let tick = runner.step();
                 for_map += usize::from(tick.whole.is_some_and(|w| w.map));
                 found.extend(tick.events.into_iter().filter_map(|e| match e {
                     Event::MapChanged { map_key } => Some(map_key),
@@ -934,18 +967,18 @@ mod tests {
             ..Fake::default()
         });
         for _ in 0..6 {
-            runner.tick();
+            runner.step();
         }
         assert!(matches!(runner.current_map(), Some(Some(_))));
         runner.backend_mut().window = Some(GameWindow {
             minimized: true,
             ..GAME
         });
-        runner.tick();
-        assert_ne!(runner.tick().state, CaptureState::Capturing);
+        runner.step();
+        assert_ne!(runner.step().state, CaptureState::Capturing);
         runner.backend_mut().window = Some(GAME);
         let whole = (0..3)
-            .filter(|_| runner.tick().whole.is_some_and(|w| w.map))
+            .filter(|_| runner.step().whole.is_some_and(|w| w.map))
             .count();
         assert!(whole > 0, "the map was read again");
     }
@@ -963,7 +996,7 @@ mod tests {
         });
         let mut whole = 0;
         for _ in 0..6 {
-            runner.tick();
+            runner.step();
             let height = |g: &Grab| g.height - g.first_row;
             let last = runner.last_grab().map(height);
             if last == Some(768) {
@@ -986,21 +1019,21 @@ mod tests {
             canvas: Some(hud_at(&hud, GRIND[0])),
             ..Fake::default()
         });
-        assert_eq!(runner.tick().exp, Some(Err(Unreadable::Learning)));
+        assert_eq!(runner.step().exp, Some(Err(Unreadable::Learning)));
         runner.backend_mut().frozen = true;
         for n in 1..STALE_AFTER {
-            let tick = runner.tick();
+            let tick = runner.step();
             assert!(
                 tick.stale && tick.exp.is_none(),
                 "stale grab {n} isn't read"
             );
             assert_eq!(tick.state, CaptureState::Capturing, "not yet: {n}");
         }
-        let tick = runner.tick();
+        let tick = runner.step();
         assert_eq!((tick.state, tick.stale), (CaptureState::Paused, true));
         // Paused, it still looks for new frames, and reads nothing.
         let grabs = runner.backend_mut().grabs.len();
-        let tick = runner.tick();
+        let tick = runner.step();
         assert_eq!(
             (tick.state, tick.exp.is_none()),
             (CaptureState::Paused, true)
@@ -1011,13 +1044,13 @@ mod tests {
             minimized: true,
             ..GAME
         });
-        assert_eq!(runner.tick().state, CaptureState::Paused);
+        assert_eq!(runner.step().state, CaptureState::Paused);
         assert_eq!(runner.backend_mut().grabs.len(), grabs + 1);
         // Restored, still frozen: still paused. Then frames come again: capturing and reading.
         runner.backend_mut().window = Some(GAME);
-        assert_eq!(runner.tick().state, CaptureState::Paused);
+        assert_eq!(runner.step().state, CaptureState::Paused);
         runner.backend_mut().frozen = false;
-        let tick = runner.tick();
+        let tick = runner.step();
         assert_eq!(tick.state, CaptureState::Capturing);
         assert_eq!(tick.exp, Some(Err(Unreadable::Learning)));
         assert!(!tick.stale);
@@ -1073,13 +1106,13 @@ mod tests {
         // The first frame is grabbed for no bar, too short above the bar for the chat box: it's
         // measured, not read.
         runner.backend_mut().canvas = Some(full_screen(&hud, GRIND[0]));
-        let first = runner.tick();
+        let first = runner.step();
         assert_eq!((first.exp, first.chat), (None, None));
         assert_eq!(first.window.map(|w| (w.width, w.height)), Some((1512, 850)));
         let mut changes = Vec::new();
         for &exp in &GRIND {
             runner.backend_mut().canvas = Some(full_screen(&hud, exp));
-            let tick = runner.tick();
+            let tick = runner.step();
             assert_ne!(tick.exp, Some(Err(Unreadable::ScreenDark)));
             assert_eq!(
                 tick.chat,
@@ -1114,12 +1147,12 @@ mod tests {
             height: 982,
             bgra: [0, 0, 0, 255].repeat(1512 * 982),
         });
-        let tick = runner.tick();
+        let tick = runner.step();
         assert_eq!(tick.exp, Some(Err(Unreadable::ScreenDark)));
         assert!(tick.events.is_empty());
         assert_eq!(tick.window.map(|w| (w.width, w.height)), Some((1512, 850)));
         runner.backend_mut().canvas = Some(full_screen(&hud, last));
-        let tick = runner.tick();
+        let tick = runner.step();
         assert!(
             matches!(tick.exp, Some(Ok(r)) if r.exp == Some(last)),
             "{:?}",
@@ -1134,13 +1167,13 @@ mod tests {
             height: 982,
             bgra: [0, 0, 0, 255].repeat(1512 * 982),
         });
-        let tick = runner.tick();
+        let tick = runner.step();
         assert_eq!(tick.window.map(|w| w.height), Some(850));
 
         // Back to windowed: the same game, no bars.
         runner.backend_mut().window = Some(GAME);
         runner.backend_mut().canvas = Some(hud_at(&hud, last + 21));
-        let tick = runner.tick();
+        let tick = runner.step();
         assert_eq!(tick.window.map(|w| w.height), Some(768));
         assert!(
             matches!(tick.exp, Some(Ok(r)) if r.exp == Some(last + 21)),
@@ -1169,7 +1202,7 @@ mod tests {
         let mut changes = Vec::new();
         for &exp in [GRIND[0], GRIND[0]].iter().chain(&GRIND) {
             runner.backend_mut().canvas = Some(full_screen_from(&hud, exp, (1280, 720)));
-            let tick = runner.tick();
+            let tick = runner.step();
             assert_ne!(tick.exp, Some(Err(Unreadable::ScreenDark)));
             sources.push(tick.source);
             changes.extend(tick.events);
@@ -1193,7 +1226,7 @@ mod tests {
         // Back to windowed: the usual size again, read at once.
         runner.backend_mut().window = Some(GAME);
         runner.backend_mut().canvas = Some(hud_at(&hud, last + 21));
-        let tick = runner.tick();
+        let tick = runner.step();
         assert_eq!(tick.source, 768);
         assert!(
             matches!(tick.exp, Some(Ok(r)) if r.exp == Some(last + 21)),
@@ -1211,12 +1244,12 @@ mod tests {
         });
         for &exp in &GRIND {
             runner.backend_mut().canvas = Some(hud_at(&hud, exp));
-            runner.tick();
+            runner.step();
         }
-        assert!(runner.tick().events.is_empty());
+        assert!(runner.step().events.is_empty());
         // The game was closed and started again: a new window, same picture.
         runner.backend_mut().window = Some(GameWindow { id: 8, ..GAME });
-        let tick = runner.tick();
+        let tick = runner.step();
         assert_eq!(tick.state, CaptureState::Capturing);
         assert_eq!(runner.backend_mut().stops, 1);
         assert!(
@@ -1297,20 +1330,20 @@ mod tests {
         let mut seen = Vec::new();
         for &exp in &GRIND {
             runner.backend_mut().canvas = Some(hud_hp(&hud, exp, 700, 600));
-            seen.extend(hp_mp_events(&runner.tick()));
+            seen.extend(hp_mp_events(&runner.step()));
         }
         assert_eq!(seen, [changed(700, 600, false)], "the first reading");
         let last = *GRIND.last().unwrap();
         let show = |runner: &mut Runner<Fake>, hp: u32, mp: u32| {
             runner.backend_mut().canvas = Some(hud_hp(&hud, last, hp, mp));
-            hp_mp_events(&runner.tick())
+            hp_mp_events(&runner.step())
         };
         assert_eq!(show(&mut runner, 700, 600), [], "unchanged");
         assert_eq!(show(&mut runner, 540, 600), [changed(540, 600, true)]);
 
         // A stale grab reads nothing and keeps the chain.
         runner.backend_mut().frozen = true;
-        let tick = runner.tick();
+        let tick = runner.step();
         assert_eq!((tick.hp_mp, hp_mp_events(&tick)), (None, vec![]));
         runner.backend_mut().frozen = false;
         assert_eq!(show(&mut runner, 380, 600), [changed(380, 600, true)]);
@@ -1320,8 +1353,8 @@ mod tests {
         covered.fill(283 + 430, 768 - 34, 40, 14, DARK);
         runner.backend_mut().canvas = Some(covered);
         let unreadable = Event::Unreadable { recognizer: HP_MP };
-        assert_eq!(hp_mp_events(&runner.tick()), [unreadable]);
-        assert_eq!(hp_mp_events(&runner.tick()), []);
+        assert_eq!(hp_mp_events(&runner.step()), [unreadable]);
+        assert_eq!(hp_mp_events(&runner.step()), []);
         assert_eq!(
             show(&mut runner, 380, 600),
             [changed(380, 600, false)],
@@ -1330,7 +1363,7 @@ mod tests {
 
         // A map change's fade to black isn't "can't see", but it breaks the chain.
         runner.backend_mut().canvas = Some(Canvas::new(1366, 768));
-        assert_eq!(hp_mp_events(&runner.tick()), []);
+        assert_eq!(hp_mp_events(&runner.step()), []);
         assert_eq!(
             show(&mut runner, 380, 600),
             [changed(380, 600, false)],
@@ -1342,7 +1375,7 @@ mod tests {
             minimized: true,
             ..GAME
         });
-        runner.tick();
+        runner.step();
         runner.backend_mut().window = Some(GAME);
         assert_eq!(
             show(&mut runner, 380, 600),
@@ -1353,7 +1386,7 @@ mod tests {
         // Frames stopped coming long enough to pause, then came back.
         runner.backend_mut().frozen = true;
         for _ in 0..STALE_AFTER + 1 {
-            runner.tick();
+            runner.step();
         }
         runner.backend_mut().frozen = false;
         let back = show(&mut runner, 380, 600);
@@ -1361,7 +1394,7 @@ mod tests {
 
         // The window closed and opened again, and then a restarted game.
         runner.backend_mut().window = None;
-        runner.tick();
+        runner.step();
         runner.backend_mut().window = Some(GAME);
         assert_eq!(
             show(&mut runner, 380, 600),
@@ -1385,7 +1418,7 @@ mod tests {
         let mut after = Vec::new();
         for _ in 0..3 {
             runner.backend_mut().canvas = Some(hud_hp_at(&hud, size, last, 380, 600));
-            after.extend(hp_mp_events(&runner.tick()));
+            after.extend(hp_mp_events(&runner.step()));
         }
         assert_eq!(after, [changed(380, 600, false)], "after a new size");
     }
@@ -1430,15 +1463,15 @@ mod tests {
         let mut ticks = Vec::new();
         for (i, &exp) in GRIND.iter().enumerate() {
             runner.backend_mut().canvas = Some(on_map("Forest I", exp, 900 - i as u32));
-            ticks.push(runner.tick().events);
+            ticks.push(runner.step().events);
         }
         // A map change: dark, then the new map, with EXP and HP moving on every frame.
         runner.backend_mut().canvas = Some(Canvas::new(1366, 768));
-        ticks.push(runner.tick().events);
+        ticks.push(runner.step().events);
         let last = *GRIND.last().unwrap();
         for i in 1..=6 {
             runner.backend_mut().canvas = Some(on_map("Henesys", last + 21 * i, 800 - i as u32));
-            ticks.push(runner.tick().events);
+            ticks.push(runner.step().events);
         }
         for events in &ticks {
             let ranks: Vec<u8> = events.iter().map(rank).collect();
@@ -1504,7 +1537,7 @@ mod tests {
                 ..Fake::default()
             });
             runner.set_tooltip_reader(on.then(TooltipReader::new));
-            let ticks: Vec<Tick> = (0..12).map(|_| runner.tick()).collect();
+            let ticks: Vec<Tick> = (0..12).map(|_| runner.step()).collect();
             let for_tooltip = ticks
                 .iter()
                 .filter(|t| t.whole.is_some_and(|w| w.tooltip))
@@ -1519,7 +1552,7 @@ mod tests {
                 // Gone: whole frames go back to once a second, the meso total's look, which the
                 // label shares.
                 runner.backend_mut().canvas = Some(plain.clone());
-                let after: Vec<Tick> = (0..8).map(|_| runner.tick()).collect();
+                let after: Vec<Tick> = (0..8).map(|_| runner.step()).collect();
                 assert!(
                     after
                         .iter()
@@ -1564,11 +1597,11 @@ mod tests {
         runner.set_tooltip_reader(Some(TooltipReader::new()));
         // Past the map's first reads, which take whole frames of their own.
         for _ in 0..8 {
-            runner.tick();
+            runner.step();
         }
         runner.backend_mut().canvas = Some(with_tooltip);
         let seen = (0..LOOK_EVERY).any(|_| {
-            let tick = runner.tick();
+            let tick = runner.step();
             tick.tooltip.is_some_and(|r| r.tooltip.is_some())
         });
         assert!(seen, "a tooltip at 1024x768 is seen within a second");
@@ -1580,7 +1613,7 @@ mod tests {
                 ..Fake::default()
             });
             runner.set_tooltip_reader(on.then(TooltipReader::new));
-            (0..24).filter(|_| runner.tick().whole.is_some()).count()
+            (0..24).filter(|_| runner.step().whole.is_some()).count()
         };
         assert_eq!(whole_frames(true), whole_frames(false));
     }
@@ -1623,7 +1656,7 @@ mod tests {
             runner.set_tooltip_reader(label.then(TooltipReader::new));
             let mut asked = WholeFrameFor::default();
             for n in 0..2 * LOOK_EVERY + 4 {
-                let tick = runner.tick();
+                let tick = runner.step();
                 let rows = runner.backend_mut().grabs.last().map(|g| g.1);
                 let want = match tick.whole {
                     Some(_) => GAME.height,
@@ -1644,6 +1677,58 @@ mod tests {
         }
     }
 
+    // A caller that copies pixels before the tick (the browser version) copies what
+    // `rows_wanted` says. Fails if the tick then grabs more or fewer rows than it said, for the
+    // strip or for a whole frame, while the window stays the same.
+    #[test]
+    fn rows_wanted_is_what_the_next_tick_grabs() {
+        let hud = Hud::new();
+        let inventory = MesoWindow::new(Window::Inventory, 5_170_316);
+        let mut with_tooltip = scene(&hud, GRIND[0], 700, &[]);
+        let width = with_tooltip.width;
+        crate::recognizers::tooltip::test_support::draw(
+            &mut with_tooltip.bgra,
+            width,
+            400,
+            150,
+            288,
+            113,
+            "Mithril Ingot",
+            false,
+        );
+        let cases = [
+            (scene(&hud, GRIND[0], 700, &[]), false),
+            (scene(&hud, GRIND[0], 700, &[&inventory]), false),
+            (with_tooltip, true),
+        ];
+        for (canvas, label) in cases {
+            let mut runner = Runner::new(Fake {
+                window: Some(GAME),
+                canvas: Some(canvas),
+                ..Fake::default()
+            });
+            runner.set_tooltip_reader(label.then(TooltipReader::new));
+            assert_eq!(runner.rows_wanted(), None, "no game window found yet");
+            runner.step();
+            let mut whole = 0;
+            for n in 0..2 * LOOK_EVERY + 4 {
+                let wanted = runner.rows_wanted();
+                let before = runner.backend_mut().grabs.len();
+                let tick = runner.step();
+                whole += usize::from(tick.whole.is_some());
+                let grabs = &runner.backend_mut().grabs;
+                assert_eq!(grabs.len(), before + 1, "tick {n} grabbed once");
+                assert_eq!(
+                    wanted,
+                    grabs.last().map(|g| g.1),
+                    "tick {n}: {:?}",
+                    tick.whole
+                );
+            }
+            assert!(whole > 0, "whole frames were among them");
+        }
+    }
+
     // Map reads keep their own times among the meso reader's whole frames, counted by who asked.
     // Fails if meso frames are taken for map reads, or a map read comes early, late or never.
     #[test]
@@ -1657,7 +1742,7 @@ mod tests {
         let (mut for_map, mut for_mesos, mut whole) = (Vec::new(), 0, Vec::new());
         let ticks = 4 + CHECK_EVERY as usize + 4;
         for n in 1..=ticks {
-            if let Some(asked) = runner.tick().whole {
+            if let Some(asked) = runner.step().whole {
                 whole.push(n);
                 if asked.map {
                     for_map.push(n);
@@ -1686,7 +1771,7 @@ mod tests {
         let height = |g: &Grab| g.height - g.first_row;
         let mut meso_frames = 0;
         for _ in 0..12 {
-            let tick = runner.tick();
+            let tick = runner.step();
             meso_frames += usize::from(tick.whole.is_some_and(|w| w.mesos));
             assert_ne!(runner.last_strip().map(height), Some(768));
             if tick.whole.is_some() {
@@ -1710,18 +1795,18 @@ mod tests {
             ..Fake::default()
         });
         for _ in 0..6 {
-            runner.tick();
+            runner.step();
         }
         // Minimized and back: both read again at once.
         runner.backend_mut().window = Some(GameWindow {
             minimized: true,
             ..GAME
         });
-        runner.tick();
+        runner.step();
         runner.backend_mut().window = Some(GAME);
-        runner.tick();
+        runner.step();
         let grabs = runner.backend_mut().grabs.len();
-        let tick = runner.tick();
+        let tick = runner.step();
         assert_eq!(
             tick.whole,
             Some(WholeFrameFor {
@@ -1752,7 +1837,7 @@ mod tests {
         for (i, &exp) in GRIND.iter().chain(&GRIND).enumerate() {
             let hp = 900 - i as u32;
             runner.backend_mut().canvas = Some(scene(&hud, exp, hp, &[]));
-            let tick = runner.tick();
+            let tick = runner.step();
             assert!(
                 tick.exp.is_some() && tick.hp_mp.is_some() && tick.chat.is_some(),
                 "tick {i}"
@@ -1793,7 +1878,7 @@ mod tests {
             let total = if i < 10 { 5_170_316 } else { 5_170_369 };
             let inventory = MesoWindow::new(Window::Inventory, total);
             runner.backend_mut().canvas = Some(scene(&hud, exp, 700, &[&inventory]));
-            sent.extend(runner.tick().events.into_iter().filter_map(|e| match e {
+            sent.extend(runner.step().events.into_iter().filter_map(|e| match e {
                 Event::MesoChanged { total, source } => Some((total, source)),
                 _ => None,
             }));
@@ -1845,7 +1930,7 @@ mod tests {
         for &exp in &GRIND {
             let picture = scene(&hud, exp, 700, &[&inventory]);
             runner.backend_mut().canvas = Some(stretched_to(&picture, 1920, 1080));
-            sent.extend(runner.tick().events.into_iter().filter_map(|e| match e {
+            sent.extend(runner.step().events.into_iter().filter_map(|e| match e {
                 Event::MesoChanged { total, source } => Some((total, source)),
                 _ => None,
             }));
@@ -1870,9 +1955,46 @@ mod tests {
         });
         for &exp in &GRIND {
             runner.backend_mut().canvas = Some(hud_hp_at(&hud, (800, 600), exp, 700, 600));
-            let tick = runner.tick();
+            let tick = runner.step();
             assert!(!tick.whole.is_some_and(|w| w.mesos));
         }
         assert_eq!(runner.meso_state(), MesoState::Unsupported);
+    }
+
+    // The HP and MP checks measure time on the clock the caller passes to `tick`. Fails if a tick
+    // reads another clock or ignores it: a clock that stands still never reaches "not found", and
+    // one that jumps counts at most a second per tick.
+    #[test]
+    fn the_hp_and_mp_checks_run_on_the_time_the_caller_passes() {
+        let hud = Hud::new();
+        let new_runner = || {
+            let mut runner = Runner::new(Fake {
+                window: Some(GAME),
+                canvas: Some(hud_at(&hud, GRIND[0])),
+                ..Fake::default()
+            });
+            for &exp in &GRIND {
+                runner.backend_mut().canvas = Some(hud_at(&hud, exp));
+                runner.step();
+            }
+            assert_eq!(runner.hp_mp_state(), HpMpState::Learning);
+            runner
+        };
+        // Five seconds apart, but a tick counts a second at most: not found about three minutes
+        // of ticks later, a little sooner for the time counted while the bar was confirmed. A
+        // runner on a clock of its own would take hundreds of ticks more, or never get there.
+        let mut runner = new_runner();
+        let mut at = 0;
+        while runner.hp_mp_state() != HpMpState::NotFound && at < 400 {
+            at += 1;
+            runner.tick(at * 5_000);
+        }
+        assert!((170..=182).contains(&at), "not found after {at} ticks");
+        // The same instant every time: no time passes, however many ticks.
+        let mut runner = new_runner();
+        for _ in 0..1_000 {
+            runner.tick(0);
+        }
+        assert_eq!(runner.hp_mp_state(), HpMpState::Learning);
     }
 }

@@ -19,8 +19,8 @@
 //! reading until MesoVibe restarted, with the mini-HUD left frozen over the game.
 
 use std::panic::{self, AssertUnwindSafe};
-use std::sync::Mutex;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use mesovibe_engine::capture::{Backend, CaptureState, Grab};
@@ -319,7 +319,7 @@ fn tick(
         *kept = now;
         runner
     });
-    let tick = runner.tick();
+    let tick = runner.tick(steady_ms());
     let exp_bar = runner.exp_reader().knowledge();
     keep(app, Learned::ExpBar, exp_bar, &mut kept.exp_bar);
     let mesos = runner.meso_reader().knowledge();
@@ -447,6 +447,14 @@ impl Backend for Unsupported {
         ))
     }
     fn stop(&mut self) {}
+}
+
+/// Milliseconds on a steady clock, for the engine's own timing (the HP and MP checks), which
+/// measures only the time between ticks. Unlike [`now_ms`], it never jumps when the system clock
+/// is set.
+fn steady_ms() -> u64 {
+    static START: OnceLock<Instant> = OnceLock::new();
+    u64::try_from(START.get_or_init(Instant::now).elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
 fn now_ms() -> u64 {
