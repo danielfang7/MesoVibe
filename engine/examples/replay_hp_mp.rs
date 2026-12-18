@@ -158,7 +158,9 @@ fn main() -> ExitCode {
                 placement: None,
             });
             runner.backend_mut().image = Some(image);
-            let tick = runner.tick();
+            // The frame's recorded time, counted on across runs as the events are, so the HP and
+            // MP checks see the recording's own pace and never a clock that goes back.
+            let tick = runner.tick(base + last);
             for event in &tick.events {
                 events += 1;
                 let line = serde_json::json!({ "atMs": base + last, "event": event });

@@ -114,7 +114,8 @@ mod live {
         let mut whole_ms: Vec<f64> = Vec::new();
         while started.elapsed() < Duration::from_secs(seconds) {
             let tick_started = Instant::now();
-            let tick = runner.tick();
+            let now_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+            let tick = runner.tick(now_ms);
             let took = tick_started.elapsed().as_secs_f64() * 1000.0;
             let at = started.elapsed().as_secs_f64();
             ticks += 1;
