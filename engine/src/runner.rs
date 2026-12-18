@@ -1585,6 +1585,65 @@ mod tests {
         assert_eq!(whole_frames(true), whole_frames(false));
     }
 
+    // Each tick grabs either the strip the readers need or, when the map, the meso total or the
+    // price label asked, the whole game area: never another height. Fails if a tick grabs rows
+    // that don't match who asked for its frame.
+    #[test]
+    fn each_tick_grabs_the_strip_or_the_whole_area_for_whoever_asked() {
+        let hud = Hud::new();
+        let inventory = MesoWindow::new(Window::Inventory, 5_170_316);
+        let mut with_tooltip = scene(&hud, GRIND[0], 700, &[]);
+        let width = with_tooltip.width;
+        crate::recognizers::tooltip::test_support::draw(
+            &mut with_tooltip.bgra,
+            width,
+            400,
+            150,
+            288,
+            113,
+            "Mithril Ingot",
+            false,
+        );
+        let strip = rows_needed(768, NATIVE_HEIGHT);
+        let cases = [
+            ("plain", scene(&hud, GRIND[0], 700, &[]), false),
+            (
+                "inventory open",
+                scene(&hud, GRIND[0], 700, &[&inventory]),
+                false,
+            ),
+            ("tooltip with the label on", with_tooltip, true),
+        ];
+        for (case, canvas, label) in cases {
+            let mut runner = Runner::new(Fake {
+                window: Some(GAME),
+                canvas: Some(canvas),
+                ..Fake::default()
+            });
+            runner.set_tooltip_reader(label.then(TooltipReader::new));
+            let mut asked = WholeFrameFor::default();
+            for n in 0..2 * LOOK_EVERY + 4 {
+                let tick = runner.tick();
+                let rows = runner.backend_mut().grabs.last().map(|g| g.1);
+                let want = match tick.whole {
+                    Some(_) => GAME.height,
+                    None => strip,
+                };
+                assert_eq!(rows, Some(want), "{case}, tick {n}: {:?}", tick.whole);
+                if let Some(w) = tick.whole {
+                    asked.map |= w.map;
+                    asked.mesos |= w.mesos;
+                    asked.tooltip |= w.tooltip;
+                }
+            }
+            match case {
+                "plain" => assert!(asked.map && asked.mesos, "{case}: {asked:?}"),
+                "inventory open" => assert!(asked.mesos, "{case}: {asked:?}"),
+                _ => assert!(asked.tooltip, "{case}: {asked:?}"),
+            }
+        }
+    }
+
     // Map reads keep their own times among the meso reader's whole frames, counted by who asked.
     // Fails if meso frames are taken for map reads, or a map read comes early, late or never.
     #[test]
