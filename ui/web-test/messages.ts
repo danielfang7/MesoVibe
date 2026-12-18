@@ -1,0 +1,54 @@
+// What the test page and its engine worker say to each other.
+
+/** A tick as the engine reports it (wasm/src/lib.rs `report`). */
+export interface TickReport {
+  state: "NoGame" | "Capturing" | "Paused" | "CaptureBlocked";
+  window: { width: number; height: number; scale: number; minimized: boolean } | null;
+  area: { left: number; top: number } | null;
+  exp:
+    | { level: number | null; exp: number | null; pct_hundredths: number; confirmed: boolean }
+    | { unreadable: string }
+    | null;
+  events: { type: string; [field: string]: unknown }[];
+  whole: boolean;
+  stale: boolean;
+  error: string | null;
+}
+
+/** A mean and a largest value, in milliseconds. */
+export interface Spread {
+  mean: number | null;
+  max: number | null;
+}
+
+export interface Stats {
+  tick: TickReport | null;
+  method: "copyTo" | "canvas";
+  frame: { format: string | null; width: number; height: number; colorSpace: unknown } | null;
+  /** How the copy got BGRA: converted by copyTo, copied as it was, swapped from RGBA, or drawn on a canvas. */
+  conversion: string | null;
+  /** From the share's start to the game area found. */
+  locatedAfterMs: number | null;
+  /** From the shared picture's size changing to the area found again. */
+  relocatedAfterMs: number | null;
+  ticksPerMinute: number;
+  freshPerMinute: number;
+  copyMs: Spread;
+  tickMs: Spread;
+  /** The share of the last minute the worker spent copying and in the engine. */
+  busyShare: number;
+}
+
+export type ToWorker =
+  | { type: "start"; source: "stream"; readable: ReadableStream<VideoFrame> }
+  | { type: "start"; source: "frames" | "demo" }
+  | { type: "frame"; frame: VideoFrame }
+  | { type: "end" }
+  | { type: "method"; method: "copyTo" | "canvas" }
+  | { type: "record"; folder: FileSystemDirectoryHandle | null; label: string };
+
+export type FromWorker =
+  | { type: "stats"; stats: Stats }
+  | { type: "recorded"; count: number; folder: string }
+  | { type: "problem"; message: string }
+  | { type: "ended" };
