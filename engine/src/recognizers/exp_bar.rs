@@ -307,6 +307,28 @@ pub fn hud_source(frame: &Frame) -> Option<u32> {
     }
 }
 
+/// How many game rows below where a game area of this frame's size puts it the HUD shows: -1, 0
+/// or 1, found by its "EXP." label and EXP field in the area's own picture or one the game
+/// stretched to fill it. Needs nothing learned. `None` when it doesn't show within a row of there.
+/// For finding the game area in a picture of the whole game window: an area guessed a row too high
+/// or too low puts the HUD a row off, and one of another size puts it elsewhere or nowhere.
+pub fn hud_row(frame: &Frame) -> Option<i32> {
+    let found = |lines: u32| {
+        at_1x(&frame.with_source(lines), |frame, nominal| {
+            find_by_structure(frame, nominal).map(|(_, dy)| dy)
+        })
+        .ok()
+        .flatten()
+    };
+    let scale = frame.scale();
+    found(frame.source()).or_else(|| {
+        unstretch::sources(frame.width() / scale, frame.height() / scale)
+            .into_iter()
+            .filter(|&lines| lines != frame.source())
+            .find_map(found)
+    })
+}
+
 /// What the HUD showed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ExpReading {

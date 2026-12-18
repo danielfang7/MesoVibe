@@ -141,6 +141,29 @@ impl<'a> Frame<'a> {
         .map(|frame| frame.with_source(self.source))
     }
 
+    /// The `width` x `height` rectangle whose top-left pixel is (`left`, `top`), as a frame of its
+    /// own at scale 1: the same pixels, nothing copied. It holds the rows of the rectangle that
+    /// this frame holds. `None` when the rectangle reaches outside the frame or holds none of
+    /// those rows.
+    pub fn within(&self, left: u32, top: u32, width: u32, height: u32) -> Option<Frame<'a>> {
+        let bottom = top.checked_add(height)?;
+        if left.checked_add(width)? > self.width || bottom > self.height || height == 0 {
+            return None;
+        }
+        let first = self.first_row.max(top);
+        if first >= bottom {
+            return None;
+        }
+        let skip = (first - self.first_row) as usize * self.stride + left as usize * 4;
+        Frame::bottom(
+            width,
+            height,
+            first - top,
+            self.stride,
+            self.bgra.get(skip..)?,
+        )
+    }
+
     pub fn width(&self) -> u32 {
         self.width
     }
@@ -201,6 +224,31 @@ mod tests {
         let frame = Frame::new(2, 2, 12, &bgra).unwrap();
         assert_eq!(frame.rgb(1, 1), [1, 2, 3]);
         assert_eq!(frame.rgb(0, 0), [0, 0, 0]);
+    }
+
+    // A rectangle cut out of a frame reads the same pixels at its own coordinates, and holds only
+    // the rows the frame held. Fails if the cut is off by a row or column, or reaches outside.
+    #[test]
+    fn a_rectangle_within_reads_the_same_pixels_from_its_own_corner() {
+        // A 4x4 frame whose pixel (x, y) has red 10x + y; only rows 2 and 3 read back.
+        let mut bgra = vec![0u8; 16 * 2];
+        for y in 2..4u32 {
+            for x in 0..4u32 {
+                let i = ((y - 2) * 16 + x * 4) as usize;
+                bgra[i..i + 4].copy_from_slice(&[0, 0, (10 * x + y) as u8, 255]);
+            }
+        }
+        let frame = Frame::bottom(4, 4, 2, 16, &bgra).unwrap();
+        let inner = frame.within(1, 1, 2, 3).unwrap();
+        assert_eq!(
+            (inner.width(), inner.height(), inner.first_row()),
+            (2, 3, 1)
+        );
+        assert_eq!(inner.rgb(0, 1), [12, 0, 0]);
+        assert_eq!(inner.rgb(1, 2), [23, 0, 0]);
+        assert!(frame.within(3, 0, 2, 2).is_none(), "past the right edge");
+        assert!(frame.within(0, 3, 1, 2).is_none(), "past the bottom");
+        assert!(frame.within(0, 0, 4, 2).is_none(), "none of the rows held");
     }
 
     #[test]

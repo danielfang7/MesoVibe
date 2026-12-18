@@ -15,6 +15,7 @@ pub mod glyph;
 pub mod hp_mp_health;
 pub mod letterbox;
 pub mod lines;
+pub mod locate;
 pub mod notice_health;
 pub mod recognizers;
 pub mod runner;
