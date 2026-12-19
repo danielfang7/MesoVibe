@@ -7,10 +7,14 @@ Thumbs.db
 
 # Rust
 target/
+# The engine built for the browser (scripts/build-wasm.mjs).
+wasm/pkg/
 
 # Node / TypeScript
 node_modules/
 dist/
+# The browser test page built for hosting (ui/vite.web-test.config.ts).
+ui/dist-web-test/
 *.tsbuildinfo
 
 # Env / secrets

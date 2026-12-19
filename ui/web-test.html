@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>MesoVibe browser test page</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --text: #15202b;
+        --muted: #5b6672;
+        --line: #d5dce3;
+        --bg: #ffffff;
+        --ok: #22702e;
+        --warn: #9a5b00;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --text: #e7edf3;
+          --muted: #9aa6b2;
+          --line: #33404c;
+          --bg: #15202b;
+          --ok: #8cc5a8;
+          --warn: #e0a85a;
+        }
+      }
+      body {
+        margin: 0;
+        padding: 16px;
+        background: var(--bg);
+        color: var(--text);
+        font: 14px/1.45 system-ui, sans-serif;
+      }
+      main {
+        max-width: 760px;
+        margin: 0 auto;
+      }
+      h1 {
+        font-size: 20px;
+        margin: 0 0 4px;
+      }
+      p.note {
+        color: var(--muted);
+        margin: 0 0 16px;
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+        margin: 8px 0;
+      }
+      button,
+      select,
+      input {
+        font: inherit;
+        padding: 6px 10px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: transparent;
+        color: inherit;
+      }
+      button:disabled {
+        opacity: 0.5;
+      }
+      #message {
+        min-height: 1.45em;
+        color: var(--warn);
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 12px;
+      }
+      th,
+      td {
+        text-align: left;
+        padding: 6px 8px;
+        border-bottom: 1px solid var(--line);
+        vertical-align: top;
+      }
+      th {
+        width: 40%;
+        color: var(--muted);
+        font-weight: normal;
+      }
+      td {
+        font-variant-numeric: tabular-nums;
+        overflow-wrap: anywhere;
+      }
+      .ok {
+        color: var(--ok);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>MesoVibe browser test page</h1>
+      <p class="note">
+        For development only. Shares the game window, runs the engine in a worker and shows what it
+        measured. Everything stays on this computer: a recording saves to a folder you pick.
+      </p>
+      <p class="note" id="build"></p>
+      <div class="row">
+        <button id="share">Share the game window</button>
+        <button id="demo">Demo (no game)</button>
+        <button id="stop" disabled>Stop</button>
+        <label>
+          Copy with
+          <select id="method">
+            <option value="copyTo">VideoFrame.copyTo</option>
+            <option value="canvas">a canvas</option>
+          </select>
+        </label>
+      </div>
+      <div class="row">
+        <input id="label" placeholder="run label" value="browser" size="14" />
+        <button id="record" disabled>Record to a folder</button>
+        <span id="recorded"></span>
+      </div>
+      <div id="message" role="status"></div>
+      <table>
+        <tbody id="facts"></tbody>
+      </table>
+    </main>
+    <script type="module" src="/web-test/page.ts"></script>
+  </body>
+</html>

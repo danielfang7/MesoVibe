@@ -105,6 +105,11 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
   "NSWorkspace",
 ] }
 
+[features]
+# Synthetic HUD pictures (invented glyphs, no game pixels) for other crates' tests and the browser
+# test page's demo mode. Never in a build players get.
+test-support = []
+
 [dev-dependencies]
 # Only for examples/replay_exp.rs, which replays private captures (PNG plus meta.json).
 png = "0.18"

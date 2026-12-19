@@ -138,12 +138,13 @@ impl Ink {
     }
 }
 
-#[cfg(test)]
-pub(crate) mod test_support {
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support {
+    #[cfg(test)]
     use crate::glyph::Glyph;
 
     /// Digits drawn by hand in a plain style, unlike any game's: what the rules must read.
-    pub(crate) const PLAIN: [(char, [&str; 7]); 10] = [
+    pub const PLAIN: [(char, [&str; 7]); 10] = [
         (
             '0',
             [
@@ -207,7 +208,8 @@ pub(crate) mod test_support {
     ];
 
     /// A glyph from rows of `#` and `.`, in a cell two rows taller, as a line's cells are.
-    pub(crate) fn drawn(rows: &[&str]) -> Glyph {
+    #[cfg(test)]
+    pub fn drawn(rows: &[&str]) -> Glyph {
         let width = rows[0].len() as u32;
         let mut masks: Vec<u32> = rows
             .iter()

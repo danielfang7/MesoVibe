@@ -1,0 +1,26 @@
+[package]
+name = "mesovibe-wasm"
+description = "MesoVibe's engine in a browser: reads the game through a shared window, built to WebAssembly."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+# cdylib for the browser; rlib so the native tests can use the crate.
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# Synthetic game windows (invented glyphs, no game pixels) for the test page's demo and the Node
+# test. Never in a build players get.
+demo = ["mesovibe-engine/test-support"]
+
+[dependencies]
+mesovibe-engine = { path = "../engine" }
+serde_json = "1"
+# Pinned exactly: the wasm-bindgen command that writes the JavaScript side must be this version
+# (scripts/build-wasm.mjs checks).
+wasm-bindgen = "=0.2.130"
+
+[dev-dependencies]
+mesovibe-engine = { path = "../engine", features = ["test-support"] }
