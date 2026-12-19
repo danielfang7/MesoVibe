@@ -6,7 +6,8 @@
   "type": "module",
   "scripts": {
     "dev": "node copy-plugins.mjs && vite",
-    "build": "node copy-plugins.mjs && tsc --noEmit -p tsconfig.json && vite build"
+    "build": "node copy-plugins.mjs && tsc --noEmit -p tsconfig.json && vite build",
+    "build:web-test": "tsc -p web-test/tsconfig.json && vite build --config vite.web-test.config.ts"
   },
   "devDependencies": {
     "@mesovibe/plugins": "workspace:*",

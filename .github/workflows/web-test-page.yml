@@ -1,0 +1,83 @@
+name: Browser test page
+
+# Publishes the browser test page (ui/web-test.html), with the engine built for the browser, to
+# GitHub Pages at https://danielfang7.github.io/MesoVibe/web-test.html. Screen sharing only works
+# on HTTPS or localhost, so a hosted copy is what lets any computer and browser open the page
+# without Rust or Node.
+#
+# Pages holds one copy: the latest push from any branch that changes what the page runs replaces
+# it, and the page says which branch and commit it was built from. "Run workflow" republishes a
+# chosen branch.
+
+on:
+  push:
+    paths:
+      - "engine/**"
+      - "host/**"
+      - "wasm/**"
+      - "ui/web-test.html"
+      - "ui/web-test/**"
+      - "ui/vite.web-test.config.ts"
+      - "ui/package.json"
+      - "pnpm-lock.yaml"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "scripts/build-wasm.mjs"
+      - "scripts/browser.mjs"
+      - "scripts/check-web-test-page.mjs"
+      - ".github/workflows/web-test-page.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One publish at a time, in push order, and none cut off halfway.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and check
+    # Forks have no Pages site to publish to.
+    if: github.repository == 'danielfang7/MesoVibe'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Toolchain
+        run: rustup target add wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: wasm-bindgen, at the version in Cargo.lock
+        run: cargo install wasm-bindgen-cli --version "$(node scripts/build-wasm.mjs --print-bindgen)" --locked
+      # The demo's synthetic windows use invented glyphs, no game pixels, so they can be published.
+      - name: Build the engine
+        run: node scripts/build-wasm.mjs --demo
+      - name: Build the page
+        run: |
+          pnpm install --frozen-lockfile
+          export VITE_WEB_TEST_BUILD="$GITHUB_REF_NAME at $(git rev-parse --short HEAD), $(date -u '+%Y-%m-%d %H:%M UTC')"
+          pnpm --filter @mesovibe/ui run build:web-test
+      - name: Check the built page plays its demo
+        run: node scripts/check-web-test-page.mjs ui/dist-web-test
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: ui/dist-web-test
+
+  publish:
+    name: Publish
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}web-test.html
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

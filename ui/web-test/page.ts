@@ -20,6 +20,12 @@ const message = $("message");
 const facts = $("facts");
 const recorded = $("recorded");
 
+// Which build this is: CI names the branch and commit of the copy it publishes, so a tester on two
+// computers can see both have the latest one.
+const hosted = import.meta.env.VITE_WEB_TEST_BUILD;
+const buildHint = "Build the engine first: node scripts/build-wasm.mjs --demo";
+$("build").textContent = hosted ? `Built from ${hosted}.` : `Local build. ${buildHint}`;
+
 const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
 const send = (data: ToWorker, transfer: Transferable[] = []) => worker.postMessage(data, transfer);
 
@@ -201,7 +207,7 @@ worker.addEventListener("message", ({ data }: MessageEvent<FromWorker>) => {
       break;
   }
 });
-worker.addEventListener("error", (event) => show(`The engine worker failed: ${event.message}. Did you build the engine (node scripts/build-wasm.mjs --demo)?`));
+worker.addEventListener("error", (event) => show(`The engine worker failed: ${event.message}.${hosted ? "" : ` ${buildHint}`}`));
 
 shareButton.addEventListener("click", share);
 demoButton.addEventListener("click", () => {

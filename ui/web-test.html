@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
     <title>MesoVibe browser test page</title>
     <style>
       :root {
@@ -97,9 +98,10 @@
     <main>
       <h1>MesoVibe browser test page</h1>
       <p class="note">
-        For development only, never deployed. Shares the game window, runs the engine in a worker
-        and shows what it measured. Build the engine first: <code>node scripts/build-wasm.mjs --demo</code>.
+        For development only. Shares the game window, runs the engine in a worker and shows what it
+        measured. Everything stays on this computer: a recording saves to a folder you pick.
       </p>
+      <p class="note" id="build"></p>
       <div class="row">
         <button id="share">Share the game window</button>
         <button id="demo">Demo (no game)</button>
