@@ -151,7 +151,7 @@ fn encode(line: &ChatLine) -> Option<String> {
 
 /// A picture of game text as a PNG data URL: white, with each pixel's coverage (255 is all
 /// letter) as alpha, so the panel can draw it in any color as a mask.
-pub(crate) fn coverage_png(width: u32, height: u32, coverage: &[u8]) -> Option<String> {
+pub fn coverage_png(width: u32, height: u32, coverage: &[u8]) -> Option<String> {
     let mut png = Vec::new();
     {
         let mut encoder = png::Encoder::new(&mut png, width, height);
@@ -161,10 +161,7 @@ pub(crate) fn coverage_png(width: u32, height: u32, coverage: &[u8]) -> Option<S
         let pixels: Vec<u8> = coverage.iter().flat_map(|&a| [255, a]).collect();
         writer.write_image_data(&pixels).ok()?;
     }
-    Some(format!(
-        "data:image/png;base64,{}",
-        crate::engine::base64(&png)
-    ))
+    Some(format!("data:image/png;base64,{}", crate::base64(&png)))
 }
 
 #[cfg(test)]

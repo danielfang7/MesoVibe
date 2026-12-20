@@ -548,7 +548,7 @@ mod tests {
             b"Ed\x00\xff",
             b"untrusted comment: x\n",
         ] {
-            assert_eq!(decode_base64(&crate::engine::base64(bytes)), bytes);
+            assert_eq!(decode_base64(&mesovibe_host::base64(bytes)), bytes);
         }
     }
 

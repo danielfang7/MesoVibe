@@ -73,7 +73,7 @@ const SAID: [ChatChannel, string][] = [
 
 let nextLine = 0;
 
-/** A chat line as the host hands it over (app/src/chat.rs): white text in a PNG's alpha, and its words. */
+/** A chat line as the host hands it over (host/src/chat.rs): white text in a PNG's alpha, and its words. */
 function mockLine(channel: ChatChannel, text: string, atMs: number): ChatLine {
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("2d") as CanvasRenderingContext2D;

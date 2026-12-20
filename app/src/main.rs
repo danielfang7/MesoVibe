@@ -6,7 +6,6 @@
 #[cfg(all(dev, not(debug_assertions)))]
 compile_error!("Release builds must go through `pnpm tauri build`, which embeds the UI.");
 
-mod chat;
 mod dock;
 mod engine;
 mod game_text;
@@ -19,6 +18,7 @@ mod updater;
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use mesovibe_host::chat;
 use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
