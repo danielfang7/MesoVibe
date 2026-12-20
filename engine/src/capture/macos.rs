@@ -877,6 +877,7 @@ impl Session {
             bgra: pixels.bgra[skip..].to_vec(),
             scale: key.scale,
             fresh,
+            blurred: false,
         })
     }
 }

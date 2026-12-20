@@ -533,6 +533,7 @@ impl Session {
             bgra,
             scale: 1,
             fresh: true,
+            blurred: false,
         }))
     }
 

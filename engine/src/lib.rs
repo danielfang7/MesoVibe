@@ -8,6 +8,7 @@
 //! fixtures together), not split by pipeline stage.
 
 pub mod capture;
+pub mod color_blur;
 pub mod events;
 pub mod frame;
 pub mod game_data;

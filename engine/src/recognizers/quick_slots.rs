@@ -17,10 +17,15 @@
 //! stretched by the game to fill a larger game area (its 1366x768 picture fills 1920x1080, and
 //! 1228x768 fills 1920x1200), whose bottom rows are undone first. A Mac in Full Screen scales the
 //! picture its own way, which wasn't checked, so it isn't read. Nothing is learned or saved.
+//!
+//! A browser's screen share blurs color between neighbouring pixels ([`crate::color_blur`]), so
+//! there the border and the count are told by brightness, and an icon's key leaves out the row
+//! whose color the blur shares with the count.
 
 use serde::Serialize;
 
 use super::pixels::Pixels;
+use crate::color_blur;
 use crate::frame::Frame;
 use crate::glyph::Glyph;
 use crate::unstretch;
@@ -137,7 +142,17 @@ impl QuickSlotReader {
             // Only the columns from the panel's left edge (and the row or column it may be off) to
             // the picture's right edge are undone.
             let columns = picture.0 - (picture.0 - HUD_WIDTH) / 2 - PANEL_DX + 2;
-            unstretch::with_bottom_right_1x(frame, ROWS, columns, |pic| {
+            // Through a blur, the digits are read by brightness, unclipped before the stretch is
+            // undone; the icons keep the captured pixels.
+            let gray = frame
+                .blurred_color()
+                .then(|| {
+                    let rows = unstretch::rows_for(frame.height(), source, ROWS);
+                    color_blur::gray(&frame.bottom_rows(rows))
+                })
+                .flatten();
+            let digits_from = gray.as_ref().map_or(*frame, |gray| gray.frame());
+            unstretch::with_bottom_right_1x(&digits_from, ROWS, columns, |pic| {
                 let px = Pixels::of(*pic, None, ROWS)?;
                 let corner = panel(&px)?;
                 Some(read_slots(&px, corner, |x, y| {
@@ -217,6 +232,41 @@ fn is_black(p: [u8; 3]) -> bool {
     p.iter().all(|&c| c <= 0x28)
 }
 
+/// The border's white through a browser's blur ([`crate::color_blur`]): the blur leaves its
+/// brightness, 240 and up, against about 70 for the panel beside it; 224 leaves room for rounding.
+fn is_white_blurred(p: [u8; 3]) -> bool {
+    color_blur::brightness(p) >= 224
+}
+
+/// The count's fill is a gradient, the same in every slot: its brightness on each of the count's
+/// rows, top to bottom, as measured on captures of the game. A few of its pixels are white on any
+/// row.
+const FILL_LIGHT: [u8; 9] = [255, 255, 255, 255, 250, 235, 215, 200, 194];
+/// How far a blue fill pixel's brightness may be from its row's: the conversion's rounding, and
+/// undoing a stretch's, a step or two each, with room to spare.
+const FILL_SLACK: u8 = 6;
+/// The white rows' fill, 255, is read as 251 and up: the slot's background (249) must stay out.
+const WHITE_FILL: u8 = 251;
+
+/// Whether a brightness is the count's fill through a browser's blur, on count row `row` (0 is
+/// its top; others are the rows just outside it). Its color is lost beside the outline, but each
+/// pixel keeps its brightness (once unclipped: [`Pixels::brightness`]), and the gradient gives
+/// every row its own: the slot's near-white background (249) or a light icon pixel matches at
+/// most a row, where it's never a whole piece.
+fn is_fill_light(light: u8, row: i64) -> bool {
+    light >= WHITE_FILL
+        || usize::try_from(row)
+            .ok()
+            .and_then(|r| FILL_LIGHT.get(r))
+            .is_some_and(|&want| want < 255 && light.abs_diff(want) <= FILL_SLACK)
+}
+
+/// Whether a brightness is the count's black outline through a blur: 40 and below, kept by the
+/// blur, against 190 and up for the fill.
+fn is_dark_light(light: u8) -> bool {
+    light <= 60
+}
+
 /// The panel's corner, where its white border is found nearest where the HUD puts it.
 fn panel(px: &Pixels) -> Option<(u32, u32)> {
     let hud_left = px.width.checked_sub(HUD_WIDTH)? / 2;
@@ -239,7 +289,12 @@ fn mostly_white(px: &Pixels, points: impl Iterator<Item = (i64, i64)>) -> bool {
     let (mut all, mut lit) = (0u32, 0u32);
     for (x, y) in points {
         all += 1;
-        lit += u32::from(px.get(x, y).is_some_and(is_white));
+        let white = if px.blurred() {
+            is_white_blurred
+        } else {
+            is_white
+        };
+        lit += u32::from(px.get(x, y).is_some_and(white));
     }
     lit as f32 >= all as f32 * BORDER_WHITE
 }
@@ -284,8 +339,13 @@ fn fnv(bytes: impl IntoIterator<Item = u8>) -> String {
 }
 
 /// The key for the icon's picture at (`x`, `y`).
+///
+/// Through a browser's blur its bottom row is left out: the blur may share that row's color with
+/// the count's outline just below, which changes whenever the count does. The rows above share
+/// color only with the icon and the key label, which don't.
 fn icon(px: &Pixels, x: u32, y: u32) -> String {
     let (cols, rows) = (ICON_X.1, ICON_Y.1);
+    let rows = if px.blurred() { rows - 1 } else { rows };
     fnv((y..y + rows).flat_map(|yy| (x..x + cols).flat_map(move |xx| px.rgb(xx, yy))))
 }
 
@@ -299,7 +359,11 @@ fn icon(px: &Pixels, x: u32, y: u32) -> String {
 /// The rows read are inside the band the panel was recovered from, so the frame holds them.
 fn stretched_icon(frame: &Frame, picture: (u32, u32), x: u32, y: u32) -> String {
     let cols = unstretch::stretched_within(frame.width(), picture.0, x, x + ICON_X.1);
-    let rows = unstretch::stretched_within(frame.height(), picture.1, y, y + ICON_Y.1);
+    let mut rows = unstretch::stretched_within(frame.height(), picture.1, y, y + ICON_Y.1);
+    if frame.blurred_color() {
+        // As for an icon at 1x: the bottom row may share color with the count's outline.
+        rows.end = rows.end.saturating_sub(1).max(rows.start);
+    }
     fnv(rows.flat_map(|yy| cols.clone().flat_map(move |xx| frame.rgb(xx, yy))))
 }
 
@@ -317,6 +381,9 @@ fn count(px: &Pixels, x: u32, top: u32) -> Option<String> {
 /// side by side or corner to corner as the font's strokes are, with black beside, above and below
 /// every pixel, that fills exactly the count's rows.
 fn digits(px: &Pixels, x: u32, top: u32) -> Vec<Glyph> {
+    if px.blurred() {
+        return digits_blurred(px, x, top);
+    }
     let (cols, rows) = (COUNT_X.1, COUNT_Y.1);
     // One row above and below too, so a piece running past the count's rows is seen whole.
     let (x0, x1) = (i64::from(x), i64::from(x + cols));
@@ -360,6 +427,98 @@ fn digits(px: &Pixels, x: u32, top: u32) -> Vec<Glyph> {
             }
         }
     }
+    found.sort_by_key(|&(left, _)| left);
+    found.into_iter().map(|(_, glyph)| glyph).collect()
+}
+
+/// The count's digits through a browser's blur, by brightness alone ([`is_fill_light`]). Every
+/// stroke of the count's font has its outline on both sides, so a digit is light pieces, each
+/// joined side by side and with dark beside every pixel, that touch one another corner to corner.
+/// A light icon pixel or the slot's background beside a digit's corner is a piece too, but never
+/// one with dark beside every pixel: it's left out, where the exact colors would never have
+/// joined it.
+fn digits_blurred(px: &Pixels, x: u32, top: u32) -> Vec<Glyph> {
+    let (cols, rows) = (COUNT_X.1, COUNT_Y.1);
+    let (x0, x1) = (i64::from(x), i64::from(x + cols));
+    let (y0, y1) = (i64::from(top) - 1, i64::from(top + rows) + 1);
+    let inside = |x: i64, y: i64| (x0..x1).contains(&x) && (y0..y1).contains(&y);
+    let at = |x: i64, y: i64| ((y - y0) * (x1 - x0) + (x - x0)) as usize;
+    // Each pixel's piece: light pixels joined side by side, kept only if dark is beside every pixel.
+    let mut piece = vec![usize::MAX; ((x1 - x0) * (y1 - y0)) as usize];
+    let mut pieces: Vec<Vec<(i64, i64)>> = Vec::new();
+    for sy in y0..y1 {
+        for sx in x0..x1 {
+            if piece[at(sx, sy)] != usize::MAX
+                || !px
+                    .brightness(sx, sy)
+                    .is_some_and(|light| is_fill_light(light, sy - i64::from(top)))
+            {
+                continue;
+            }
+            let id = pieces.len();
+            piece[at(sx, sy)] = id;
+            let mut pixels = vec![(sx, sy)];
+            let mut queue = vec![(sx, sy)];
+            let mut enclosed = true;
+            while let Some((cx, cy)) = queue.pop() {
+                for (dx, dy) in &NEIGHBOURS[..4] {
+                    let (nx, ny) = (cx + dx, cy + dy);
+                    match px.brightness(nx, ny) {
+                        Some(light) if is_fill_light(light, ny - i64::from(top)) => {
+                            if !inside(nx, ny) {
+                                enclosed = false;
+                            } else if piece[at(nx, ny)] == usize::MAX {
+                                piece[at(nx, ny)] = id;
+                                pixels.push((nx, ny));
+                                queue.push((nx, ny));
+                            }
+                        }
+                        Some(light) if is_dark_light(light) => {}
+                        _ => enclosed = false,
+                    }
+                }
+            }
+            pieces.push(if enclosed { pixels } else { Vec::new() });
+        }
+    }
+    // Enclosed pieces touching corner to corner make one digit.
+    let mut digit: Vec<usize> = (0..pieces.len()).collect();
+    fn root(digit: &mut [usize], mut i: usize) -> usize {
+        while digit[i] != i {
+            digit[i] = digit[digit[i]];
+            i = digit[i];
+        }
+        i
+    }
+    for (id, pixels) in pieces.iter().enumerate() {
+        for &(cx, cy) in pixels {
+            for (dx, dy) in &NEIGHBOURS[4..] {
+                let (nx, ny) = (cx + dx, cy + dy);
+                if !inside(nx, ny) {
+                    continue;
+                }
+                let other = piece[at(nx, ny)];
+                if other != usize::MAX && other != id && !pieces[other].is_empty() {
+                    let (a, b) = (root(&mut digit, id), root(&mut digit, other));
+                    digit[a] = b;
+                }
+            }
+        }
+    }
+    let mut joined: std::collections::BTreeMap<usize, Vec<(i64, i64)>> = Default::default();
+    for (id, pixels) in pieces.iter().enumerate() {
+        if !pixels.is_empty() {
+            let r = root(&mut digit, id);
+            joined.entry(r).or_default().extend(pixels);
+        }
+    }
+    let mut found: Vec<(i64, Glyph)> = joined
+        .into_values()
+        .filter_map(|pixels| {
+            let left = pixels.iter().map(|&(x, _)| x).min()?;
+            Some((left, glyph(&pixels, top, rows)?))
+        })
+        .collect();
     found.sort_by_key(|&(left, _)| left);
     found.into_iter().map(|(_, glyph)| glyph).collect()
 }
@@ -754,6 +913,103 @@ mod tests {
                     next[0].1.icon, sent[0].1.icon,
                     "the same item at {n}, {height}"
                 );
+            }
+        }
+    }
+
+    /// Every place a share's 2x2 color blocks can start, relative to the game area.
+    const PHASES: [(u32, u32); 4] = [(0, 0), (1, 0), (0, 1), (1, 1)];
+
+    /// The reading sent for each slot after two agreeing frames of `bgra` (`width` wide, rows
+    /// `first` down), declared blurred as a browser share is.
+    fn settled_blurred(width: u32, height: u32, first: u32, bgra: &[u8]) -> Vec<(u8, Slot)> {
+        let frame = Frame::bottom(width, height, first, width as usize * 4, bgra)
+            .unwrap()
+            .with_blurred_color();
+        let mut reader = QuickSlotReader::new();
+        assert!(reader.observe(&frame, None).changed.is_empty());
+        let sent = reader.observe(&frame, None).changed;
+        assert_eq!(reader.state(), QuickSlotState::Reading, "{width}x{height}");
+        sent
+    }
+
+    /// `canvas` as Chrome on Windows shares it, its color blocks starting at `phase`.
+    fn through_chrome(canvas: &Canvas, phase: (u32, u32)) -> Vec<(u8, Slot)> {
+        let mut bgra = canvas.bgra.clone();
+        let stride = canvas.width as usize * 4;
+        color_blur::blur_like_chrome(&mut bgra, canvas.width, canvas.height, stride, phase);
+        settled_blurred(canvas.width, canvas.height, 0, &bgra)
+    }
+
+    // Through a browser's blur, which shares each 2x2 block's color wherever the blocks start,
+    // every slot reads the count it reads on an exact picture. Fails if the fill's tint beside its
+    // outline drops a digit, or the slot's background or a light icon pixel joins one.
+    #[test]
+    fn counts_read_through_a_browsers_blur_as_they_read_exactly() {
+        let mut all = slots(item(LEMON, 274), item(MEAT, 377));
+        all[2] = item(LEMON, 1000);
+        all[3] = item(MEAT, 9);
+        all[5] = item(LEMON, 58);
+        let canvas = game(1366, 768, &all);
+        let exact = settled(&canvas);
+        for phase in PHASES {
+            let blurred = through_chrome(&canvas, phase);
+            assert_eq!(blurred.len(), SLOTS);
+            for i in 0..SLOTS {
+                assert_eq!(
+                    blurred[i].1.count, exact[i].1.count,
+                    "slot {i}, blocks at {phase:?}"
+                );
+            }
+        }
+        // Every digit, each its own key.
+        for phase in PHASES {
+            let mut keys = std::collections::BTreeSet::new();
+            for first in [0u32, 8] {
+                let mut all = [None; SLOTS];
+                for (i, slot) in all.iter_mut().enumerate() {
+                    let d = first + i as u32;
+                    *slot = (d < 10).then_some(Drawn {
+                        icon: 1,
+                        count: Some(d),
+                    });
+                }
+                let canvas = game(1366, 768, &all);
+                for (i, slot) in through_chrome(&canvas, phase).into_iter().enumerate() {
+                    if first + (i as u32) < 10 {
+                        keys.insert(slot.1.count.expect("a single digit reads"));
+                    }
+                }
+            }
+            assert_eq!(keys.len(), 10, "blocks at {phase:?}");
+        }
+    }
+
+    // Through the blur, a potion's count changing leaves its icon's key alone, at 1x and stretched
+    // to 1920x1080. Fails if the icon's bottom row, whose color the blur may share with the
+    // count's outline, is in the key: the potion would get a new key at each use and never pair
+    // with the HP or MP rise.
+    #[test]
+    fn a_count_change_through_a_blur_keeps_the_icon_key() {
+        let canvas = |n: u32| game(1366, 768, &slots(item(LEMON, n), item(MEAT, 377)));
+        let stretched_blurred = |n: u32, phase: (u32, u32)| {
+            let (mut strip, first) = stretched(&canvas(n), 1920, 1080);
+            let rows = 1080 - first;
+            color_blur::blur_like_chrome(&mut strip, 1920, rows, 1920 * 4, phase);
+            settled_blurred(1920, 1080, first, &strip)
+        };
+        for phase in PHASES {
+            let at_1x = through_chrome(&canvas(274), phase);
+            let at_1080 = stretched_blurred(274, phase);
+            assert_eq!(at_1080[0].1.count, at_1x[0].1.count, "blocks at {phase:?}");
+            for n in [273, 9, 88, 1000] {
+                for (before, after) in [
+                    (&at_1x, through_chrome(&canvas(n), phase)),
+                    (&at_1080, stretched_blurred(n, phase)),
+                ] {
+                    assert_ne!(after[0].1.count, before[0].1.count, "{n}, {phase:?}");
+                    assert_eq!(after[0].1.icon, before[0].1.icon, "{n}, {phase:?}");
+                }
             }
         }
     }

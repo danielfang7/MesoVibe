@@ -690,6 +690,7 @@ mod tests {
                 bgra: canvas.bgra[(first_row * canvas.width * 4) as usize..].to_vec(),
                 scale: 1,
                 fresh: !self.frozen,
+                blurred: false,
             })
         }
 

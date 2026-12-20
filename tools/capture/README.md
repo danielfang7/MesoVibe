@@ -72,7 +72,7 @@ The folder gets the same format as `--crop-bottom` runs (meta.json, numbered str
 
 `live_exp` and `replay_exp` learn the digits from scratch, so a run that starts late in a level, when the HUD shows only the percent, reads little until the next level. To replay it the way the app reads it, copy the app's `exp-bar.txt` (in `%APPDATA%\com.mesovibe.desktop` on Windows, `~/Library/Application Support/com.mesovibe.desktop` on macOS) before you record, and pass the copy with `replay_exp --knowledge <copy> <folder>`. The app rewrites that file as it learns.
 
-`replay_exp`, `replay_chat`, `replay_map`, `replay_notices` and `replay_hp_mp` also take folders from the capture helpers. They also take the runs the browser test page records (see `.github/CONTRIBUTING.md`); those hold whole shared pictures rather than the HUD strip, and a run recorded on a Retina Mac is read as the browser reads it, each 2x2 block averaged into one game pixel.
+`replay_exp`, `replay_chat`, `replay_map`, `replay_notices` and `replay_hp_mp` also take folders from the capture helpers. They also take the runs the browser test page records (see `.github/CONTRIBUTING.md`); those hold whole shared pictures rather than the HUD strip, and a run recorded on a Retina Mac is read as the browser reads it, each 2x2 block averaged into one game pixel. A browser share's color is blurred (video stores it once per 2x2 block of pixels), so these runs are read the way the browser version reads them: the level and the quick slots by each pixel's brightness, which the blur leaves alone.
 
 ## Shot list (both systems)
 
