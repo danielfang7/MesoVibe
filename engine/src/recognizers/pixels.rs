@@ -79,6 +79,24 @@ impl<'a> Pixels<'a> {
         inside.then(|| self.rgb(x as u32, y as u32))
     }
 
+    /// A region's game pixels as a 1x frame of its own, for the glyph helpers: as they are, or as
+    /// grey through a browser's blur, each pixel its [`Pixels::brightness`], for a reader that
+    /// tells ink from background by brightness there.
+    pub(crate) fn copy_light(&self, region: Rect) -> Option<Vec<u8>> {
+        if !self.blurred() {
+            return self.copy(region);
+        }
+        let mut bgra = self.copy(region)?;
+        for y in 0..region.height {
+            for x in 0..region.width {
+                let light = self.brightness(i64::from(region.x + x), i64::from(region.y + y))?;
+                let i = ((y * region.width + x) * 4) as usize;
+                bgra[i..i + 3].copy_from_slice(&[light; 3]);
+            }
+        }
+        Some(bgra)
+    }
+
     /// A region's game pixels as a 1x frame of its own, for the glyph helpers.
     pub(crate) fn copy(&self, region: Rect) -> Option<Vec<u8>> {
         let fits = region.x.checked_add(region.width)? <= self.width
