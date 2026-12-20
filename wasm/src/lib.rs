@@ -220,6 +220,7 @@ impl Backend for Share {
                 bgra: Vec::new(),
                 scale: 1,
                 fresh: false,
+                blurred: true,
             });
         };
         let (width, height) = (area.width * area.scale, area.height * area.scale);
@@ -256,6 +257,7 @@ impl Backend for Share {
                 bgra,
                 scale: 1,
                 fresh: fresh && first_row <= wanted,
+                blurred: true,
             });
         }
         let averaged = Frame::bottom(width, height, first_row, row, &bgra)
@@ -272,6 +274,7 @@ impl Backend for Share {
             bgra,
             scale: 1,
             fresh: fresh && first_row <= area.height - rows.min(area.height),
+            blurred: true,
         })
     }
 

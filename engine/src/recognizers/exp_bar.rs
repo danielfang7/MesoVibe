@@ -55,6 +55,7 @@
 use super::digit_shapes;
 use super::exp_table;
 use super::hp_mp::{self, HpMp, HpMpUnreadable, SlashLearner};
+use crate::color_blur;
 use crate::events::Event;
 use crate::frame::Frame;
 use crate::glyph::{Atlas, Glyph, LearnError, Rect, cut, segment};
@@ -141,8 +142,23 @@ fn text_ink(p: [u8; 3]) -> bool {
 }
 
 /// White level digits; the orange tiles behind them aren't ink.
-fn level_ink(p: [u8; 3]) -> bool {
+fn exact_level_ink(p: [u8; 3]) -> bool {
     p.into_iter().min().unwrap_or(0) >= 170
+}
+
+/// The level digits through a browser's blur: white turns cream beside the tiles (255, 245, 193
+/// measured, blue as low as 157) but stays bright (230 and up), and the tiles stay at 160 or below.
+fn blurred_level_ink(p: [u8; 3]) -> bool {
+    color_blur::brightness(p) >= 200
+}
+
+/// The level digits' ink test for `frame`.
+fn level_ink(frame: &Frame) -> fn([u8; 3]) -> bool {
+    if frame.blurred_color() {
+        blurred_level_ink
+    } else {
+        exact_level_ink
+    }
 }
 
 /// Ink with little blue: the yellow-green brackets, not the white digits.
@@ -851,7 +867,7 @@ impl ExpBarReader {
         }
         let exp_glyphs = glyphs(frame, layout.rect(EXP_TEXT), text_ink)
             .ok_or(CalibrationError::NoText(Field::Exp))?;
-        let level_glyphs = glyphs(frame, layout.rect(LEVEL_TEXT), level_ink)
+        let level_glyphs = glyphs(frame, layout.rect(LEVEL_TEXT), level_ink(frame))
             .ok_or(CalibrationError::NoText(Field::Level))?;
 
         // Start from what's confirmed; anything self-calibration had only guessed is dropped.
@@ -912,7 +928,7 @@ impl ExpBarReader {
             Some(_) => {}
             None => self.label = Some(label),
         }
-        let tiles = glyphs(frame, layout.rect(LEVEL_TEXT), level_ink).unwrap_or_default();
+        let tiles = glyphs(frame, layout.rect(LEVEL_TEXT), level_ink(frame)).unwrap_or_default();
         let evidence = !self.learner.observations.is_empty() || self.learner.climb.started();
         if evidence && self.learner.tiles != tiles {
             // The level changed, and EXP needed with it: start the evidence over. The percent
@@ -1211,7 +1227,7 @@ impl ExpBarReader {
 
     /// Learns the level tiles' digits and follows level-ups. Unconfirmed readings teach nothing.
     fn follow_level(&mut self, frame: &Frame, layout: Layout, reading: &mut ExpReading) {
-        let tiles = glyphs(frame, layout.rect(LEVEL_TEXT), level_ink);
+        let tiles = glyphs(frame, layout.rect(LEVEL_TEXT), level_ink(frame));
         let tiles_changed = self.last_tiles.is_some() && self.last_tiles != tiles;
         if reading.confirmed && read_level(frame, layout, &self.level_digits).is_none() {
             let lesson = match self.last {
@@ -1358,7 +1374,7 @@ fn read_level(frame: &Frame, layout: Layout, atlas: &Atlas) -> Option<u16> {
     read_field(
         frame,
         layout.rect(LEVEL_TEXT),
-        level_ink,
+        level_ink(frame),
         atlas,
         Field::Level,
     )
@@ -2747,6 +2763,30 @@ mod tests {
         // A death keeps the level: the EXP falls, but the tiles still say 42.
         let died = reader.observe(&hud.draw_values(42, 8, 0).frame()).unwrap();
         assert_eq!(died.level, Some(42));
+    }
+
+    // Through a browser's blur, which shares each 2x2 block's color, the level tiles read as on an
+    // exact picture: their white digits take on the orange's color but keep their brightness.
+    // Fails if the digits are told by exact color, as then the level is lost and the EXP can't be
+    // worked out while the bar shows only the percent.
+    #[test]
+    fn the_level_reads_through_a_browsers_blur() {
+        let hud = Hud::new();
+        let mut reader = ExpBarReader::new();
+        // What the app learned from exact pictures, read in the browser.
+        feed(&hud, &mut reader, 41, NEEDED_41, &GRIND);
+        for phase in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+            let canvas = hud.draw_pct(41, 6_000);
+            let (w, h) = (canvas.width, canvas.height);
+            let mut bgra = canvas.bgra.clone();
+            crate::color_blur::blur_like_chrome(&mut bgra, w, h, w as usize * 4, phase);
+            let frame = Frame::new(w, h, w as usize * 4, &bgra)
+                .unwrap()
+                .with_blurred_color();
+            let reading = reader.observe(&frame).unwrap();
+            assert_eq!(reading.level, Some(41), "blocks at {phase:?}");
+            assert_eq!(reading.pct_hundredths, 6_000);
+        }
     }
 
     #[test]

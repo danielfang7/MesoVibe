@@ -34,6 +34,8 @@ pub struct Image {
     pub first_row: u32,
     pub scale: u32,
     pub bgra: Vec<u8>,
+    /// Recorded through a browser's screen share (the test page), whose color is blurred.
+    pub blurred: bool,
 }
 
 impl Image {
@@ -46,6 +48,7 @@ impl Image {
             &self.bgra,
         )
         .and_then(|f| f.with_scale(self.scale))
+        .map(|f| f.with_blur_of(self.blurred))
         .expect("sized buffer")
     }
 }
@@ -248,7 +251,8 @@ pub fn load(run: &Path, png_path: &Path) -> Result<Image, String> {
             out[x * 4..x * 4 + 4].copy_from_slice(&[b, g, r, alpha]);
         }
     }
-    if meta["tool"].as_str() == Some("browser-test") && scale > 1 {
+    let blurred = meta["tool"].as_str() == Some("browser-test");
+    if blurred && scale > 1 {
         let averaged = Frame::bottom(cw, ch, ch - rows, cw as usize * 4, &bgra)
             .and_then(|f| f.with_scale(scale))
             .and_then(|f| unstretch::average(&f))
@@ -259,6 +263,7 @@ pub fn load(run: &Path, png_path: &Path) -> Result<Image, String> {
             first_row: averaged.frame().first_row(),
             scale: 1,
             bgra: averaged.into_bgra(),
+            blurred,
         });
     }
     Ok(Image {
@@ -267,6 +272,7 @@ pub fn load(run: &Path, png_path: &Path) -> Result<Image, String> {
         first_row: ch - rows,
         scale,
         bgra,
+        blurred,
     })
 }
 
@@ -318,6 +324,7 @@ pub fn whole_1x(image: &Image) -> Option<Image> {
         first_row: 0,
         scale: 1,
         bgra,
+        blurred: frame.blurred_color(),
     })
 }
 

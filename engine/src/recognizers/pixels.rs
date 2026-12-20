@@ -2,6 +2,7 @@
 //! backing scale one pixel of each block, so a Retina frame is read where its blocks are rather
 //! than undone whole.
 
+use crate::color_blur;
 use crate::frame::Frame;
 use crate::glyph::Rect;
 use crate::unstretch;
@@ -44,6 +45,24 @@ impl<'a> Pixels<'a> {
             width: frame.width() / scale,
             height: frame.height() / scale,
             top: frame.first_row().saturating_sub(y0).div_ceil(scale),
+        })
+    }
+
+    /// Whether the frame came through a browser's screen share, whose color is blurred
+    /// ([`Frame::blurred_color`]).
+    pub(crate) fn blurred(&self) -> bool {
+        self.frame.blurred_color()
+    }
+
+    /// The brightness at (`x`, `y`), or `None` outside what the frame holds. Through a browser's
+    /// blur it's the brightness before the conversion clipped it
+    /// ([`color_blur::unclipped_brightness`]).
+    pub(crate) fn brightness(&self, x: i64, y: i64) -> Option<u8> {
+        let p = self.get(x, y)?;
+        Some(if self.blurred() {
+            color_blur::unclipped_brightness(p, |dx, dy| self.get(x + dx, y + dy))
+        } else {
+            color_blur::brightness(p)
         })
     }
 

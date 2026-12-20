@@ -104,6 +104,8 @@ pub struct Picture {
     bgra: Vec<u8>,
     /// What the frame it came from declared ([`Frame::source`]).
     source: u32,
+    /// Whether the frame it came from was blurred ([`Frame::blurred_color`]).
+    blurred: bool,
 }
 
 impl Picture {
@@ -117,11 +119,26 @@ impl Picture {
         )
         .expect("a picture's buffer fits its size")
         .with_source(self.source)
+        .with_blur_of(self.blurred)
     }
 
     /// The pixels of rows `first_row..height`, as [`Picture::frame`] reads them.
     pub fn into_bgra(self) -> Vec<u8> {
         self.bgra
+    }
+
+    /// New pixels for the rows `frame` holds, in its size and with what it declares (scale aside:
+    /// at 1x): `None` unless `bgra` is exactly those rows, tightly packed.
+    pub fn like(frame: &Frame, bgra: Vec<u8>) -> Option<Picture> {
+        let rows = (frame.height() - frame.first_row()) as usize;
+        (frame.scale() == 1 && bgra.len() == rows * frame.width() as usize * 4).then(|| Picture {
+            width: frame.width(),
+            height: frame.height(),
+            first_row: frame.first_row(),
+            bgra,
+            source: frame.source(),
+            blurred: frame.blurred_color(),
+        })
     }
 }
 
@@ -205,6 +222,7 @@ pub fn average(frame: &Frame) -> Option<Picture> {
         first_row,
         bgra,
         source: frame.source(),
+        blurred: frame.blurred_color(),
     })
 }
 
@@ -227,6 +245,7 @@ fn sample(frame: &Frame, (px, py): (u32, u32)) -> Picture {
         first_row,
         bgra,
         source: frame.source(),
+        blurred: frame.blurred_color(),
     }
 }
 
@@ -348,6 +367,7 @@ pub fn bottom_rows(frame: &Frame, rows: u32) -> Option<Picture> {
         first_row: source - rows as u32,
         bgra,
         source,
+        blurred: frame.blurred_color(),
     })
 }
 
@@ -404,6 +424,7 @@ pub fn bottom_right(frame: &Frame, rows: u32, columns: u32) -> Option<Picture> {
         first_row: source - rows as u32,
         bgra,
         source,
+        blurred: frame.blurred_color(),
     })
 }
 
@@ -442,6 +463,7 @@ pub fn top_left(frame: &Frame, rows: u32, columns: u32) -> Option<Picture> {
         first_row: 0,
         bgra,
         source,
+        blurred: frame.blurred_color(),
     })
 }
 

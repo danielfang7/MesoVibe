@@ -18,6 +18,11 @@ use crate::unstretch::NATIVE_HEIGHT;
 /// Above the game's own picture size, a game area is a smaller picture the game scaled up to fill
 /// it, 768 lines tall unless the frame declares another height ([`Frame::with_source`]): Full
 /// Screen scales the size the player chose, 720 lines at 1280x720.
+///
+/// A frame from a browser's screen share declares its color blurred ([`Frame::with_blurred_color`]):
+/// the share is video, which keeps each pixel's brightness but stores color once per 2x2 block,
+/// so thin text and edges take on their neighbours' color. Readers then tell ink from background
+/// by brightness ([`crate::color_blur`]) where they would test exact colors.
 #[derive(Debug, Clone, Copy)]
 pub struct Frame<'a> {
     width: u32,
@@ -30,6 +35,8 @@ pub struct Frame<'a> {
     scale: u32,
     /// How many lines tall the picture is that the game scales up to fill a taller game area.
     source: u32,
+    /// Came through a browser's screen share: brightness exact, color shared by 2x2 blocks.
+    blurred: bool,
 }
 
 impl<'a> Frame<'a> {
@@ -65,6 +72,7 @@ impl<'a> Frame<'a> {
             bgra,
             scale: 1,
             source: NATIVE_HEIGHT,
+            blurred: false,
         })
     }
 
@@ -93,6 +101,29 @@ impl<'a> Frame<'a> {
     /// unless the frame declared another height.
     pub fn source(&self) -> u32 {
         self.source
+    }
+
+    /// The same pixels, declared as coming through a browser's screen share, whose color is
+    /// blurred: each pixel's brightness is exact, its color is shared with its 2x2 block.
+    pub fn with_blurred_color(self) -> Self {
+        Frame {
+            blurred: true,
+            ..self
+        }
+    }
+
+    /// The same pixels, declared blurred when `blurred`: what a frame made from this one's pixels
+    /// keeps.
+    pub fn with_blur_of(self, blurred: bool) -> Self {
+        Frame {
+            blurred: self.blurred || blurred,
+            ..self
+        }
+    }
+
+    /// Whether the frame came through a browser's screen share ([`Frame::with_blurred_color`]).
+    pub fn blurred_color(&self) -> bool {
+        self.blurred
     }
 
     /// The same frame holding only its bottom `rows` rows (or all it holds, if fewer).
@@ -138,7 +169,7 @@ impl<'a> Frame<'a> {
             self.bgra.get(skip..)?,
         )?
         .with_scale(self.scale)
-        .map(|frame| frame.with_source(self.source))
+        .map(|frame| frame.with_source(self.source).with_blur_of(self.blurred))
     }
 
     /// The `width` x `height` rectangle whose top-left pixel is (`left`, `top`), as a frame of its
@@ -162,6 +193,7 @@ impl<'a> Frame<'a> {
             self.stride,
             self.bgra.get(skip..)?,
         )
+        .map(|frame| frame.with_blur_of(self.blurred))
     }
 
     pub fn width(&self) -> u32 {
@@ -214,6 +246,36 @@ impl<'a> Frame<'a> {
 #[cfg(test)]
 mod tests {
     use super::Frame;
+
+    // A browser share's blurred color stays declared on every frame made from it: its bottom rows,
+    // a corner, a rectangle, the frame without some rows, and a 1x picture of it. Fails if a reader
+    // is handed part of a share as exact color and tests colors the blur changed.
+    #[test]
+    fn a_blurred_frame_stays_blurred_in_every_part_of_it() {
+        let bgra = vec![0u8; 8 * 8 * 4];
+        let exact = Frame::new(8, 8, 32, &bgra).unwrap();
+        let frame = exact.with_blurred_color();
+        assert!(frame.bottom_rows(4).blurred_color());
+        assert!(frame.top_left(4, 4).unwrap().blurred_color());
+        assert!(frame.within(2, 2, 4, 4).unwrap().blurred_color());
+        assert!(frame.without_rows(2, 2).unwrap().blurred_color());
+        assert!(!exact.within(2, 2, 4, 4).unwrap().blurred_color());
+        let picture = crate::unstretch::Picture::like(&frame, bgra.clone()).unwrap();
+        assert!(picture.frame().blurred_color());
+        let retina = exact.with_scale(2).unwrap().with_blurred_color();
+        assert!(
+            crate::unstretch::average(&retina)
+                .unwrap()
+                .frame()
+                .blurred_color()
+        );
+        assert!(
+            !crate::unstretch::average(&exact.with_scale(2).unwrap())
+                .unwrap()
+                .frame()
+                .blurred_color()
+        );
+    }
 
     #[test]
     fn rejects_buffers_too_short_for_the_size() {

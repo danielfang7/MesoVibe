@@ -667,6 +667,7 @@ mod tests {
             bgra,
             scale: 2,
             fresh: true,
+            blurred: false,
         };
         let png = snapshot(&grab).expect("a PNG");
         assert!(png.starts_with("data:image/png;base64,iVBOR"), "{png}");

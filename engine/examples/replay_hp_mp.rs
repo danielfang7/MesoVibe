@@ -64,6 +64,7 @@ impl Backend for Recording {
             bgra: image.bgra[skip..].to_vec(),
             scale: image.scale,
             fresh: true,
+            blurred: image.blurred,
         })
     }
 

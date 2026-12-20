@@ -84,6 +84,9 @@ pub struct Grab {
     /// False when no new frame arrived since the last grab, so this is the previous image. A
     /// new frame can show the same pixels: the game drew, and the rows didn't change.
     pub fresh: bool,
+    /// The pixels came through a browser's screen share, whose color is blurred
+    /// ([`Frame::with_blurred_color`]). The app's own capture never sets it.
+    pub blurred: bool,
 }
 
 impl Grab {
@@ -98,6 +101,7 @@ impl Grab {
             &self.bgra,
         )?
         .with_scale(self.scale)
+        .map(|frame| frame.with_blur_of(self.blurred))
     }
 }
 
