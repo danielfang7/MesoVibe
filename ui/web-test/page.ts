@@ -141,6 +141,7 @@ function render() {
     ["Frame", s?.frame ? `${s.frame.format ?? "?"} ${s.frame.width}x${s.frame.height}` : "–"],
     ["Frame colors", s?.frame ? JSON.stringify(s.frame.colorSpace) : "–"],
     ["Copy into BGRA", s?.conversion ?? "–"],
+    ["Colors", tick?.exact_color == null ? "–" : tick.exact_color ? "exact: each game pixel its own color" : "shared across game pixels: read as blurred"],
     ["Game area", tick?.window ? `${tick.window.width}x${tick.window.height} ${(tick.area?.scale ?? 1) > 1 ? `at ${tick.area!.scale}x, each block averaged` : "at 1x"}, at (${tick.area?.left ?? "?"}, ${tick.area?.top ?? "?"})${tick.window.minimized ? ", looking again" : ""}` : "not found yet"],
     ["Found after", s?.locatedAfterMs == null ? "–" : `${(s.locatedAfterMs / 1000).toFixed(2)} s`],
     ["Found again after a size change", s?.relocatedAfterMs == null ? "–" : `${(s.relocatedAfterMs / 1000).toFixed(2)} s`],
@@ -216,7 +217,7 @@ demoButton.addEventListener("click", () => {
 });
 stopButton.addEventListener("click", stop);
 recordButton.addEventListener("click", record);
-method.addEventListener("change", () => send({ type: "method", method: method.value as "copyTo" | "canvas" }));
+method.addEventListener("change", () => send({ type: "method", method: method.value as "planes" | "copyTo" | "canvas" }));
 if (!navigator.mediaDevices?.getDisplayMedia) {
   shareButton.disabled = true;
   show("This browser can't share a window.");

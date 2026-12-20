@@ -7,11 +7,14 @@
 //! memory ([`Engine::buffer`]) and the engine reads them, exactly as the app does.
 //!
 //! One difference: a browser hands the shared window over as video, which keeps each pixel's
-//! brightness but stores color at half size, so a pixel's color runs into its neighbors'. On a
-//! Retina Mac, where every game pixel is a 2x2 block, no block is then one color, and the app's
-//! exact Retina reading would find nothing. So the copied rows are read with each block averaged
-//! into one game pixel ([`unstretch::average`]), and the engine sees a plain picture at the game's
-//! own size.
+//! brightness but stores one color per 2x2 block of pixels. Asked for BGRA, a browser may blend
+//! each pixel's color with the neighboring blocks' (Chrome does on a Mac), so the page copies the
+//! video's planes as they are and the engine converts them ([`yuv`]), each pixel taking its own
+//! block's color. On a Retina Mac, where every game pixel is one block, the colors come back as the
+//! game drew them. At 1x a block spans four game pixels, so their color is shared, and the readers
+//! read such pictures as blurred ([`Color`]). The copied rows of a Retina picture are read with
+//! each block averaged into one game pixel ([`unstretch::average`]), so the engine sees a plain
+//! picture at the game's own size.
 //!
 //! Like the app, this only ever reads pixels the player chose to share: it sends no input to the
 //! game, reads no game memory or files, and touches no network traffic (see Fair play in
@@ -29,6 +32,7 @@ use wasm_bindgen::prelude::wasm_bindgen;
 
 #[cfg(any(test, feature = "demo"))]
 pub mod demo;
+pub mod yuv;
 
 /// While the game area isn't found, how many pictures pass between looks: about once a second at
 /// four pictures a second, since a look that finds nothing costs a few hundred HUD checks.
@@ -54,12 +58,36 @@ impl Rect {
     }
 }
 
+/// How the copied picture's colors were made, which says whether the readers can trust each game
+/// pixel's color or must read it as blurred.
+#[wasm_bindgen]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Color {
+    /// The browser converted video to BGRA: one color per 2x2 block, perhaps blended with the
+    /// neighboring blocks' (Chrome does on a Mac). Always read as blurred.
+    #[default]
+    Blended = 0,
+    /// Each pixel's own: a frame straight from the share that the browser held as red, green and
+    /// blue. (A frame drawn from a video element may hold blended color in the same format.)
+    Pixels = 1,
+    /// Converted here from the video's planes ([`Share::set_planes`]): one color per 2x2 block, the
+    /// blocks starting at even coordinates. Exact where each game pixel covers whole blocks (a
+    /// Retina picture at even offsets), else read as blurred.
+    Blocks = 2,
+}
+
 /// The capture backend over a shared window: the pixels the page copied of its picture, and the
 /// game area found in it.
 #[derive(Debug, Default)]
 pub struct Share {
     /// The copied pixels: the rows of `rect`, `rect.width * 4` bytes each, as BGRA.
     picture: Vec<u8>,
+    /// How the copied pixels' colors were made.
+    color: Color,
+    /// The video planes the page copies into before they're converted into `picture`, and the
+    /// format, matrix and size they were made room for.
+    planes: Vec<u8>,
+    planes_of: Option<(yuv::Format, yuv::Matrix, u32, u32)>,
     /// The whole shared picture's size: `None` with no share.
     size: Option<(u32, u32)>,
     /// What part of the picture `picture` holds.
@@ -82,6 +110,7 @@ impl Share {
         *self = Share {
             id: self.id + 1,
             picture: std::mem::take(&mut self.picture),
+            planes: std::mem::take(&mut self.planes),
             ..Share::default()
         };
     }
@@ -105,7 +134,8 @@ impl Share {
     /// the game area once it's found, else the whole picture to look for it in. The part starts at
     /// even coordinates, a column or row early when the area doesn't: a browser won't copy a frame
     /// stored as 4:2:0 video (NV12, I420) from an odd one, and the area sits at odd ones under a
-    /// one-pixel border. The grab skips what's left of and above the area.
+    /// one-pixel border. It ends at even ones too where the picture has room, so each 2x2 block of
+    /// color is copied whole. The grab skips what's around the area.
     pub fn copy_rect(&self, size: (u32, u32), rows: Option<u32>) -> Rect {
         let found = self.area.filter(|&(_, at)| at == size);
         match (found, rows) {
@@ -114,11 +144,12 @@ impl Share {
                 let rows = unstretch::scaled_rows(rows, area.scale).min(height);
                 let (right, bottom) = (area.left + area.width * area.scale, area.top + height);
                 let (x, y) = (area.left & !1, (bottom - rows) & !1);
+                let even = |end: u32, edge: u32| (end + (end & 1)).min(edge);
                 Rect {
                     x,
                     y,
-                    width: right - x,
-                    height: bottom - y,
+                    width: even(right, size.0) - x,
+                    height: even(bottom, size.1) - y,
                 }
             }
             _ => Rect::whole(size),
@@ -128,17 +159,60 @@ impl Share {
     /// Room for `len` bytes of copied picture. What was copied before is gone until the page says
     /// what it copied this time ([`Share::set_picture`]): a copy that fails leaves nothing to read.
     pub fn buffer(&mut self, len: usize) -> &mut [u8] {
-        self.rect = Rect::default();
-        self.fresh = false;
+        self.forget_copy();
         self.picture.resize(len, 0);
         &mut self.picture
     }
 
-    /// The page copied `rect` of a `size` picture into the buffer; `fresh` is false when the share
-    /// brought no new picture since the last copy. Looks for the game area when it isn't found
-    /// (and the copy holds the whole picture). False when the buffer is too short for `rect`, and
-    /// then nothing is kept.
-    pub fn set_picture(&mut self, size: (u32, u32), rect: Rect, fresh: bool) -> bool {
+    fn forget_copy(&mut self) {
+        self.rect = Rect::default();
+        self.fresh = false;
+        self.planes_of = None;
+    }
+
+    /// Room for a `width` x `height` part of a picture held as `format` video with colors made by
+    /// `matrix`, and where each plane goes in it. What was copied before is gone, as with
+    /// [`Share::buffer`].
+    pub fn planes(
+        &mut self,
+        format: yuv::Format,
+        matrix: yuv::Matrix,
+        width: u32,
+        height: u32,
+    ) -> (&mut [u8], Vec<yuv::Plane>) {
+        self.forget_copy();
+        let (layout, len) = format.layout(width, height);
+        self.planes.resize(len, 0);
+        self.planes_of = Some((format, matrix, width, height));
+        (&mut self.planes, layout)
+    }
+
+    /// The page copied `rect` of a `size` picture into the planes ([`Share::planes`]): converts
+    /// them to BGRA and takes them as [`Share::set_picture`] does. False when the planes were made
+    /// room for at another size, or for nothing.
+    pub fn set_planes(&mut self, size: (u32, u32), rect: Rect, fresh: bool) -> bool {
+        let Some((format, matrix, width, height)) = self.planes_of.take() else {
+            return false;
+        };
+        if (width, height) != (rect.width, rect.height) {
+            return false;
+        }
+        self.picture.resize(width as usize * height as usize * 4, 0);
+        yuv::to_bgra(
+            format,
+            matrix,
+            width,
+            height,
+            &self.planes,
+            &mut self.picture,
+        ) && self.set_picture(size, rect, fresh, Color::Blocks)
+    }
+
+    /// The page copied `rect` of a `size` picture into the buffer, its colors made as `color`
+    /// says; `fresh` is false when the share brought no new picture since the last copy. Looks
+    /// for the game area when it isn't found (and the copy holds the whole picture). False when the
+    /// buffer is too short for `rect`, and then nothing is kept.
+    pub fn set_picture(&mut self, size: (u32, u32), rect: Rect, fresh: bool, color: Color) -> bool {
         let inside = rect.x.checked_add(rect.width).is_some_and(|r| r <= size.0)
             && rect.y.checked_add(rect.height).is_some_and(|b| b <= size.1);
         let bytes = rect.width as usize * rect.height as usize * 4;
@@ -147,6 +221,7 @@ impl Share {
         }
         self.size = Some(size);
         self.rect = rect;
+        self.color = color;
         self.fresh |= fresh;
         if self.area.is_some_and(|(_, at)| at != size) {
             self.area = None;
@@ -162,6 +237,21 @@ impl Share {
             self.since_look += 1;
         }
         true
+    }
+
+    /// Whether the readers must read `area`'s colors as blurred: unless each game pixel has its own
+    /// color, which it does when the browser held every pixel's, or when the engine converted the
+    /// video and each game pixel covers whole 2x2 blocks of it.
+    pub fn blurred(&self, area: Area) -> bool {
+        match self.color {
+            Color::Pixels => false,
+            Color::Blocks => {
+                !(area.scale.is_multiple_of(2)
+                    && area.left.is_multiple_of(2)
+                    && area.top.is_multiple_of(2))
+            }
+            Color::Blended => true,
+        }
     }
 
     /// The copied part of the picture as a frame of the whole picture's size.
@@ -249,6 +339,7 @@ impl Backend for Share {
                 }
             }
         }
+        let blurred = self.blurred(area);
         if area.scale == 1 {
             return Ok(Grab {
                 width,
@@ -257,7 +348,7 @@ impl Backend for Share {
                 bgra,
                 scale: 1,
                 fresh: fresh && first_row <= wanted,
-                blurred: true,
+                blurred,
             });
         }
         let averaged = Frame::bottom(width, height, first_row, row, &bgra)
@@ -274,7 +365,7 @@ impl Backend for Share {
             bgra,
             scale: 1,
             fresh: fresh && first_row <= area.height - rows.min(area.height),
-            blurred: true,
+            blurred,
         })
     }
 
@@ -345,8 +436,8 @@ impl Engine {
     }
 
     /// The page copied `[x, y, rect_width, rect_height]` of a `width` x `height` picture into the
-    /// buffer, as BGRA; `fresh` is false when it's the same picture as last time. False when the
-    /// buffer is too short for it.
+    /// buffer, as BGRA with colors made as `color` says; `fresh` is false when it's the same picture
+    /// as last time. False when the buffer is too short for it.
     #[allow(clippy::too_many_arguments)]
     pub fn set_picture(
         &mut self,
@@ -357,24 +448,72 @@ impl Engine {
         rect_width: u32,
         rect_height: u32,
         fresh: bool,
+        color: Color,
     ) -> bool {
-        let rect = Rect {
-            x,
-            y,
-            width: rect_width,
-            height: rect_height,
-        };
+        let rect = rect(x, y, rect_width, rect_height);
         self.runner
             .backend_mut()
-            .set_picture((width, height), rect, fresh)
+            .set_picture((width, height), rect, fresh, color)
+    }
+
+    /// Room for a `width` x `height` part of a picture the browser holds as `format` video
+    /// (`VideoFrame.format`) in `color_space` (`VideoFrame.colorSpace.toJSON()`, as JSON), as
+    /// `[at, len, offset, stride, offset, stride, ...]`: where the room is in this module's
+    /// memory, how long it is, and where each plane goes in it, for `VideoFrame.copyTo`'s layout.
+    /// Valid until the next call into the module. Empty when the engine doesn't convert that
+    /// format or color space ([`yuv::Matrix::of_color_space`]): copy BGRA into [`Engine::buffer`]
+    /// instead.
+    pub fn planes_buffer(
+        &mut self,
+        format: &str,
+        color_space: &str,
+        width: u32,
+        height: u32,
+    ) -> Vec<u32> {
+        let (Some(format), Some(matrix)) = (yuv::Format::parse(format), matrix_of(color_space))
+        else {
+            return Vec::new();
+        };
+        let (room, layout) = self
+            .runner
+            .backend_mut()
+            .planes(format, matrix, width, height);
+        let mut plan = vec![room.as_mut_ptr() as u32, room.len() as u32];
+        plan.extend(
+            layout
+                .iter()
+                .flat_map(|p| [p.offset as u32, p.stride as u32]),
+        );
+        plan
+    }
+
+    /// The page copied `[x, y, rect_width, rect_height]` of a `width` x `height` picture into the
+    /// planes buffer ([`Engine::planes_buffer`]); the engine converts them, each pixel taking its
+    /// own 2x2 block's color. As [`Engine::set_picture`] otherwise.
+    #[allow(clippy::too_many_arguments)]
+    pub fn set_planes(
+        &mut self,
+        width: u32,
+        height: u32,
+        x: u32,
+        y: u32,
+        rect_width: u32,
+        rect_height: u32,
+        fresh: bool,
+    ) -> bool {
+        let rect = rect(x, y, rect_width, rect_height);
+        self.runner
+            .backend_mut()
+            .set_planes((width, height), rect, fresh)
     }
 
     /// One tick at `now_ms` on the page's steady clock (`performance.now()`), as JSON: the capture
     /// state, the window, the game area found, the EXP bar and the events.
     pub fn tick(&mut self, now_ms: f64) -> String {
         let tick = self.runner.tick(now_ms.max(0.0) as u64);
-        let area = self.runner.backend_mut().area();
-        report(&tick, area).to_string()
+        let share = self.runner.backend_mut();
+        let area = share.area();
+        report(&tick, area, area.map(|a| !share.blurred(a))).to_string()
     }
 
     /// The player pressed Retry after capture was blocked.
@@ -383,14 +522,72 @@ impl Engine {
     }
 }
 
+/// How to convert video in `color_space`, `VideoFrame.colorSpace.toJSON()` as JSON, when the
+/// engine converts it.
+fn matrix_of(color_space: &str) -> Option<yuv::Matrix> {
+    let space: Value = serde_json::from_str(color_space).ok()?;
+    let text = |key: &str| space[key].as_str();
+    yuv::Matrix::of_color_space(
+        text("primaries")?,
+        text("transfer")?,
+        text("matrix")?,
+        space["fullRange"].as_bool()?,
+    )
+}
+
+fn rect(x: u32, y: u32, width: u32, height: u32) -> Rect {
+    Rect {
+        x,
+        y,
+        width,
+        height,
+    }
+}
+
+/// Where each plane of a whole `width` x `height` picture held as `format` video goes in one buffer,
+/// as `[len, offset, stride, offset, stride, ...]`, for the page to copy a picture it records. Empty
+/// for a format not converted here.
+#[wasm_bindgen]
+pub fn planes_layout(format: &str, width: u32, height: u32) -> Vec<u32> {
+    let Some(format) = yuv::Format::parse(format) else {
+        return Vec::new();
+    };
+    let (layout, len) = format.layout(width, height);
+    let mut plan = vec![len as u32];
+    plan.extend(
+        layout
+            .iter()
+            .flat_map(|p| [p.offset as u32, p.stride as u32]),
+    );
+    plan
+}
+
+/// A whole picture's planes, copied as [`planes_layout`] says, as BGRA, converted as the engine
+/// converts what it reads: for the page to record. Nothing for a format or color space not
+/// converted here, or planes too short.
+#[wasm_bindgen]
+pub fn planes_to_bgra(
+    format: &str,
+    color_space: &str,
+    width: u32,
+    height: u32,
+    planes: &[u8],
+) -> Option<Vec<u8>> {
+    let format = yuv::Format::parse(format)?;
+    let matrix = matrix_of(color_space)?;
+    let mut bgra = vec![0; width as usize * height as usize * 4];
+    yuv::to_bgra(format, matrix, width, height, planes, &mut bgra).then_some(bgra)
+}
+
 /// The message of the panic that stopped an instance, if one did.
 #[wasm_bindgen]
 pub fn panic_message() -> Option<String> {
     PANICKED.lock().ok().and_then(|message| message.clone())
 }
 
-/// A tick as the page reads it.
-fn report(tick: &Tick, area: Option<Area>) -> Value {
+/// A tick as the page reads it. `exact_color` says whether the readers trust each game pixel's
+/// color (`None` with no area found).
+fn report(tick: &Tick, area: Option<Area>, exact_color: Option<bool>) -> Value {
     json!({
         "state": format!("{:?}", tick.state),
         "window": tick.window.map(|w| json!({
@@ -400,6 +597,7 @@ fn report(tick: &Tick, area: Option<Area>) -> Value {
             "minimized": w.minimized,
         })),
         "area": area.map(|a| json!({"left": a.left, "top": a.top, "scale": a.scale})),
+        "exact_color": exact_color,
         "exp": tick.exp.as_ref().map(|reading| match reading {
             Ok(r) => json!({
                 "level": r.level,

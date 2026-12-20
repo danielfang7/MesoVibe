@@ -13,7 +13,9 @@
 //!
 //! Runs the browser test page recorded on a Retina Mac are read as the browser reads them: each
 //! 2x2 block averaged into one game pixel, at the game's own size. A browser shares the window as
-//! video, which runs a pixel's color into its neighbors', so no block is one color.
+//! video, which stores one color per 2x2 block of pixels. A run's meta.json says whether the
+//! readers trusted each game pixel's color (`"blurred": false`, the engine converted the video
+//! itself on a Retina Mac); runs that don't say were read as blurred.
 
 use std::fs::File;
 use std::io::BufReader;
@@ -34,7 +36,8 @@ pub struct Image {
     pub first_row: u32,
     pub scale: u32,
     pub bgra: Vec<u8>,
-    /// Recorded through a browser's screen share (the test page), whose color is blurred.
+    /// Recorded through a browser's screen share (the test page) with color shared across game
+    /// pixels, so the readers read it as blurred.
     pub blurred: bool,
 }
 
@@ -251,8 +254,9 @@ pub fn load(run: &Path, png_path: &Path) -> Result<Image, String> {
             out[x * 4..x * 4 + 4].copy_from_slice(&[b, g, r, alpha]);
         }
     }
-    let blurred = meta["tool"].as_str() == Some("browser-test");
-    if blurred && scale > 1 {
+    let browser = meta["tool"].as_str() == Some("browser-test");
+    let blurred = browser && meta["blurred"].as_bool().unwrap_or(true);
+    if browser && scale > 1 {
         let averaged = Frame::bottom(cw, ch, ch - rows, cw as usize * 4, &bgra)
             .and_then(|f| f.with_scale(scale))
             .and_then(|f| unstretch::average(&f))

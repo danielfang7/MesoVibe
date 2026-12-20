@@ -7,6 +7,8 @@ export interface TickReport {
   window: { width: number; height: number; scale: number; minimized: boolean } | null;
   /** Where the game area is in the shared picture, in its pixels, and its pixels per game pixel. */
   area: { left: number; top: number; scale: number } | null;
+  /** Whether the readers trust each game pixel's color, or read it as blurred; null with no area. */
+  exact_color: boolean | null;
   exp:
     | { level: number | null; exp: number | null; pct_hundredths: number; confirmed: boolean }
     | { unreadable: string }
@@ -25,9 +27,9 @@ export interface Spread {
 
 export interface Stats {
   tick: TickReport | null;
-  method: "copyTo" | "canvas";
+  method: "planes" | "copyTo" | "canvas";
   frame: { format: string | null; width: number; height: number; colorSpace: unknown } | null;
-  /** How the copy got BGRA: converted by copyTo, copied as it was, swapped from RGBA, or drawn on a canvas. */
+  /** How the copy got to BGRA: the engine converting the video's planes, copyTo converting, copied as it was, swapped from RGBA, or drawn on a canvas. */
   conversion: string | null;
   /** From the share's start to the game area found. */
   locatedAfterMs: number | null;
@@ -46,7 +48,7 @@ export type ToWorker =
   | { type: "start"; source: "frames" | "demo" }
   | { type: "frame"; frame: VideoFrame }
   | { type: "end" }
-  | { type: "method"; method: "copyTo" | "canvas" }
+  | { type: "method"; method: "planes" | "copyTo" | "canvas" }
   | { type: "record"; folder: FileSystemDirectoryHandle | null; label: string };
 
 export type FromWorker =

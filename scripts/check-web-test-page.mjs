@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 // Checks the hosted build of the browser test page before CI publishes it: serves the built folder
 // from a subfolder, as GitHub Pages does, and plays the page's demo in headless Chrome until the
-// engine finds the game area and reads EXP. A wrong asset path, a worker or engine module that
-// doesn't load, or an engine that no longer reads the demo fails it here instead of on a tester's
-// computer.
+// engine finds the game area, reads EXP, and reads the colors as exact. The demo shares a Retina
+// window as NV12 video, so this runs the copy of a frame's video planes into the engine and its
+// conversion there in a real browser. A wrong asset path, a worker or engine module that doesn't
+// load, a planes layout Chrome refuses, or an engine that no longer reads the demo fails it here
+// instead of on a tester's computer.
 //
 // Usage: node scripts/check-web-test-page.mjs ui/dist-web-test
 
@@ -46,12 +48,12 @@ try {
   await page.until(`document.querySelector("#demo")`, "the page");
   if (!(await page.click("Demo (no game)"))) throw new Error("the page has no demo button");
   const text = await page.until(
-    `(() => { const t = document.body.innerText; return /Game area\\s+\\d+x\\d+/.test(t) && /EXP\\s+Lv \\d+/.test(t) && t; })()`,
-    "the demo to find the game area and read EXP",
+    `(() => { const t = document.body.innerText; return /Game area\\s+\\d+x\\d+/.test(t) && /EXP\\s+Lv \\d+/.test(t) && /Colors\\s+exact/.test(t) && t; })()`,
+    "the demo to find the game area, read EXP and read the colors as exact",
     60_000,
   );
   for (const line of text.split("\n")) {
-    if (/^(Built from|Local build|Game area|Found after|EXP)/.test(line)) console.log(line);
+    if (/^(Built from|Local build|Copy into BGRA|Colors|Game area|Found after|EXP)/.test(line)) console.log(line);
   }
 } finally {
   await browser.close();

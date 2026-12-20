@@ -1,6 +1,15 @@
 use super::*;
 use mesovibe_engine::recognizers::exp_bar::test_support::GRIND;
 
+/// How the page copies a picture into the engine.
+#[derive(Debug, Clone, Copy)]
+enum Via {
+    /// As BGRA, its colors made as the color says.
+    Bgra(Color),
+    /// As the video's planes, held in this format with colors made by this matrix (video range).
+    Planes(yuv::Format, &'static str),
+}
+
 /// A shared window the tests play: a game area under a title bar, with borders.
 struct Shared {
     size: (u32, u32),
@@ -12,6 +21,7 @@ struct Shared {
     /// Each doubled block's pixels a level above and below the game pixel's, as a browser shares a
     /// Retina window: video runs a pixel's color into its neighbors', so no block is one color.
     blurred: bool,
+    via: Via,
 }
 
 impl Shared {
@@ -23,6 +33,7 @@ impl Shared {
             hud: true,
             scale: 1,
             blurred: false,
+            via: Via::Bgra(Color::Pixels),
         }
     }
 
@@ -66,16 +77,69 @@ impl Shared {
             width: w,
             height: h,
         };
-        let buffer = engine.runner.backend_mut().buffer((w * h * 4) as usize);
-        for row in 0..h {
-            let from = (((y + row) * width + x) * 4) as usize;
-            let to = (row * w * 4) as usize;
-            buffer[to..to + (w * 4) as usize]
-                .copy_from_slice(&picture[from..from + (w * 4) as usize]);
+        match self.via {
+            Via::Bgra(color) => {
+                let buffer = engine.runner.backend_mut().buffer((w * h * 4) as usize);
+                for row in 0..h {
+                    let from = (((y + row) * width + x) * 4) as usize;
+                    let to = (row * w * 4) as usize;
+                    buffer[to..to + (w * 4) as usize]
+                        .copy_from_slice(&picture[from..from + (w * 4) as usize]);
+                }
+                assert!(engine.set_picture(width, height, x, y, w, h, true, color));
+            }
+            Via::Planes(format, matrix) => {
+                let name = match format {
+                    yuv::Format::Nv12 => "NV12",
+                    yuv::Format::I420 => "I420",
+                };
+                let space = json!({
+                    "primaries": matrix,
+                    "transfer": matrix,
+                    "matrix": matrix,
+                    "fullRange": false,
+                });
+                let plan = engine.planes_buffer(name, &space.to_string(), w, h);
+                assert!(!plan.is_empty(), "the engine converts {name} {matrix}");
+                let video = yuv::Matrix::parse(matrix, false).unwrap();
+                let whole = yuv::from_bgra(format, video, width, height, &picture);
+                let (room, layout) = engine.runner.backend_mut().planes(format, video, w, h);
+                crop(format, (width, height), &whole, rect, room, &layout);
+                assert!(engine.set_planes(width, height, x, y, w, h, true));
+            }
         }
-        assert!(engine.set_picture(width, height, x, y, w, h, true));
         let now = step as f64 * 250.0;
         (serde_json::from_str(&engine.tick(now)).unwrap(), rect)
+    }
+}
+
+/// Copies `rect` of a `width` x `height` picture's planes, laid out whole, into `room` laid out as
+/// `layout`, as `VideoFrame.copyTo` copies a part of a frame. `rect` starts at even coordinates.
+fn crop(
+    format: yuv::Format,
+    (width, height): (u32, u32),
+    whole: &[u8],
+    rect: Rect,
+    room: &mut [u8],
+    layout: &[yuv::Plane],
+) {
+    let (from, _) = format.layout(width, height);
+    for (plane, (from, to)) in from.iter().zip(layout).enumerate() {
+        // Brightness has a byte per pixel; color a byte (I420) or two (NV12) per 2x2 block.
+        let (bytes, per) = match (plane, format) {
+            (0, _) => (1, 1),
+            (_, yuv::Format::Nv12) => (2, 2),
+            (_, yuv::Format::I420) => (1, 2),
+        };
+        let across = (rect.width.div_ceil(per) * bytes) as usize;
+        for row in 0..rect.height.div_ceil(per) as usize {
+            let start = from.offset
+                + (rect.y / per) as usize * from.stride
+                + row * from.stride
+                + (rect.x / per * bytes) as usize;
+            let into = to.offset + row * to.stride;
+            room[into..into + across].copy_from_slice(&whole[start..start + across]);
+        }
     }
 }
 
@@ -95,6 +159,10 @@ fn reads_a_confirmed_exp_through_a_shared_window() {
         assert!(
             rect.x % 2 == 0 && rect.y % 2 == 0,
             "copied from even coordinates: {rect:?}"
+        );
+        assert!(
+            rect.width % 2 == 0 && rect.height % 2 == 0,
+            "to even ones, so color blocks are copied whole: {rect:?}"
         );
         strips += usize::from(rect.height < 31 + 768 + 1);
         last = tick;
@@ -184,7 +252,12 @@ fn a_grab_for_rows_not_copied_is_stale_not_an_error() {
     share.start();
     let (width, height, picture) = demo::window(0, true, (1366, 768), 31, 1);
     share.buffer(picture.len()).copy_from_slice(&picture);
-    assert!(share.set_picture((width, height), Rect::whole((width, height)), true));
+    assert!(share.set_picture(
+        (width, height),
+        Rect::whole((width, height)),
+        true,
+        Color::Pixels
+    ));
     let window = share
         .find()
         .expect("the area is found in the whole picture");
@@ -201,7 +274,7 @@ fn a_grab_for_rows_not_copied_is_stale_not_an_error() {
         copied.extend_from_slice(&picture[from..from + (strip.width * 4) as usize]);
     }
     share.buffer(bytes).copy_from_slice(&copied);
-    assert!(share.set_picture((width, height), strip, true));
+    assert!(share.set_picture((width, height), strip, true, Color::Pixels));
     let grab = share.grab(&window, 768).expect("not an error");
     assert!(!grab.fresh);
     assert_eq!((grab.first_row, grab.height), (768 - 50, 768));
@@ -219,6 +292,7 @@ fn reads_a_retina_window_through_doubled_strips() {
     engine.start_share();
     let mut shared = Shared::new((1366, 768));
     (shared.title, shared.border, shared.scale, shared.blurred) = (28, 0, 2, true);
+    shared.via = Via::Bgra(Color::Blended);
     let mut last = Value::Null;
     let mut strips = 0;
     for step in 0..GRIND.len() * 2 {
@@ -265,7 +339,12 @@ fn found_share() -> (Share, GameWindow, (u32, u32, Vec<u8>)) {
     share.start();
     let (width, height, picture) = demo::window(0, true, (1366, 768), 31, 1);
     share.buffer(picture.len()).copy_from_slice(&picture);
-    assert!(share.set_picture((width, height), Rect::whole((width, height)), true));
+    assert!(share.set_picture(
+        (width, height),
+        Rect::whole((width, height)),
+        true,
+        Color::Pixels
+    ));
     let window = share
         .find()
         .expect("the area is found in the whole picture");
@@ -297,7 +376,7 @@ fn a_copy_that_failed_or_misses_the_area_reads_nothing() {
         copied.extend_from_slice(&picture[from..from + (narrow.width * 4) as usize]);
     }
     share.buffer(copied.len()).copy_from_slice(&copied);
-    assert!(share.set_picture((width, height), narrow, true));
+    assert!(share.set_picture((width, height), narrow, true, Color::Pixels));
     let grab = share.grab(&window, 60).expect("not an error");
     assert!(!grab.fresh);
     assert_eq!(grab.first_row, grab.height, "no rows");
@@ -317,12 +396,168 @@ fn a_copy_that_does_not_fit_is_refused() {
         height: 1,
     };
     assert!(
-        !share.set_picture((200, 100), outside, true),
+        !share.set_picture((200, 100), outside, true, Color::Pixels),
         "past the right edge"
     );
     assert!(
-        !share.set_picture((200, 100), Rect::whole((200, 100)), true),
+        !share.set_picture((200, 100), Rect::whole((200, 100)), true, Color::Pixels),
         "buffer too short"
     );
     assert!(share.find().is_none());
+}
+
+// A Retina Mac shares its window as video, every game pixel one 2x2 block of it at even offsets
+// under the 56-pixel title bar. Copied as the video's planes and converted here, each game pixel
+// gets its own color back, so the engine reads the area as exact, as the app reads a Retina
+// capture. Fails if a plane is copied or converted wrong, or the colors are still read as blurred.
+#[test]
+fn a_retina_share_copied_as_planes_reads_exact_colors() {
+    let mut engine = Engine::new();
+    engine.start_share();
+    let mut shared = Shared::new((1366, 768));
+    (shared.title, shared.border, shared.scale) = (28, 0, 2);
+    shared.via = Via::Planes(yuv::Format::Nv12, "bt709");
+    let steps = GRIND.len() * 2;
+    let mut last = Value::Null;
+    for step in 0..steps {
+        last = shared.tick(&mut engine, step).0;
+        assert_eq!(last["error"], Value::Null, "tick {step}: {last}");
+    }
+    assert_eq!(last["area"], json!({"left": 0, "top": 56, "scale": 2}));
+    assert_eq!(last["exact_color"], true, "{last}");
+    assert_eq!(last["exp"]["confirmed"], true, "{last}");
+
+    let share = engine.runner.backend_mut();
+    let window = share.find().unwrap();
+    let grab = share.grab(&window, 768).unwrap();
+    assert!(!grab.blurred);
+    let game = demo::window(steps - 1, true, (1366, 768), 0, 0).2;
+    let from = (grab.first_row * 1366 * 4) as usize;
+    assert!(
+        grab.bgra.len() > 1366 * 4 * 20,
+        "the strip's rows came back"
+    );
+    let worst = grab
+        .bgra
+        .iter()
+        .zip(&game[from..])
+        .map(|(a, b)| a.abs_diff(*b))
+        .max();
+    assert!(
+        worst <= Some(2),
+        "each game pixel's own color: off by {worst:?}"
+    );
+}
+
+// Windows shares the window as video at 1x, the game area at odd offsets under a one-pixel
+// border, so each 2x2 block of color spans parts of four game pixels. Strips copied as planes come
+// back exactly as the video holds them, and are read as blurred. Fails if an odd-placed strip's
+// planes are misplaced, or shared colors are taken as exact.
+#[test]
+fn a_share_at_1x_copied_as_planes_reads_as_blurred() {
+    let mut engine = Engine::new();
+    engine.start_share();
+    let mut shared = Shared::new((1366, 768));
+    // Found in an exact picture first: the invented HUD's one-pixel brackets lose their green to
+    // the shared color, where the game's own survive it.
+    shared.tick(&mut engine, 0);
+    shared.via = Via::Planes(yuv::Format::I420, "smpte170m");
+    let (tick, rect) = shared.tick(&mut engine, 1);
+    assert_eq!(tick["area"], json!({"left": 1, "top": 31, "scale": 1}));
+    assert_eq!(tick["exact_color"], false, "{tick}");
+    assert!(rect.height < 800, "a strip: {rect:?}");
+
+    let share = engine.runner.backend_mut();
+    let window = share.find().unwrap();
+    let grab = share.grab(&window, 768).unwrap();
+    assert!(grab.blurred);
+    let (width, height, picture) = shared.picture(1);
+    let video = yuv::Matrix::parse("smpte170m", false).unwrap();
+    let planes = yuv::from_bgra(yuv::Format::I420, video, width, height, &picture);
+    let mut whole = vec![0; picture.len()];
+    assert!(yuv::to_bgra(
+        yuv::Format::I420,
+        video,
+        width,
+        height,
+        &planes,
+        &mut whole
+    ));
+    let row = 1366 * 4;
+    assert!(grab.bgra.len() >= row * 20, "the strip's rows came back");
+    for (i, got) in grab.bgra.chunks_exact(row).enumerate() {
+        let y = (31 + grab.first_row) as usize + i;
+        let from = (y * width as usize + 1) * 4;
+        assert_eq!(got, &whole[from..from + row], "game row {}", y - 31);
+    }
+}
+
+// Each game pixel has its own color when the browser held every pixel's; never when it converted
+// video itself; and for video converted here, only when every game pixel covers whole 2x2 blocks.
+// Fails if a Retina picture at odd offsets, or a 1x one, is read as exact.
+#[test]
+fn colors_are_exact_only_where_game_pixels_cover_whole_blocks() {
+    let area = |left, top, scale| Area {
+        left,
+        top,
+        width: 1366,
+        height: 768,
+        scale,
+    };
+    let mut share = Share::default();
+    for (color, area, blurred) in [
+        (Color::Pixels, area(1, 31, 1), false),
+        (Color::Blended, area(0, 56, 2), true),
+        (Color::Blocks, area(0, 56, 2), false),
+        (Color::Blocks, area(1, 56, 2), true),
+        (Color::Blocks, area(0, 57, 2), true),
+        (Color::Blocks, area(0, 30, 1), true),
+    ] {
+        share.color = color;
+        assert_eq!(share.blurred(area), blurred, "{color:?} {area:?}");
+    }
+}
+
+// The engine converts only the formats and color spaces it knows, and only planes it made room
+// for at the size the page says it copied: anything else is refused, so the page copies BGRA
+// instead of the engine misreading every row. Fails if Display P3 or HDR video, or a color space
+// missing its range, is converted as sRGB.
+#[test]
+fn planes_it_cannot_convert_are_refused() {
+    let mut engine = Engine::new();
+    let space = |primaries: &str, transfer: &str, matrix: &str, full: Value| {
+        json!({"primaries": primaries, "transfer": transfer, "matrix": matrix, "fullRange": full})
+            .to_string()
+    };
+    let video = space("bt709", "bt709", "bt709", json!(false));
+    for (format, space) in [
+        ("BGRA", video.clone()),
+        ("NV12", space("bt709", "bt709", "rgb", json!(false))),
+        ("NV12", space("bt709", "bt709", "bt709", Value::Null)),
+        ("NV12", space("smpte432", "bt709", "bt709", json!(false))),
+        ("NV12", space("bt2020", "pq", "bt2020-ncl", json!(false))),
+        ("NV12", "not json".to_string()),
+    ] {
+        assert!(
+            engine.planes_buffer(format, &space, 10, 10).is_empty(),
+            "{format} {space}"
+        );
+    }
+    let plan = engine.planes_buffer("I420", &video, 10, 10);
+    assert_eq!(plan[1..], [150, 0, 10, 100, 5, 125, 5]);
+
+    let mut share = Share::default();
+    share.start();
+    let matrix = yuv::Matrix::parse("bt709", false).unwrap();
+    share.planes(yuv::Format::Nv12, matrix, 100, 50);
+    assert!(
+        !share.set_planes((200, 100), rect(0, 0, 100, 60), true),
+        "another size"
+    );
+    assert!(
+        !share.set_planes((200, 100), rect(0, 0, 100, 50), true),
+        "no room made"
+    );
+    share.planes(yuv::Format::Nv12, matrix, 100, 50);
+    assert!(share.set_planes((200, 100), rect(0, 0, 100, 50), true));
 }
