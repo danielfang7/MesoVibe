@@ -224,6 +224,77 @@ fn hands_over_the_panels_status_events_and_shapes_to_keep() {
     );
 }
 
+// The Prices tab's answers come from the price file the page hands over, through the same code as
+// the app's. Fails if the file isn't kept, a lookup ignores the world, or a file this build can't
+// read replaces the one that works.
+#[test]
+fn answers_the_prices_tab_from_the_file_the_page_hands_over() {
+    use mesovibe_host::prices::test_support::sample_file;
+    let parse = |text: String| serde_json::from_str::<Value>(&text).unwrap();
+    let mut engine = Engine::new();
+    let unpriced = parse(engine.price_search("Ilbi Throwing", "windia"));
+    assert_eq!(
+        unpriced["rows"][0]["usual"],
+        Value::Null,
+        "names before prices: {unpriced}"
+    );
+
+    let answer = parse(engine.set_prices(sample_file().as_bytes()));
+    assert_eq!(answer["updated"]["windia"], "2026-11-25T18:08:59.000Z");
+    let windia = parse(engine.price_search("Ilbi Throwing", "windia"));
+    assert_eq!(windia["rows"][0]["usual"], json!(21_000_000.0), "{windia}");
+    let zenith = parse(engine.price_rows(vec![2070006], "zenith"));
+    assert_eq!(zenith[0]["usual"], json!(10_500_000.0), "{zenith}");
+    assert_eq!(parse(engine.price_item(2070006, "windia"))["id"], 2070006);
+    assert_eq!(parse(engine.price_item(1, "windia")), Value::Null);
+    assert!(
+        !parse(engine.price_movers("windia"))["up"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        engine
+            .price_page(Some(2070006), "windia")
+            .is_some_and(|url| url.contains("cozy.markets"))
+    );
+
+    let refused = parse(engine.set_prices(br#"{"version": 9}"#));
+    assert!(
+        refused["error"]
+            .as_str()
+            .is_some_and(|e| e.contains("format 9")),
+        "{refused}"
+    );
+    let still = parse(engine.price_search("Ilbi Throwing", "windia"));
+    assert_eq!(
+        still["rows"][0]["usual"],
+        json!(21_000_000.0),
+        "the file that works stays"
+    );
+}
+
+// The tooltip reader runs only while the player wants the item they point at in Prices; the
+// panel's status says so. Fails if the setting doesn't switch it, or the status doesn't follow.
+#[test]
+fn the_price_setting_switches_the_tooltip_reader() {
+    let mut engine = Engine::new();
+    engine.start_share();
+    let shared = Shared::new((1366, 768));
+    shared.tick(&mut engine, 0);
+    let (tick, _) = shared.tick(&mut engine, 1);
+    assert_eq!(
+        tick["host"]["status"]["tooltips"], "learning",
+        "on by default: {}",
+        tick["host"]
+    );
+    assert!(tick["host"].get("pointed").is_some());
+    engine.set_price_settings(false, "zenith");
+    shared.tick(&mut engine, 2);
+    let (tick, _) = shared.tick(&mut engine, 3);
+    assert_eq!(tick["host"]["status"]["tooltips"], Value::Null);
+}
+
 // A share of the game window reads the EXP bar as the app does: the area is found under the title
 // bar, then each tick copies only the rows the readers ask for, and the digits get confirmed.
 // Fails if the area isn't found, the copied rows are the wrong ones, or the strip doesn't read.

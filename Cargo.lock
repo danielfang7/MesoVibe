@@ -2221,6 +2221,7 @@ version = "0.13.0"
 dependencies = [
  "mesovibe-engine",
  "mesovibe-host",
+ "serde",
  "serde_json",
  "wasm-bindgen",
 ]

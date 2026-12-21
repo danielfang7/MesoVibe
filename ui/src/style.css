@@ -2740,3 +2740,28 @@ html.label-page body {
 .label-frame.stale .label-move {
   color: var(--label-muted);
 }
+
+/* MARK: the browser version's page: the panel at the app window's width, down the middle of the tab,
+   so the page reads as the app does beside the game. */
+
+body.web {
+  background: var(--rail);
+}
+
+body.web #app {
+  max-width: 480px;
+  margin: 0 auto;
+  border-left: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+  background: var(--surface);
+}
+
+/* Another tab reads: the words and the button to read here instead, alone on the page. */
+.lock-page {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-md);
+  padding: var(--space-xl) var(--space-lg);
+  font-size: 14px;
+}
