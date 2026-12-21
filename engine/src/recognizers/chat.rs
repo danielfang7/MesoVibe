@@ -34,6 +34,19 @@
 //!
 //! Chat pictures never become [`crate::events::Event`]s: plugins don't see them, and nothing
 //! leaves the device.
+//!
+//! **Through a browser.** A browser's screen share keeps each pixel's brightness but shares its
+//! color with its neighbours ([`crate::color_blur`]): a letter's pixels take on the color of the
+//! box's dark backing beside them, and the scrollbar's one-pixel edge that of the backing too. In
+//! a frame that declares its color blurred the reader goes by brightness ([`Ink`]): a letter's
+//! solid pixels are those at [`SOLID_LIGHT`] or brighter, which the backing never is, and a chat
+//! color's within a few levels of its own brightness (whisper 150, friend 166, party 189) and
+//! leaning its way. A row bright across most of a line is a megaphone band's edge, whose yellow is
+//! as bright as the friend color, not letters. A line's picture is measured from its own backing's
+//! brightness to the color's. The input bar's edge, the scrollbar's edge and its top arrow are told
+//! by brightness too, the arrow's face still pale blue. Checked by replaying recorded captures
+//! through a simulation of Chrome's blur ([`color_blur::blur_like_chrome`]) at every place its
+//! blocks can start, and on frames Chrome shared on Windows.
 
 use std::collections::VecDeque;
 use std::ops::Range;
@@ -41,6 +54,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::Serialize;
 
+use crate::color_blur;
 use crate::frame::Frame;
 use crate::lines::{self, StackLine};
 use crate::unstretch::{self, No1x};
@@ -337,6 +351,65 @@ fn solid_in(p: [u8; 3], channel: Channel) -> bool {
     solid(p) && distance(p, channel.color()) <= 60
 }
 
+/// Through a browser's blur, the brightness at and above which a pixel is a letter's solid
+/// middle: the dimmest chat color, whisper's 150, with room. The box's see-through backing stays at
+/// 127 or below over the lightest scene.
+const SOLID_LIGHT: u8 = 145;
+/// How far a chat color's pixel may be from the color's own brightness through a browser's blur.
+const CHANNEL_LIGHT: u8 = 8;
+
+/// How a frame's text pixels are told: by their colors, or through a browser's blur by their
+/// brightness and the way their color leans (see the module's notes).
+#[derive(Clone, Copy)]
+struct Ink {
+    blurred: bool,
+}
+
+impl Ink {
+    fn of(frame: &Frame) -> Ink {
+        Ink {
+            blurred: frame.blurred_color(),
+        }
+    }
+
+    /// [`solid`].
+    fn solid(self, p: [u8; 3]) -> bool {
+        match self.blurred {
+            false => solid(p),
+            true => color_blur::brightness(p) >= SOLID_LIGHT,
+        }
+    }
+
+    /// [`solid_in`]. Through the blur a letter's pixel keeps at least a quarter of its color: the
+    /// friend color's red stays well over its blue, the party color's red over its green, the
+    /// whisper color's green over both. The party color's blue can fall a little under its green
+    /// where it shares its color with a warm backing, but not as far as an orange's.
+    fn solid_in(self, p: [u8; 3], channel: Channel) -> bool {
+        if !self.blurred {
+            return solid_in(p, channel);
+        }
+        let light = color_blur::brightness(channel.color());
+        let [r, g, b] = p.map(i32::from);
+        let leans = match channel {
+            Channel::Whisper => g - r >= 30 && g - b >= 30,
+            Channel::Party => r - g >= 15 && b + 20 >= g,
+            Channel::Friend => r - b >= 30 && r >= g,
+        };
+        color_blur::brightness(p).abs_diff(light) <= CHANNEL_LIGHT && leans
+    }
+
+    /// [`coverage`]. Through the blur by brightness, from `backing`'s (the line's backing, behind
+    /// the letters) to the color's own: a letter's soft edge is part of each.
+    fn coverage(self, p: [u8; 3], color: [u8; 3], backing: u8) -> u8 {
+        if !self.blurred {
+            return coverage(p, color);
+        }
+        let full = i32::from(color_blur::brightness(color)) - i32::from(CHANNEL_LIGHT);
+        let (light, none) = (i32::from(color_blur::brightness(p)), i32::from(backing));
+        (255 * (light - none) / (full - none).max(1)).clamp(0, 255) as u8
+    }
+}
+
 fn distance(a: [u8; 3], b: [u8; 3]) -> u32 {
     a.into_iter()
         .zip(b)
@@ -369,6 +442,20 @@ fn light_gray(p: [u8; 3]) -> bool {
     lo >= 200 && hi - lo <= 16
 }
 
+/// [`light_gray`], or through a browser's blur by brightness: the scrollbar's edge is a column a
+/// pixel wide, which takes on the color of the box's backing beside it, so its channels can be far
+/// apart there, but its brightness stays.
+fn light_gray_in(frame: &Frame, p: [u8; 3]) -> bool {
+    if !frame.blurred_color() {
+        return light_gray(p);
+    }
+    let (lo, hi) = (
+        p.into_iter().min().unwrap_or(0),
+        p.into_iter().max().unwrap_or(0),
+    );
+    color_blur::brightness(p) >= 200 && hi - lo <= 64
+}
+
 /// The HUD in a 1x picture whose bottom row is the game area's, at one of the places it may be.
 struct Hud<'f, 'a> {
     frame: &'f Frame<'a>,
@@ -395,21 +482,40 @@ impl<'f, 'a> Hud<'f, 'a> {
         self.frame.rgb(self.left + dx, self.bottom - up)
     }
 
-    /// The input bar's top edge, and the scrollbar's edge just above it.
+    /// The input bar's top edge, and the scrollbar's edge just above it. Through a browser's blur
+    /// the edge's white row takes on the color of what's under it, so its rows are told by
+    /// brightness.
     fn has_chat_box(&self) -> bool {
         let input = [10, 200, 400].into_iter().all(|dx| {
-            self.at(dx, INPUT_TOP_UP).into_iter().all(|c| c >= 240)
-                && self.at(dx, INPUT_TOP_UP + 1).into_iter().all(|c| c <= 40)
+            let (edge, under) = (self.at(dx, INPUT_TOP_UP), self.at(dx, INPUT_TOP_UP + 1));
+            match self.frame.blurred_color() {
+                false => edge.into_iter().all(|c| c >= 240) && under.into_iter().all(|c| c <= 40),
+                true => color_blur::brightness(edge) >= 240 && color_blur::brightness(under) <= 40,
+            }
         });
-        input && light_gray(self.at(SCROLLBAR_EDGE, FIRST_LINE_UP))
+        input && light_gray_in(self.frame, self.at(SCROLLBAR_EDGE, FIRST_LINE_UP))
     }
 
     /// The scrollbar's top arrow at the top of its edge, `top` rows up: the top row of its pale
-    /// face, and the blue arrow in it. A light scene above the box can't pass for it.
+    /// face, and the blue arrow in it. A light scene above the box can't pass for it. Through a
+    /// browser's blur the face's top row and the border above it share their colors with the rows
+    /// beside them, so they're told by brightness, the face pale blue still (a neutral light line
+    /// over a dark blue window isn't it); the arrow's blue keeps enough of its own.
     fn has_top_arrow(&self, top: u32) -> bool {
         let blue = |p: [u8; 3]| i32::from(p[2]) - i32::from(p[0]) >= 80;
-        let like = |up: u32, color: [u8; 3]| distance(self.at(ARROW_FACE.0, up), color) <= 24;
+        let like = |up: u32, color: [u8; 3]| {
+            let p = self.at(ARROW_FACE.0, up);
+            match self.frame.blurred_color() {
+                false => distance(p, color) <= 24,
+                true => color_blur::brightness(p).abs_diff(color_blur::brightness(color)) <= 8,
+            }
+        };
+        let pale_blue = || {
+            let p = self.at(ARROW_FACE.0, top);
+            !self.frame.blurred_color() || i32::from(p[2]) - i32::from(p[0]) >= 12
+        };
         like(top, ARROW_FACE.1)
+            && pale_blue()
             && like(top + 1, ARROW_BORDER)
             && (2..ARROW_ROWS - 2).any(|k| {
                 ARROW_COLUMNS
@@ -446,7 +552,7 @@ fn scan(frame: &Frame, prefer: Offset) -> Result<Scan, ChatUnreadable> {
         })
         .ok_or(ChatUnreadable::NotFound)?;
     let thumb = hud.at(THUMB.0, THUMB.1);
-    if light_gray(thumb) || i32::from(thumb[2]) - i32::from(thumb[0]) < 30 {
+    if light_gray_in(frame, thumb) || i32::from(thumb[2]) - i32::from(thumb[0]) < 30 {
         return Err(ChatUnreadable::ScrolledBack);
     }
     // The scrollbar's top: the box holds the lines whose top row is under it. Its edge is followed
@@ -455,7 +561,7 @@ fn scan(frame: &Frame, prefer: Offset) -> Result<Scan, ChatUnreadable> {
     let highest = hud.bottom - frame.first_row();
     let mut top = FIRST_LINE_UP;
     let mut found = false;
-    while top < highest && light_gray(hud.at(SCROLLBAR_EDGE, top + 1)) {
+    while top < highest && light_gray_in(frame, hud.at(SCROLLBAR_EDGE, top + 1)) {
         top += 1;
         if top < highest && top >= FIRST_LINE_UP + ARROW_ROWS && hud.has_top_arrow(top) {
             found = true;
@@ -477,7 +583,7 @@ fn scan(frame: &Frame, prefer: Offset) -> Result<Scan, ChatUnreadable> {
                 .as_ref()
                 .filter(|p| p.rows.start < y + LINE_HEIGHT && y < p.rows.end)
                 .map(|p| p.columns.clone());
-            line(frame, x, y, hidden)
+            line(frame, x, y, hidden, Ink::of(frame))
         })
         .collect();
     Ok(Scan {
@@ -530,19 +636,33 @@ fn pointer(frame: &Frame, x: u32, rows: Range<u32>) -> Option<Pointer> {
 
 /// The line whose top-left text pixel is (x, y). Its `hidden` columns, under the pointer, are
 /// left out of its ink.
-fn line(frame: &Frame, x: u32, y: u32, hidden: Option<Range<u32>>) -> Line {
+fn line(frame: &Frame, x: u32, y: u32, hidden: Option<Range<u32>>, ink_of: Ink) -> Line {
     let (w, h) = (TEXT_WIDTH as usize, LINE_HEIGHT as usize);
     let pixels: Vec<[u8; 3]> = (0..LINE_HEIGHT)
         .flat_map(|row| (0..TEXT_WIDTH).map(move |col| (col, row)))
         .map(|(col, row)| frame.rgb(x + col, y + row))
         .collect();
+    // Through a browser's blur, a row as bright as text across most of the line is a megaphone's
+    // band beside it, whose yellow is as bright as the friend color: letters never fill a row. Its
+    // pixels aren't letters.
+    let letters: Vec<[u8; 3]> = match ink_of.blurred {
+        false => pixels.clone(),
+        true => pixels
+            .chunks(w)
+            .flat_map(|row| {
+                let solid = row.iter().filter(|&&p| ink_of.solid(p)).count();
+                let band = solid * 4 >= w * 3;
+                row.iter().map(move |&p| if band { [0; 3] } else { p })
+            })
+            .collect(),
+    };
     let shown = TEXT_WIDTH - hidden.as_ref().map_or(0, |columns| columns.len() as u32);
     let mut ink = vec![0u64; (w * h).div_ceil(64)];
     let mut count = 0;
     let mut near = [0u32; 3];
     let mut first = u32::MAX;
     let mut lit: [Vec<u8>; 3] = Default::default();
-    for (bit, &p) in pixels.iter().enumerate() {
+    for (bit, (&p, &letter)) in pixels.iter().zip(&letters).enumerate() {
         if hidden
             .as_ref()
             .is_some_and(|columns| columns.contains(&((bit % w) as u32)))
@@ -555,14 +675,14 @@ fn line(frame: &Frame, x: u32, y: u32, hidden: Option<Range<u32>>) -> Line {
             }
         }
         // The rows the game may leave off are in the picture, not the shape.
-        if !solid(p) || bit / w >= DRAWN_ROWS as usize {
+        if !ink_of.solid(letter) || bit / w >= DRAWN_ROWS as usize {
             continue;
         }
         ink[bit / 64] |= 1 << (bit % 64);
         count += 1;
         first = first.min((bit % w) as u32);
         for (n, channel) in near.iter_mut().zip(Channel::ALL) {
-            *n += u32::from(solid_in(p, channel));
+            *n += u32::from(ink_of.solid_in(letter, channel));
         }
     }
     let kind = if lit[0].len() as u32 * 2 > shown * LINE_HEIGHT {
@@ -583,12 +703,12 @@ fn line(frame: &Frame, x: u32, y: u32, hidden: Option<Range<u32>>) -> Line {
         Kind::Text((n >= 20 && n * 10 >= count * 6).then_some(best))
     };
     let picture = match kind {
-        Kind::Text(Some(channel)) => Some(picture(&pixels, channel)),
+        Kind::Text(Some(channel)) => Some(picture(&letters, channel, ink_of)),
         _ => None,
     };
     let said = match kind {
         Kind::Text(Some(Channel::Whisper)) => true,
-        Kind::Text(Some(channel)) => has_speaker(&pixels, channel),
+        Kind::Text(Some(channel)) => has_speaker(&letters, channel, ink_of),
         _ => false,
     };
     Line {
@@ -604,13 +724,13 @@ fn line(frame: &Frame, x: u32, y: u32, hidden: Option<Range<u32>>) -> Line {
 
 /// The line starts the way party and friend chat does, "name : words": a colon on its own between
 /// spaces, after the name and before the words.
-fn has_speaker(pixels: &[[u8; 3]], channel: Channel) -> bool {
+fn has_speaker(pixels: &[[u8; 3]], channel: Channel, ink_of: Ink) -> bool {
     let (w, h) = (TEXT_WIDTH as usize, LINE_HEIGHT as usize);
     // Each column's rows of text, bit `row`.
     let columns: Vec<u16> = (0..w)
         .map(|col| {
             (0..h)
-                .filter(|&row| solid_in(pixels[row * w + col], channel))
+                .filter(|&row| ink_of.solid_in(pixels[row * w + col], channel))
                 .fold(0, |rows, row| rows | 1 << row)
         })
         .collect();
@@ -654,9 +774,30 @@ fn is_colon(rows: u16) -> bool {
 }
 
 /// A channel line's picture: the columns its solid text spans, one pixel of margin each side.
-fn picture(pixels: &[[u8; 3]], channel: Channel) -> ChatLine {
+fn picture(pixels: &[[u8; 3]], channel: Channel, ink_of: Ink) -> ChatLine {
     let (w, h) = (TEXT_WIDTH as usize, LINE_HEIGHT as usize);
-    let text: Vec<bool> = pixels.iter().map(|&p| solid_in(p, channel)).collect();
+    let text: Vec<bool> = pixels
+        .iter()
+        .map(|&p| ink_of.solid_in(p, channel))
+        .collect();
+    // The backing behind the letters, through a browser's blur: the middle brightness of what
+    // isn't a letter.
+    let backing = match ink_of.blurred {
+        false => 0,
+        true => {
+            let mut lights: Vec<u8> = pixels
+                .iter()
+                .filter(|&&p| !ink_of.solid(p))
+                .map(|&p| color_blur::brightness(p))
+                .collect();
+            let middle = lights.len() / 2;
+            if lights.is_empty() {
+                0
+            } else {
+                *lights.select_nth_unstable(middle).1
+            }
+        }
+    };
     let columns = (0..w).filter(|&col| (0..h).any(|row| text[row * w + col]));
     let (first, last) = columns.fold((w, 0), |(lo, hi), col| (lo.min(col), hi.max(col)));
     let (from, to) = (first.saturating_sub(1), (last + 2).min(w));
@@ -668,7 +809,7 @@ fn picture(pixels: &[[u8; 3]], channel: Channel) -> ChatLine {
     for row in 0..h {
         for col in from..to {
             coverage_of.push(match near_text(row, col) {
-                true => coverage(pixels[row * w + col], channel.color()),
+                true => ink_of.coverage(pixels[row * w + col], channel.color(), backing),
                 false => 0,
             });
         }
@@ -1590,5 +1731,140 @@ mod tests {
             reader.observe(&frame).unwrap().place.map(|p| p.top),
             Some(768 - (top_up + 1))
         );
+    }
+
+    /// Every place a share's 2x2 color blocks can start, relative to the game area.
+    const PHASES: [(u32, u32); 4] = [(0, 0), (1, 0), (0, 1), (1, 1)];
+
+    /// What a new reader reads of `canvas` exactly, and as Chrome on Windows shares it with its
+    /// color blocks starting at `phase`.
+    fn read_both(
+        canvas: &Canvas,
+        phase: (u32, u32),
+    ) -> (
+        Result<ChatReading, ChatUnreadable>,
+        Result<ChatReading, ChatUnreadable>,
+    ) {
+        let exact = ChatReader::new().observe(&canvas.frame());
+        let mut bgra = canvas.bgra.clone();
+        let stride = canvas.width as usize * 4;
+        color_blur::blur_like_chrome(&mut bgra, canvas.width, canvas.height, stride, phase);
+        let frame = Frame::new(canvas.width, canvas.height, stride, &bgra)
+            .unwrap()
+            .with_blurred_color();
+        (exact, ChatReader::new().observe(&frame))
+    }
+
+    /// What a reading says, its pictures left out: the lines' channels and whether each continues
+    /// the one before, whether lines may be missing, and where the box is.
+    fn said(reading: &Result<ChatReading, ChatUnreadable>) -> String {
+        match reading {
+            Ok(r) => format!(
+                "{:?} gap {} at {:?}",
+                r.lines
+                    .iter()
+                    .map(|l| (l.channel, l.continues, l.width))
+                    .collect::<Vec<_>>(),
+                r.gap,
+                r.place
+            ),
+            Err(why) => format!("{why:?}"),
+        }
+    }
+
+    // Through a browser's blur, which shares each 2x2 block's color wherever the blocks start, the
+    // box is found where it is and hands back the same lines as exactly. Fails if the scrollbar's
+    // one-pixel edge or its top arrow are told by exact colors, or a chat color by its full
+    // strength, which a letter sharing its color with the brick behind loses.
+    #[test]
+    fn chat_reads_through_a_browsers_blur_as_it_reads_exactly() {
+        let boxes = [
+            ChatBox::new(&[
+                ("aeco: any nx", WHITE),
+                ("fangkip : party test", PINK),
+                ("temple: cape accuracy", BAND),
+                ("notice: party invitations", YELLOW),
+                ("lieon : what it do", ORANGE),
+                ("lieon>> where pot", GREEN),
+                ("medicaid: pure water", WHITE),
+            ]),
+            ChatBox::new(&[
+                ("fangkip : bye bye", PINK),
+                ("fangkip has become the leader of the party.", PINK),
+                (" that your pet is supposed to use.", PINK),
+                ("you are lacking the mp potion", PINK),
+                (" and the rest of it", PINK),
+                ("naynshi : a long party line", PINK),
+                ("lieon is online.", ORANGE),
+                ("lieon>> no colon in a whisper", GREEN),
+            ]),
+        ];
+        let mut canvases: Vec<Canvas> = boxes.iter().map(ChatBox::draw).collect();
+        // The first box again over a light scene: its backing as light as the game's gets.
+        let mut light = boxes[0].draw();
+        for pixel in light.bgra.as_chunks_mut::<4>().0 {
+            if [pixel[2], pixel[1], pixel[0]] == BRICK {
+                pixel[..3].copy_from_slice(&[90, 120, 150]);
+            }
+        }
+        canvases.push(light);
+        for canvas in &canvases {
+            for phase in PHASES {
+                let (exact, blurred) = read_both(canvas, phase);
+                assert!(exact.as_ref().is_ok_and(|r| r.place.is_some()));
+                assert_eq!(said(&blurred), said(&exact), "{phase:?}");
+                // Each line's picture shows about as much solid text: no halo of the brick behind.
+                let solid = |l: &ChatLine| l.coverage.iter().filter(|&&c| c >= 128).count();
+                for (e, b) in exact.unwrap().lines.iter().zip(&blurred.unwrap().lines) {
+                    let (e, b) = (solid(e), solid(b));
+                    assert!(e.abs_diff(b) * 8 <= e, "{e} vs {b} at {phase:?}");
+                }
+            }
+        }
+    }
+
+    // A megaphone's band can touch the line above it, and its yellow is as bright as the friend
+    // color and leans the same way. Through a browser's blur, which goes by brightness, a row of it
+    // must not join the friend line's letters, or the line's colon is lost and the line with it.
+    #[test]
+    fn a_band_touching_a_friend_line_leaves_its_letters_through_a_browsers_blur() {
+        let chat = ChatBox::new(&[("temple: cape", BAND), ("lieon : what it do", ORANGE)]);
+        let mut canvas = chat.draw();
+        let left = (canvas.width - HUD_WIDTH) / 2;
+        // The band in a yellow as bright as the friend color, a row taller, into the line above.
+        let top = canvas.height - FIRST_LINE_UP - 1;
+        canvas.fill(
+            left + TEXT_LEFT,
+            top,
+            TEXT_WIDTH,
+            LINE_HEIGHT + 1,
+            [221, 171, 0],
+        );
+        for phase in PHASES {
+            let (exact, blurred) = read_both(&canvas, phase);
+            assert_eq!(channels(&exact.unwrap()), [Channel::Friend]);
+            assert_eq!(channels(&blurred.unwrap()), [Channel::Friend], "{phase:?}");
+        }
+    }
+
+    // A light line over a dark blue window on the scrollbar, below its top arrow, isn't the arrow:
+    // the arrow's face is pale blue. Fails if, through a browser's blur, the face is told by its
+    // brightness alone, which reads the box a line short.
+    #[test]
+    fn a_light_line_on_the_scrollbar_isnt_its_top_arrow_through_a_browsers_blur() {
+        let mut canvas = ChatBox::new(&[("lieon : hi", ORANGE)]).draw();
+        let left = (canvas.width - HUD_WIDTH) / 2;
+        let up = FIRST_LINE_UP + LINE_HEIGHT * 5;
+        let y = canvas.height - up;
+        for dx in ARROW_COLUMNS.clone() {
+            canvas.fill(left + dx, y - 1, 1, 1, ARROW_BORDER);
+            canvas.fill(left + dx, y, 1, 3, [240, 240, 228]);
+            canvas.fill(left + dx, y + 3, 1, 8, [25, 54, 105]);
+        }
+        for phase in PHASES {
+            let (exact, blurred) = read_both(&canvas, phase);
+            let place = |r: Result<ChatReading, ChatUnreadable>| r.unwrap().place;
+            assert_eq!(place(blurred), place(exact), "{phase:?}");
+        }
     }
 }

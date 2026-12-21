@@ -126,6 +126,25 @@ pub fn gray(frame: &Frame) -> Option<Picture> {
     Picture::like(frame, bgra)
 }
 
+/// [`gray`], worked out only for the first `rows` rows and `columns` columns, the rest left black:
+/// for a reader that reads only the frame's top-left corner but needs the frame's whole size (to
+/// undo a stretch). `None` for a frame at a backing scale or holding only its bottom rows.
+pub fn gray_top_left(frame: &Frame, rows: u32, columns: u32) -> Option<Picture> {
+    if frame.first_row() != 0 {
+        return None;
+    }
+    let (width, height) = (frame.width(), frame.height());
+    let mut bgra = vec![0u8; (width * height * 4) as usize];
+    for y in 0..rows.min(height) {
+        for x in 0..columns.min(width) {
+            let light = brightness_at(frame, x, y);
+            let i = ((y * width + x) * 4) as usize;
+            bgra[i..i + 4].copy_from_slice(&[light, light, light, 255]);
+        }
+    }
+    Picture::like(frame, bgra)
+}
+
 /// Limited-range BT.601 luma and color differences of an RGB pixel, as Chrome on Windows stores it.
 fn ycc(p: [u8; 3]) -> [f64; 3] {
     let [r, g, b] = p.map(f64::from);

@@ -12,11 +12,24 @@
 //! When it isn't there (the minimap closed, collapsed to its title bar, or another window over it)
 //! or something dark is drawn over the name, the name is unreadable: never a guess.
 //!
+//! A browser's screen share keeps each pixel's brightness but shares its color with its neighbours
+//! ([`crate::color_blur`]), and undoing a stretched picture spreads that further: the band is no
+//! longer one flat color. In a frame that declares its color blurred, the name is read from the
+//! frame's brightness instead, taken before any stretch is undone: the band is flat in it, the
+//! title bar light and the icon's frame dark, and the letters stand out from the band. The key
+//! then comes from the letters' solid pixels alone: their soft edges and shadow come back a
+//! little differently from a stretched picture, or where the blur's blocks fall otherwise, and
+//! the solid pixels the same or within a pixel or two. [`MapFollower`] takes a name within
+//! [`SAME_PIXELS`] of the map it reported for that map, under its key, so the same map isn't
+//! taken for a new one when the game switches between a window and Full Screen. The key isn't the
+//! app's for the same map.
+//!
 //! The engine grabs the top of the game area only now and then: [`MapFollower`] asks for a whole
 //! frame at the first capture, after each map change (the screen fades to black and back), and
 //! every 30 seconds in case a map changed without a fade. It reports a map once two reads in a row
 //! agree, so a minimap still fading in isn't taken for another map.
 
+use crate::color_blur;
 use crate::frame::Frame;
 use crate::recognizers::NamePicture;
 use crate::unstretch::{self, No1x};
@@ -24,6 +37,8 @@ use crate::unstretch::{self, No1x};
 /// The corner of the 1x picture the reader looks in. The widest minimap's band fits.
 const CORNER_COLUMNS: u32 = 512;
 const CORNER_ROWS: u32 = 96;
+/// Rows and columns past the corner that undoing a stretch reads, with room.
+const STRETCH_GUARD: u32 = 32;
 /// A row inside the name band, between its two lines of text.
 const PROBE_ROW: u32 = 40;
 /// Rows that must be the band's color in the strip left of the icon for the band to be there: the
@@ -48,6 +63,11 @@ const INK: u8 = 32;
 /// the band.
 const DARK: u8 = 48;
 
+/// How many of a name's solid pixels may differ, through a browser's blur, for it to be the map
+/// already reported: a pixel or two do between window sizes and where the blur's blocks fall, and
+/// another map's name, even a letter apart ("II" and "III"), differs in many more.
+const SAME_PIXELS: u32 = 4;
+
 /// Frames between reads of the map's name while nothing says it changed: 30 s at four frames a
 /// second.
 pub const CHECK_EVERY: u32 = 120;
@@ -63,6 +83,33 @@ pub struct MapName {
     pub key: String,
     /// The map's own name, its last line, as the game drew it.
     pub picture: NamePicture,
+    /// Through a browser's blur, the name's solid pixels, to tell the same name read a pixel off.
+    shape: Option<Shape>,
+}
+
+/// A name's solid pixels: its width and height, and one bit a pixel, row by row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Shape {
+    width: u32,
+    height: u32,
+    bits: Vec<u8>,
+}
+
+impl MapName {
+    /// Read through a browser's blur, and within [`SAME_PIXELS`] of `other`, also so read, at the
+    /// same size: the same map's name read a pixel or two differently.
+    fn close_to(&self, other: &MapName) -> bool {
+        let (Some(a), Some(b)) = (&self.shape, &other.shape) else {
+            return false;
+        };
+        let apart: u32 = a
+            .bits
+            .iter()
+            .zip(&b.bits)
+            .map(|(x, y)| (x ^ y).count_ones())
+            .sum();
+        (a.width, a.height) == (b.width, b.height) && apart <= SAME_PIXELS
+    }
 }
 
 /// Why the map's name couldn't be read.
@@ -79,9 +126,22 @@ pub enum MapUnreadable {
     Unsupported(No1x),
 }
 
-/// The map's name in a frame that holds the whole game area.
+/// The map's name in a frame that holds the whole game area. Through a browser's blur, from its
+/// brightness (see the module's notes).
 pub fn read(frame: &Frame) -> Result<MapName, MapUnreadable> {
-    unstretch::with_top_left_1x(frame, CORNER_ROWS, CORNER_COLUMNS, read_1x)
+    // The corner's rows and columns in the frame, the game's stretch and the rows undoing it reads
+    // past the corner allowed for.
+    let reach = |n: u32| {
+        let stretched = u64::from(n + STRETCH_GUARD) * u64::from(frame.height())
+            / u64::from(frame.source().max(1));
+        u32::try_from(stretched).unwrap_or(u32::MAX).max(n)
+    };
+    let gray = frame
+        .blurred_color()
+        .then(|| color_blur::gray_top_left(frame, reach(CORNER_ROWS), reach(CORNER_COLUMNS)))
+        .flatten();
+    let frame = gray.as_ref().map_or(*frame, |g| g.frame());
+    unstretch::with_top_left_1x(&frame, CORNER_ROWS, CORNER_COLUMNS, read_1x)
         .map_err(MapUnreadable::Unsupported)
         .and_then(|r| r)
 }
@@ -165,6 +225,13 @@ fn read_1x(picture: &Frame) -> Result<MapName, MapUnreadable> {
         .find_map(|x| band_at(picture, x, width, height))
         .ok_or(MapUnreadable::NotFound)?;
 
+    // Through a browser's blur (a grey picture), only the letters' solid pixels, at least halfway
+    // from the band to white: their soft edges and shadow come back a little differently from a
+    // stretched picture than from the game's own size, and the key must be the same at both.
+    let solid = |p: [u8; 3]| match picture.blurred_color() {
+        false => !near(p, band, INK),
+        true => u32::from(p[0]) * 2 >= u32::from(band[0]) + 255,
+    };
     let mut ink = Vec::new();
     for y in top..bottom {
         for x in left..right {
@@ -172,7 +239,7 @@ fn read_1x(picture: &Frame) -> Result<MapName, MapUnreadable> {
             if p.iter().all(|&c| c < DARK) {
                 return Err(MapUnreadable::Covered);
             }
-            if !near(p, band, INK) {
+            if solid(p) {
                 ink.push((x, y));
             }
         }
@@ -199,7 +266,12 @@ fn read_1x(picture: &Frame) -> Result<MapName, MapUnreadable> {
         let i = ((y - y0) * w + (x - x0)) as usize;
         bits[i / 8] |= 1 << (i % 8);
     }
-    bits.into_iter().for_each(&mut feed);
+    bits.iter().copied().for_each(&mut feed);
+    let shape = picture.blurred_color().then_some(Shape {
+        width: w,
+        height: h,
+        bits,
+    });
 
     // The last line: the rows of ink after the last blank row.
     let line_top = (y0..=y1)
@@ -213,6 +285,7 @@ fn read_1x(picture: &Frame) -> Result<MapName, MapUnreadable> {
     Ok(MapName {
         key: format!("{hash:016x}"),
         picture: picture_of(picture, band, (lx0, line_top), (lx1, y1), (top, bottom)),
+        shape,
     })
 }
 
@@ -267,6 +340,10 @@ pub struct MapFollower {
     want: Option<Want>,
     /// The last read while waiting for two in a row to agree: its key, or `None` for unreadable.
     last: Option<Option<String>>,
+    /// The name last reported and the last read, for a name read through a browser's blur a pixel
+    /// off ([`MapName::close_to`]).
+    shown: Option<MapName>,
+    last_name: Option<MapName>,
     reads: u32,
     /// Frames since the last whole frame.
     since: u32,
@@ -327,7 +404,16 @@ impl MapFollower {
             None => Want::Change,
             Some(_) => Want::Check,
         });
-        let read = read(frame).ok();
+        // Through a browser's blur, a name a pixel or two off the map reported, or the last read,
+        // is that name.
+        let read = read(frame).ok().map(|name| {
+            [&self.shown, &self.last_name]
+                .into_iter()
+                .flatten()
+                .find(|known| name.close_to(known))
+                .cloned()
+                .unwrap_or(name)
+        });
         let key = read.as_ref().map(|name| name.key.clone());
         // Nothing new, or a check that can't see the name: no news.
         if self.map.as_ref() == Some(&key) || (want == Want::Check && key.is_none()) {
@@ -337,15 +423,18 @@ impl MapFollower {
         if self.last.as_ref() == Some(&key) {
             self.finish();
             self.map = Some(key);
+            self.shown.clone_from(&read);
             return Some(read);
         }
         self.last = Some(key);
+        self.last_name.clone_from(&read);
         self.reads += 1;
         if self.reads >= SETTLE_READS {
             self.finish();
             // After a map change, a name that never settled is an unknown map.
             if want == Want::Change && self.map != Some(None) {
                 self.map = Some(None);
+                self.shown = None;
                 return Some(None);
             }
         }
@@ -355,12 +444,14 @@ impl MapFollower {
     fn start(&mut self, want: Want) {
         self.want = Some(want);
         self.last = None;
+        self.last_name = None;
         self.reads = 0;
     }
 
     fn finish(&mut self) {
         self.want = None;
         self.last = None;
+        self.last_name = None;
         self.reads = 0;
     }
 }
@@ -632,5 +723,159 @@ mod tests {
                 .map(|m| m.map(|n| n.key)),
             Some(Some(first.key))
         );
+    }
+
+    /// Every place a share's 2x2 color blocks can start, relative to the game area.
+    const PHASES: [(u32, u32); 4] = [(0, 0), (1, 0), (0, 1), (1, 1)];
+
+    /// `bgra` (`width` x `height`) as Chrome on Windows shares it, its color blocks starting at
+    /// `phase`.
+    fn blurred(bgra: &[u8], width: u32, height: u32, phase: (u32, u32)) -> Vec<u8> {
+        let mut bgra = bgra.to_vec();
+        color_blur::blur_like_chrome(&mut bgra, width, height, width as usize * 4, phase);
+        bgra
+    }
+
+    /// `bgra`, a 1366x768 game, as a frame declared blurred.
+    fn shared(bgra: &[u8]) -> Frame<'_> {
+        Frame::new(1366, 768, 1366 * 4, bgra)
+            .unwrap()
+            .with_blurred_color()
+    }
+
+    /// The name read in `bgra` (`width` x `height`), declared blurred.
+    fn read_blurred(bgra: &[u8], width: u32, height: u32) -> Result<MapName, MapUnreadable> {
+        let frame = Frame::new(width, height, width as usize * 4, bgra)
+            .unwrap()
+            .with_blurred_color();
+        read(&frame)
+    }
+
+    /// `canvas`'s pixels stretched to 1920x1080, as the game fills that game area.
+    fn stretched(canvas: &Canvas) -> Vec<u8> {
+        let rgb: Vec<[u8; 3]> = canvas
+            .bgra
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| [p[2], p[1], p[0]])
+            .collect();
+        unstretch::stretch(&rgb, canvas.width, 1920, 1080, 0)
+    }
+
+    // Through a browser's blur, which shares each 2x2 block's color wherever the blocks start, the
+    // name reads at the game's own size and from a picture the game stretched, under one key at
+    // both, and a covered minimap is still unreadable. Fails if the band is told by its exact
+    // color, which undoing a stretch of a blurred picture spreads, or if the key counts the
+    // letters' shadow, which comes back differently.
+    #[test]
+    fn a_map_reads_through_a_browsers_blur_with_one_key_at_every_size() {
+        // The minimap at the game area's very edge, beside the window's white edge: the band's
+        // strip left of the icon is a few pixels wide there, and its color runs.
+        let at_edge = |name: &str| {
+            let mut canvas = game(Some(&Minimap {
+                at: (1, 1),
+                ..Minimap::new("Victoria Road", name)
+            }));
+            canvas.fill(0, 0, 1, 768, [255, 255, 255]);
+            canvas
+        };
+        let forest = at_edge("Forest I");
+        let other = at_edge("Forest II");
+        let mut covered = forest.clone();
+        covered.fill(100, 44, 12, 8, [0, 0, 0]);
+        for phase in PHASES {
+            let own = read_blurred(&blurred(&forest.bgra, 1366, 768, phase), 1366, 768).unwrap();
+            let big = read_blurred(&blurred(&stretched(&forest), 1920, 1080, phase), 1920, 1080);
+            assert_eq!(big.map(|n| n.key), Ok(own.key.clone()), "{phase:?}");
+            let another = read_blurred(&blurred(&other.bgra, 1366, 768, phase), 1366, 768);
+            assert_ne!(another.unwrap().key, own.key, "{phase:?}");
+            let hidden = read_blurred(&blurred(&covered.bgra, 1366, 768, phase), 1366, 768);
+            assert_eq!(
+                hidden.map(|n| n.key),
+                Err(MapUnreadable::Covered),
+                "{phase:?}"
+            );
+        }
+    }
+
+    // Through a browser's blur the key counts only the letters' solid pixels: a soft one at a
+    // letter's edge, which comes back a little differently from a stretched picture or where the
+    // blur's blocks fall otherwise, leaves it as it was. Fails if the key counts every pixel off
+    // the band's color, as the app's does.
+    #[test]
+    fn a_soft_pixel_at_a_letters_edge_leaves_the_key_through_a_browsers_blur() {
+        let forest = game(Some(&Minimap::new("Victoria Road", "Forest I")));
+        let (x, y) = (40..60)
+            .flat_map(|y| (60..200).map(move |x| (x, y)))
+            .find(|&(x, y)| {
+                forest.get(x, y) == [255, 255, 255] && forest.get(x, y.saturating_sub(1)) == BAND
+            })
+            .unwrap();
+        // Above a letter's top: 45% of the way from the band to white.
+        let mut soft = forest.clone();
+        let mix = BAND.map(|c| (f32::from(c) + 0.45 * (255.0 - f32::from(c))).round() as u8);
+        soft.set(x, y - 1, mix);
+        for phase in PHASES {
+            let plain = read_blurred(&blurred(&forest.bgra, 1366, 768, phase), 1366, 768);
+            let edged = read_blurred(&blurred(&soft.bgra, 1366, 768, phase), 1366, 768);
+            assert_eq!(edged.map(|n| n.key), plain.map(|n| n.key), "{phase:?}");
+        }
+    }
+
+    // Through a browser's blur a name read a pixel off, as the same map's can be once the game
+    // switches between a window and Full Screen, is the map already reported, and another name is
+    // still another map. The app's exact frames still go by the exact key. Fails if names read
+    // through the blur are told apart by key alone, or the app's by anything else.
+    #[test]
+    fn a_name_read_a_pixel_off_through_a_browsers_blur_is_the_same_map() {
+        let forest = game(Some(&Minimap::new("Victoria Road", "Forest I")));
+        let other = game(Some(&Minimap::new("Victoria Road", "Forest II")));
+        // One pixel of the name's letters left out.
+        let mut off = forest.clone();
+        let letter = (40..60)
+            .flat_map(|y| (60..200).map(move |x| (x, y)))
+            .find(|&(x, y)| forest.get(x, y) == [255, 255, 255])
+            .unwrap();
+        off.set(letter.0, letter.1, BAND);
+        let dark = Canvas::new(1366, 768);
+        let as_shared = |canvas: &Canvas| blurred(&canvas.bgra, 1366, 768, (1, 1));
+        let (forest_b, off_b, other_b) = (as_shared(&forest), as_shared(&off), as_shared(&other));
+        let mut follower = MapFollower::new();
+        follower.observe(&strip(&forest), false);
+        assert_eq!(follower.observe(&shared(&forest_b), false), None);
+        let first = follower
+            .observe(&shared(&forest_b), false)
+            .unwrap()
+            .unwrap();
+        // A check reads it a pixel off: no news.
+        for _ in 0..CHECK_EVERY {
+            follower.observe(&strip(&forest), false);
+        }
+        assert_eq!(follower.observe(&shared(&off_b), false), None);
+        assert!(!follower.wants_whole_frame());
+        // Back after a fade, read a pixel off: the same map again, no news.
+        follower.observe(&strip(&dark), true);
+        follower.observe(&strip(&forest), false);
+        assert_eq!(follower.observe(&shared(&off_b), false), None);
+        assert!(!follower.wants_whole_frame(), "settled at once");
+        // Another name after a fade: another map.
+        follower.observe(&strip(&dark), true);
+        follower.observe(&strip(&other), false);
+        assert_eq!(follower.observe(&shared(&other_b), false), None);
+        let next = follower.observe(&shared(&other_b), false).unwrap().unwrap();
+        assert_ne!(next.key, first.key);
+
+        // The app's exact frames: a pixel off is another name.
+        let mut exact = MapFollower::new();
+        exact.observe(&strip(&forest), false);
+        exact.observe(&forest.frame(), false);
+        let known = exact.observe(&forest.frame(), false).unwrap().unwrap();
+        for _ in 0..CHECK_EVERY {
+            exact.observe(&strip(&forest), false);
+        }
+        exact.observe(&off.frame(), false);
+        let changed = exact.observe(&off.frame(), false).unwrap().unwrap();
+        assert_ne!(changed.key, known.key);
     }
 }
