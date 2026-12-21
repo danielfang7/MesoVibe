@@ -13,8 +13,9 @@ wasm/pkg/
 # Node / TypeScript
 node_modules/
 dist/
-# The browser test page built for hosting (ui/vite.web-test.config.ts).
+# The browser test page and the browser version, built for hosting (ui/vite.web-test.config.ts, ui/vite.config.ts --mode web).
 ui/dist-web-test/
+ui/dist-web/
 *.tsbuildinfo
 
 # Env / secrets

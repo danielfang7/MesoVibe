@@ -1,26 +1,48 @@
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { defineConfig } from "vite";
 
+const page = (name: string) => fileURLToPath(new URL(name, import.meta.url));
+
+/** MesoVibe's version, as the app has it: the workspace's in Cargo.toml. */
+function version(): string {
+  const cargo = readFileSync(new URL("../Cargo.toml", import.meta.url), "utf8");
+  const found = /^\[workspace\.package\][^[]*?^version = "([^"]+)"/m.exec(cargo);
+  if (found === null) throw new Error("No version in Cargo.toml's [workspace.package]");
+  return found[1]!;
+}
+
 // The panel takes the SDK from source, so it builds and runs (scripts/panel.test.mjs) without the
 // SDK's dist. Plugins still bundle against the SDK's build output (plugins/build.mjs).
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   resolve: {
     alias: {
       "@mesovibe/sdk": fileURLToPath(new URL("../sdk/src/index.ts", import.meta.url)),
     },
   },
   server: { strictPort: true },
-  // Four pages: the panel, and the mini-HUD, chat overlay and price label the host opens over the
-  // game (app/src/dock.rs).
-  build: {
-    rollupOptions: {
-      input: {
-        panel: fileURLToPath(new URL("index.html", import.meta.url)),
-        hud: fileURLToPath(new URL("hud.html", import.meta.url)),
-        chat: fileURLToPath(new URL("chat.html", import.meta.url)),
-        label: fileURLToPath(new URL("label.html", import.meta.url)),
-      },
-    },
-  },
-});
+  define: { __MESOVIBE_VERSION__: JSON.stringify(version()) },
+  worker: { format: "es" as const },
+  build:
+    mode === "web"
+      ? // `--mode web`: the browser version's page alone, into dist-web/, with the engine worker. The
+        // app's pages never carry the browser's host, nor this page the app's (ipc.ts, connect).
+        {
+          outDir: "dist-web",
+          emptyOutDir: true,
+          rollupOptions: {
+            input: { web: page("web.html") },
+            // The Tauri library sets up its constants as it loads, which would keep all of it in
+            // this page though nothing here calls it.
+            treeshake: { moduleSideEffects: (id: string) => !id.includes("@tauri-apps") },
+          },
+        }
+      : // Four pages: the panel, and the mini-HUD, chat overlay and price label the host opens over
+        // the game (app/src/dock.rs).
+        {
+          rollupOptions: {
+            input: { panel: page("index.html"), hud: page("hud.html"), chat: page("chat.html"), label: page("label.html") },
+          },
+        },
+}));

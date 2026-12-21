@@ -245,6 +245,32 @@ export interface AppInfo {
   version: string;
   os: string;
   eventSchema: number;
+  /** What this host can do; absent, all of it (the app). The browser version leaves out what only an app can do. */
+  features?: Features;
+}
+
+/** Parts of the panel that only some hosts can offer. */
+export interface Features {
+  /** The Dock beside the game, the mini-HUD and the chat overlay and price label over it. */
+  overlays: boolean;
+  /** Opening with the game at login. */
+  startup: boolean;
+  /** Updating itself. */
+  updates: boolean;
+  /** Safe mode: capture off. In a browser, not sharing is the same thing. */
+  safeMode: boolean;
+  /** Opening the system's privacy settings. */
+  privacySettings: boolean;
+}
+
+/** What the status strip says about sharing the game window in a browser, with the button that comes next. */
+export interface ShareHelp {
+  /** The strip's status line; null leaves the panel's own. */
+  text: string | null;
+  tone: "idle" | "warn" | "danger";
+  /** More lines under it. */
+  body: string[];
+  actions: { label: string; key: string; primary: boolean; act: () => void }[];
 }
 
 export type State = "off" | "no_game" | "capturing" | "paused" | "blocked";
@@ -345,6 +371,8 @@ export interface Host {
   teachTooltipName(token: number, name: string | null): Promise<void>;
   /** Opens the item's page on Cozy Markets, or with no item Cozy's front page, in the browser. */
   openPricePage(id: number | null, world: World): Promise<void>;
+  /** In a browser: sharing the game window, which the status strip asks for and explains. */
+  share?: { onHelp(handler: (help: ShareHelp | null) => void): void };
 }
 
 /**
@@ -434,7 +462,9 @@ export interface HudHost {
 const tauriHud: HudHost = {
   latestSummary: () => invoke<HudSummary | null>("hud_summary"),
   look: () => invoke<Look>("hud_look"),
-  onStatus: tauri.onStatus,
+  // A call, not the panel host's method itself, so the browser page's build, which never opens
+  // this window, can leave the app's host out.
+  onStatus: (handler) => tauri.onStatus(handler),
   onSummary: (handler) => hear<HudSummary | null>("hud://summary", handler),
   onLook: (handler) => hear<Look>("look://changed", handler),
 };
@@ -449,9 +479,9 @@ export interface ChatHost {
 }
 
 const tauriChat: ChatHost = {
-  settings: tauri.settings,
-  chatHistory: tauri.chatHistory,
-  onChat: tauri.onChat,
+  settings: () => tauri.settings(),
+  chatHistory: () => tauri.chatHistory(),
+  onChat: (handler) => tauri.onChat(handler),
   onChoice: (handler) => hear<ChatOverlayChoice>("chat://overlay", handler),
 };
 
@@ -474,6 +504,9 @@ function mockScenario(): string | null {
 
 /** The host to use: the real one, or in development the stand-in when the URL asks for it. */
 export async function connect(): Promise<Host> {
+  // The browser version's host. Decided when building, so the app never carries it and the
+  // browser page never carries the app's.
+  if (import.meta.env.MODE === "web") return (await import("./web/host.js")).connectWeb();
   if (import.meta.env.DEV) {
     const scenario = mockScenario();
     if (scenario !== null) return (await import("./mock.js")).mockHost(scenario);
