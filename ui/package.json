@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "node copy-plugins.mjs && vite",
+    "dev:web": "node copy-plugins.mjs && vite --mode web",
     "build": "node copy-plugins.mjs && tsc --noEmit -p tsconfig.json && vite build",
     "build:web": "node copy-plugins.mjs && vite build --mode web",
     "build:web-test": "tsc -p web-test/tsconfig.json && vite build --config vite.web-test.config.ts"

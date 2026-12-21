@@ -57,7 +57,7 @@ function card(view: HudView): HTMLElement {
   const band = h(
     "div",
     { class: `hud-band ${view.band.tone}` },
-    h("span", { class: "hud-brand" }, h("img", { attrs: { src: "/logo.svg", alt: "", width: "14", height: "14" } }), "MesoVibe"),
+    h("span", { class: "hud-brand" }, h("img", { attrs: { src: `${import.meta.env.BASE_URL}logo.svg`, alt: "", width: "14", height: "14" } }), "MesoVibe"),
     h(
       "span",
       { class: "hud-status" },

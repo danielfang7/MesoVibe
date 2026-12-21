@@ -145,7 +145,8 @@ export class PluginHost {
     // Stopped, or started again, while the saved data loaded.
     if (this.waiting !== waiting) return;
     this.waiting = null;
-    const worker = new Worker(`/plugins/${this.id}.js`, { type: "module", name: this.id });
+    // From the page's own folder: the browser version is served below the website's root.
+    const worker = new Worker(`${import.meta.env.BASE_URL}plugins/${this.id}.js`, { type: "module", name: this.id });
     this.worker = worker;
     worker.onmessage = (message: MessageEvent<ToHost>) => this.receive(message.data);
     worker.onerror = (error) => {
