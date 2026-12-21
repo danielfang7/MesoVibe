@@ -570,14 +570,19 @@ mod tests {
         let panel = block("tauri");
         let (mut commands, mut events) = (Vec::new(), Vec::new());
         for line in block(host).lines().skip(1) {
-            let line = match line.split_once(": tauri.") {
-                Some((_, key)) => panel
-                    .lines()
-                    .find(|l| {
-                        l.trim_start()
-                            .starts_with(&format!("{}:", key.trim_end_matches(',')))
-                    })
-                    .expect(key),
+            // Another window's host may call the panel's (`onChat: (h) => tauri.onChat(h)`): then
+            // it calls what the panel's method does.
+            let line = match line.split_once("tauri.") {
+                Some((_, rest)) => {
+                    let key: String = rest
+                        .chars()
+                        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                        .collect();
+                    panel
+                        .lines()
+                        .find(|l| l.trim_start().starts_with(&format!("{key}:")))
+                        .expect(&key)
+                }
                 None => line,
             };
             commands.extend(named(line, "invoke<"));
