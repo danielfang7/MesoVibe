@@ -166,6 +166,14 @@ fn green_ink(p: [u8; 3]) -> bool {
     p[2] < 120
 }
 
+/// The brackets through a browser's blur: a bracket's one-pixel strokes take on the color of the
+/// white digits and dark field beside them, more so on a Retina Mac whose game is drawn a pixel off
+/// the video's grid, so their blue can rise past [`green_ink`]'s. They still lean yellow-green,
+/// their green well over their blue, which white and grey never are.
+fn blurred_green_ink(p: [u8; 3]) -> bool {
+    i32::from(p[1]) - i32::from(p[2]) >= 40
+}
+
 #[derive(Debug, Clone, Copy)]
 struct Layout {
     hud_left: u32,
@@ -1555,7 +1563,12 @@ fn is_green(frame: &Frame, rect: Rect, (x, glyph): &(u32, Glyph)) -> bool {
         for dx in 0..glyph.width() {
             if glyph.is_ink(dx, dy) {
                 all += 1;
-                if green_ink(frame.rgb(x + dx, rect.y + dy)) {
+                let p = frame.rgb(x + dx, rect.y + dy);
+                let ink = match frame.blurred_color() {
+                    false => green_ink(p),
+                    true => blurred_green_ink(p),
+                };
+                if ink {
                     green += 1;
                 }
             }
@@ -2362,6 +2375,27 @@ mod tests {
     use super::*;
 
     use super::test_support::*;
+
+    // Through a browser's blur the EXP field's one-pixel brackets take on the color of the digits
+    // and field beside them, on a Retina Mac with the game drawn a pixel off enough that their blue
+    // passes the exact test's bar; their green still stands well over their blue. Fails if a
+    // blurred frame's brackets are told by the exact bar, which finds no HUD there.
+    #[test]
+    fn brackets_lean_green_through_a_browsers_blur() {
+        let hud = Hud::new();
+        let mut canvas = hud.draw(1366, 768, &exp_text(126_987, 3916), "41");
+        // The brackets as measured through Chrome on a Mac: blue over 120, green far over it.
+        for y in 0..768 {
+            for x in 0..1366 {
+                if canvas.get(x, y) == GREEN {
+                    canvas.set(x, y, [190, 210, 140]);
+                }
+            }
+        }
+        let frame = canvas.frame();
+        assert_eq!(hud_row(&frame), None, "the exact bar: blue too high");
+        assert_eq!(hud_row(&frame.with_blurred_color()), Some(0));
+    }
 
     /// Feeds frames of `level` at each EXP to `observe` and returns what came out.
     fn feed(

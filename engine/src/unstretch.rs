@@ -226,6 +226,101 @@ pub fn average(frame: &Frame) -> Option<Picture> {
     })
 }
 
+/// [`average`], with the blocks starting at (`px`, `py`) in captured pixels, each below the scale:
+/// where the game's pixels start in a browser's picture when Wine draws the game a pixel off
+/// inside its window ([`block_offset_by_brightness`]). A block the frame's right or bottom edge
+/// cuts is averaged from the pixels the frame holds. `None` at scale 1.
+pub fn average_from(frame: &Frame, (px, py): (u32, u32)) -> Option<Picture> {
+    let scale = frame.scale();
+    if scale < 2 || px >= scale || py >= scale {
+        return None;
+    }
+    if (px, py) == (0, 0) {
+        return average(frame);
+    }
+    let (w, h) = (frame.width(), frame.height());
+    let (width, height) = (w / scale, h / scale);
+    let first_row = frame
+        .first_row()
+        .saturating_sub(py)
+        .div_ceil(scale)
+        .min(height);
+    let mut bgra = Vec::with_capacity(((height - first_row) * width * 4) as usize);
+    let mut sums = vec![0u32; (width * 4) as usize];
+    let mut counts = vec![0u32; width as usize];
+    for k in first_row..height {
+        sums.fill(0);
+        counts.fill(0);
+        for y in py + scale * k..(py + scale * (k + 1)).min(h) {
+            let row = frame.row(y);
+            for (c, (sum, count)) in sums
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .zip(counts.iter_mut())
+                .enumerate()
+            {
+                let x0 = px + scale * c as u32;
+                for x in x0..(x0 + scale).min(w) {
+                    let i = x as usize * 4;
+                    for (total, &value) in sum.iter_mut().zip(&row[i..i + 4]) {
+                        *total += u32::from(value);
+                    }
+                    *count += 1;
+                }
+            }
+        }
+        for (sum, &count) in sums.as_chunks::<4>().0.iter().zip(&counts) {
+            let n = count.max(1);
+            bgra.extend(sum.iter().map(|total| ((total + n / 2) / n) as u8));
+        }
+    }
+    Some(Picture {
+        width,
+        height,
+        first_row,
+        bgra,
+        source: frame.source(),
+        blurred: frame.blurred_color(),
+    })
+}
+
+/// Where the blocks start in a frame at a backing scale above 1, by brightness: (x, y) in captured
+/// pixels, each below the scale, where the fewest of a sample of blocks hold pixels of different
+/// brightness. For a browser's picture, which keeps each pixel's brightness but stores color on a
+/// 2x2 grid of its own: the game's blocks needn't fall on that grid, as when Wine draws the game a
+/// pixel off inside its window, so they're found by brightness, not color. `None` at scale 1, or
+/// in a frame too small to sample.
+pub fn block_offset_by_brightness(frame: &Frame) -> Option<(u32, u32)> {
+    let scale = frame.scale();
+    let (w, first, h) = (frame.width(), frame.first_row(), frame.height());
+    if scale < 2 || w < 4 * scale || h - first < 4 * scale {
+        return None;
+    }
+    let light = |x: u32, y: u32| crate::color_blur::brightness(frame.rgb(x, y));
+    let mixed = |(px, py): (u32, u32)| {
+        let mut count = 0u32;
+        let mut y = first + (py + scale - first % scale) % scale;
+        while y + scale <= h {
+            let mut x = px;
+            while x + scale <= w {
+                let first = light(x, y);
+                if (0..scale)
+                    .any(|dy| (0..scale).any(|dx| light(x + dx, y + dy).abs_diff(first) > 3))
+                {
+                    count += 1;
+                }
+                x += 3 * scale;
+            }
+            y += 3 * scale;
+        }
+        count
+    };
+    (0..scale)
+        .flat_map(|py| (0..scale).map(move |px| (px, py)))
+        .min_by_key(|&offset| mixed(offset))
+}
+
 /// One pixel from each block of a frame at a backing scale, with the blocks starting at
 /// `(px, py)`.
 fn sample(frame: &Frame, (px, py): (u32, u32)) -> Picture {
@@ -1324,5 +1419,50 @@ mod tests {
         assert!(bottom_rows(&frame, 32).is_some());
         assert_eq!(rows_needed(768, NATIVE_HEIGHT, 32), None);
         assert_eq!(rows_needed(1080, NATIVE_HEIGHT, 0), None);
+    }
+
+    // A Retina picture's blocks are found by brightness wherever they start, and averaged from
+    // there into the game's pixels, a block the frame's edge cuts from what it holds. Fails if the
+    // blocks are taken from the corner, a cut block is left out, or blocks are told by color,
+    // which video shares on a 2x2 grid of its own that a game drawn a pixel off doesn't fall on.
+    #[test]
+    fn blocks_a_pixel_off_are_found_by_brightness_and_averaged_from_there() {
+        // A 6x4 game, each pixel its own brightness, doubled and moved a pixel right and down, its
+        // color leaning one way or the other by video's grid at the same brightness.
+        let (gw, gh) = (6u32, 4u32);
+        let shade = |x: u32, y: u32| (40 + 20 * x + 25 * y) as u8;
+        let (w, h) = (gw * 2, gh * 2);
+        let mut bgra = Vec::with_capacity((w * h * 4) as usize);
+        for y in 0..h {
+            for x in 0..w {
+                let v = match (x, y) {
+                    (0, _) | (_, 0) => 0,
+                    _ => shade((x - 1) / 2, (y - 1) / 2),
+                };
+                // Red up by 20 and green down by 10 leaves brightness within a level.
+                let lean: i16 = if (x / 2 + y / 2) % 2 == 0 { 1 } else { -1 };
+                let r = (i16::from(v) + 20 * lean).clamp(0, 255) as u8;
+                let g = (i16::from(v) - 10 * lean).clamp(0, 255) as u8;
+                bgra.extend_from_slice(&[v, g, r, 255]);
+            }
+        }
+        let frame = Frame::new(w, h, w as usize * 4, &bgra)
+            .unwrap()
+            .with_scale(2)
+            .unwrap();
+        assert_eq!(block_offset_by_brightness(&frame), Some((1, 1)));
+        let picture = average_from(&frame, (1, 1)).unwrap();
+        let game = picture.frame();
+        assert_eq!((game.width(), game.height()), (gw, gh));
+        for y in 0..gh {
+            for x in 0..gw {
+                let light = crate::color_blur::brightness(game.rgb(x, y));
+                assert!(light.abs_diff(shade(x, y)) <= 1, "({x}, {y}): {light}");
+            }
+        }
+        // From the corner, each pixel would mix four of the game's.
+        let corner = average(&frame).unwrap();
+        let light = crate::color_blur::brightness(corner.frame().rgb(2, 1));
+        assert!(light.abs_diff(shade(2, 1)) > 5);
     }
 }

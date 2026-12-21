@@ -11,10 +11,13 @@
 //! each pixel's color with the neighboring blocks' (Chrome does on a Mac), so the page copies the
 //! video's planes as they are and the engine converts them ([`yuv`]), each pixel taking its own
 //! block's color. On a Retina Mac, where every game pixel is one block, the colors come back as the
-//! game drew them. At 1x a block spans four game pixels, so their color is shared, and the readers
-//! read such pictures as blurred ([`Color`]). The copied rows of a Retina picture are read with
-//! each block averaged into one game pixel ([`unstretch::average`]), so the engine sees a plain
-//! picture at the game's own size.
+//! game drew them, as long as the game's blocks fall on the video's own grid. Wine sometimes draws
+//! the game a pixel off inside its window, and at 1x a block spans four game pixels: either way a
+//! game pixel's color is shared with its neighbors', and the readers read such pictures as blurred
+//! ([`Color`]). The copied rows of a Retina picture are read with each of the game's blocks
+//! averaged into one game pixel, from where the blocks start ([`locate::Area::blocks`], found by
+//! brightness, which video keeps for every pixel), so the engine sees a plain picture at the
+//! game's own size.
 //!
 //! Like the app, this only ever reads pixels the player chose to share: it sends no input to the
 //! game, reads no game memory or files, and touches no network traffic (see Fair play in
@@ -241,14 +244,15 @@ impl Share {
 
     /// Whether the readers must read `area`'s colors as blurred: unless each game pixel has its own
     /// color, which it does when the browser held every pixel's, or when the engine converted the
-    /// video and each game pixel covers whole 2x2 blocks of it.
+    /// video and each game pixel covers whole 2x2 blocks of it: the game's own blocks, which start
+    /// a pixel off the area's corner when Wine draws the game that way, at even places in the
+    /// picture.
     pub fn blurred(&self, area: Area) -> bool {
         match self.color {
             Color::Pixels => false,
             Color::Blocks => {
-                !(area.scale.is_multiple_of(2)
-                    && area.left.is_multiple_of(2)
-                    && area.top.is_multiple_of(2))
+                let (x, y) = (area.left + area.blocks.0, area.top + area.blocks.1);
+                !(area.scale.is_multiple_of(2) && x.is_multiple_of(2) && y.is_multiple_of(2))
             }
             Color::Blended => true,
         }
@@ -353,7 +357,7 @@ impl Backend for Share {
         }
         let averaged = Frame::bottom(width, height, first_row, row, &bgra)
             .and_then(|frame| frame.with_scale(area.scale))
-            .and_then(|frame| unstretch::average(&frame));
+            .and_then(|frame| unstretch::average_from(&frame, area.blocks));
         let (first_row, bgra) = match averaged {
             Some(picture) => (picture.frame().first_row(), picture.into_bgra()),
             None => (area.height, Vec::new()),
