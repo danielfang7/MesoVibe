@@ -60,6 +60,12 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm --filter @mesovibe/ui exec tsc -p web-test/tsconfig.json
+      - name: Build the browser version
+        run: |
+          pnpm build
+          pnpm --filter @mesovibe/ui run build:web
+      - name: Check the browser version in Chrome
+        run: node scripts/check-web-page.mjs ui/dist-web
 
   node:
     name: Node (${{ matrix.os }})

@@ -12,7 +12,7 @@ import { darkWatch, fullScreenWatch } from "./dark.js";
 import { append, h, icon, replace } from "./dom.js";
 import type { IconName } from "./dom.js";
 import { connect } from "./ipc.js";
-import type { AppInfo, ChatChannel, ChatChannels, ChatColors, ChatLine, ChatPosition, Corner, Display, Host, Look, Settings, Startup, Status, UpdateStatus, World } from "./ipc.js";
+import type { AppInfo, ChatChannel, ChatChannels, ChatColors, ChatLine, ChatPosition, Corner, Display, Features, Host, Look, Settings, ShareHelp, Startup, Status, UpdateStatus, World } from "./ipc.js";
 import { applyLook, shownLook } from "./look.js";
 import { PluginHost, confirmDialog, namePicture, renderView } from "./plugins.js";
 import type { Folds } from "./plugins.js";
@@ -165,6 +165,8 @@ interface Panel {
   helpOpen: boolean;
   crashed: string | null;
   info: AppInfo | null;
+  /** In a browser: what the strip says about sharing the game window, or null while it goes as it should. */
+  shareHelp: ShareHelp | null;
   /** The first EXP/hr of this run has arrived (its one animation). */
   rateShown: boolean;
   /** "Open with MapleStory Classic", once the host has said. */
@@ -196,6 +198,16 @@ interface Panel {
   folds: Folds;
 }
 
+/** Whether the host offers a part of the panel: the app offers all of it, a browser leaves out what only an app can do. */
+function can(panel: Panel, feature: keyof Features): boolean {
+  return panel.info?.features?.[feature] ?? true;
+}
+
+/** Where MesoVibe keeps things, in the player's words. */
+function keptHere(panel: Panel): string {
+  return panel.info?.os === "web" ? "in this browser" : "on this computer";
+}
+
 /**
  * The session strip's first line: whether MesoVibe is reading the game, and if not, why; while it
  * reads, whether the session is running or paused.
@@ -203,6 +215,8 @@ interface Panel {
 function statusLine(panel: Panel): { text: string; tone: "live" | "idle" | "paused" | "warn" | "danger" } {
   const status = panel.status;
   if (panel.settings.safeMode) return { text: "Safe mode: MesoVibe isn't reading the game.", tone: "idle" };
+  // In a browser, MesoVibe reads only a window the player shares.
+  if (panel.shareHelp?.text) return { text: panel.shareHelp.text, tone: panel.shareHelp.tone };
   if (status === null || !status.reading) return { text: "Starting…", tone: "idle" };
   switch (status.state) {
     case "off":
@@ -279,6 +293,7 @@ function shell(initial: Settings): void {
     helpOpen: false,
     crashed: null,
     info: null,
+    shareHelp: null,
     rateShown: false,
     startup: null,
     startupError: null,
@@ -768,6 +783,17 @@ function shell(initial: Settings): void {
     view.scrollTop = atBottom ? view.scrollHeight : top;
   }
 
+  /** The share's lines and buttons under the strip's status line, in a browser. */
+  function shareHelpView(share: ShareHelp): HTMLElement {
+    const actions = share.actions.map((action) => button(action.label, action.act, action.primary ? "primary" : "secondary", action.key));
+    return h(
+      "div",
+      { class: "help-body" },
+      ...share.body.map((line) => h("p", {}, line)),
+      actions.length === 0 ? null : h("div", { class: "actions" }, ...actions),
+    );
+  }
+
   function paintStrip(): void {
     const line = statusLine(panel);
     dot.className = `dot ${line.tone}`;
@@ -778,13 +804,16 @@ function shell(initial: Settings): void {
     const blocked = !panel.settings.safeMode && status?.state === "blocked";
     // Statuses arrive four times a second; rebuild the help row only when it changes, so a focused
     // button stays the same element and screen readers aren't told about it again.
+    const share = panel.settings.safeMode ? null : panel.shareHelp;
     const helpKey = JSON.stringify([
       panel.settings.safeMode,
       blocked,
       panel.helpOpen,
       blocked ? (status?.error ?? null) : null,
-      // The macOS "Open System Settings" button depends on it, and app info can arrive late.
+      // The macOS "Open System Settings" button depends on them, and app info can arrive late.
       panel.info?.os ?? null,
+      can(panel, "privacySettings"),
+      share === null ? null : [share.body, share.actions.map((action) => action.key)],
     ]);
     if (helpKey !== paintedHelp) {
       paintedHelp = helpKey;
@@ -795,39 +824,41 @@ function shell(initial: Settings): void {
         // MesoVibe has had a chance to read the game; the strip offers the way back.
         panel.settings.safeMode
           ? h("div", { class: "actions" }, button("Start reading", () => void setSafeMode(false), "primary", "start-reading"))
-          : blocked
-            ? h(
-                "div",
-                {},
-                panel.helpOpen
-                  ? h(
-                      "div",
-                      { class: "help-body" },
-                      h("p", {}, status?.error ?? "Capture stopped."),
-                      h(
+          : share !== null && (share.body.length > 0 || share.actions.length > 0)
+            ? shareHelpView(share)
+            : blocked
+              ? h(
+                  "div",
+                  {},
+                  panel.helpOpen
+                    ? h(
+                        "div",
+                        { class: "help-body" },
+                        h("p", {}, status?.error ?? "Capture stopped."),
+                        h(
+                          "div",
+                          { class: "actions" },
+                          panel.info?.os === "macos" && can(panel, "privacySettings")
+                            ? button("Open System Settings", () => void host.openPrivacySettings(), "primary", "help-open")
+                            : null,
+                          button("Try again", () => void host.retry(), "secondary", "help-retry"),
+                        ),
+                      )
+                    : h(
                         "div",
                         { class: "actions" },
-                        panel.info?.os === "macos"
-                          ? button("Open System Settings", () => void host.openPrivacySettings(), "primary", "help-open")
-                          : null,
-                        button("Try again", () => void host.retry(), "secondary", "help-retry"),
+                        button(
+                          "How to fix",
+                          () => {
+                            panel.helpOpen = true;
+                            paintStrip();
+                          },
+                          "primary",
+                          "help-how",
+                        ),
                       ),
-                    )
-                  : h(
-                      "div",
-                      { class: "actions" },
-                      button(
-                        "How to fix",
-                        () => {
-                          panel.helpOpen = true;
-                          paintStrip();
-                        },
-                        "primary",
-                        "help-how",
-                      ),
-                    ),
-              )
-            : null,
+                )
+              : null,
       );
       // Start reading removes itself; keep the keyboard place in the strip, as End and Reset do.
       if (helpHadFocus && !helpSlot.contains(document.activeElement)) strip.focus({ preventScroll: true });
@@ -1153,7 +1184,7 @@ function shell(initial: Settings): void {
       });
   }
 
-  function chatView(): Node[] {
+  function chatView(): (Node | null)[] {
     const tab = panel.chatTab;
     const shown = messages(panel.chat.filter((line) => line.channel === tab));
     const note = chatNote();
@@ -1223,17 +1254,19 @@ function shell(initial: Settings): void {
           ? h("p", { class: "state empty" }, `${NO_LINES[tab]} Whispers, party and friend chat land here, away from megaphones.`)
           : h("ol", { class: "chat-log", attrs: { "aria-label": `${CHANNEL_NAME[tab]} messages` } }, ...items),
       ),
-      h(
-        "section",
-        { class: "block" },
-        h("h2", { class: "label" }, "Over the game"),
-        toggle("Show chat over the game", s.chatOverlay, (on) => setChatOverlay({ on }), "chat-overlay"),
-        s.chatOverlay ? positionPicker() : null,
-        s.chatOverlay
-          ? h("div", { class: "segmented chat-picks", attrs: { role: "group", "aria-label": "Chat over the game" } }, ...CHANNELS.map(pick))
-          : null,
-        s.chatOverlay ? h("div", { class: "chat-colors" }, ...CHANNELS.map(colorRow)) : null,
-      ),
+      can(panel, "overlays")
+        ? h(
+            "section",
+            { class: "block" },
+            h("h2", { class: "label" }, "Over the game"),
+            toggle("Show chat over the game", s.chatOverlay, (on) => setChatOverlay({ on }), "chat-overlay"),
+            s.chatOverlay ? positionPicker() : null,
+            s.chatOverlay
+              ? h("div", { class: "segmented chat-picks", attrs: { role: "group", "aria-label": "Chat over the game" } }, ...CHANNELS.map(pick))
+              : null,
+            s.chatOverlay ? h("div", { class: "chat-colors" }, ...CHANNELS.map(colorRow)) : null,
+          )
+        : null,
     ];
   }
 
@@ -1382,7 +1415,7 @@ function shell(initial: Settings): void {
         panel.snapshot !== null && reading
           ? h("img", { class: "thumbnail", attrs: { src: panel.snapshot, alt: "The part of the game window MesoVibe read last" } })
           : h("p", { class: "state empty" }, "No picture yet. It appears while MesoVibe is reading the game."),
-        h("p", { class: "text muted" }, "The exact rows MesoVibe reads, at the game's own size. This picture stays on this computer."),
+        h("p", { class: "text muted" }, `The exact rows MesoVibe reads, at the game's own size. This picture stays ${keptHere(panel)}.`),
         h("div", { class: "reading-box" }, h("span", { class: "label" }, "EXP bar"), h("span", { class: "mono" }, box)),
         reading && status
           ? h("div", { class: "reading-box", attrs: { "data-key": "sees-hp-mp" } }, h("span", { class: "label" }, "HP and MP"), h("span", status.hpMp ? { class: "mono" } : {}, hpMpLine(status)))
@@ -1500,6 +1533,7 @@ function shell(initial: Settings): void {
 
   function displaySettings(): Node {
     const s = panel.settings;
+    if (!can(panel, "overlays")) return h("section", { class: "block" }, h("h2", { class: "label" }, "Display"), lookSettings());
     return h(
       "section",
       { class: "block" },
@@ -1634,20 +1668,20 @@ function shell(initial: Settings): void {
     );
   }
 
-  function settingsView(): Node[] {
+  function settingsView(): (Node | null)[] {
     const info = panel.info;
+    const reading = [
+      can(panel, "safeMode")
+        ? hinted(
+            toggle("Safe mode", panel.settings.safeMode, (on) => void setSafeMode(on), "settings-safe"),
+            "Safe mode turns capture off. MesoVibe then reads nothing at all.",
+            "settings-safe-hint",
+          )
+        : null,
+      can(panel, "startup") ? startupSettings() : null,
+    ];
     return [
-      h(
-        "section",
-        { class: "block" },
-        h("h2", { class: "label" }, "Reading"),
-        hinted(
-          toggle("Safe mode", panel.settings.safeMode, (on) => void setSafeMode(on), "settings-safe"),
-          "Safe mode turns capture off. MesoVibe then reads nothing at all.",
-          "settings-safe-hint",
-        ),
-        startupSettings(),
-      ),
+      reading.some((part) => part !== null) ? h("section", { class: "block" }, h("h2", { class: "label" }, "Reading"), ...reading) : null,
       h(
         "section",
         { class: "block" },
@@ -1698,7 +1732,7 @@ function shell(initial: Settings): void {
         "section",
         { class: "block" },
         h("h2", { class: "label" }, "Privacy"),
-        h("p", {}, "Everything MesoVibe keeps stays on this computer."),
+        h("p", {}, `Everything MesoVibe keeps stays ${keptHere(panel)}.`),
         h(
           "button",
           {
@@ -1709,7 +1743,7 @@ function shell(initial: Settings): void {
                 confirmDialog(
                   {
                     title: "Delete all session history?",
-                    deletes: ["Every past session on this computer: EXP gained, time played, rates, mesos and items, and the All time totals."],
+                    deletes: [`Every past session ${keptHere(panel)}: EXP gained, time played, rates, mesos and items, and the All time totals.`],
                     keeps: ["The session running now, your settings, item names and NPC prices, map name pictures, and everything outside the Session Tracker."],
                     confirmLabel: "Delete session history",
                   },
@@ -1732,7 +1766,7 @@ function shell(initial: Settings): void {
           h("dt", {}, "Event schema"),
           h("dd", { class: "mono" }, info ? String(info.eventSchema) : "?"),
         ),
-        updateSettings(),
+        can(panel, "updates") ? updateSettings() : null,
         h("p", { class: "text muted", attrs: { "data-key": "settings-price-note" } }, PRICE_DOWNLOAD_NOTE),
         h("p", { class: "text muted" }, "Open source (BSD-2-Clause): github.com/danielfang7/MesoVibe"),
         h(
@@ -1800,6 +1834,10 @@ function shell(initial: Settings): void {
     } else if (panel.view === "sees") paintView();
   });
   void host.onChat(addChat);
+  host.share?.onHelp((help) => {
+    panel.shareHelp = help;
+    paintStrip();
+  });
   void host.chatHistory().then((lines) => {
     // Lines that came in meanwhile are already kept; the history goes before them.
     const known = new Set(panel.chat.map((line) => line.id));
