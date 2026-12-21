@@ -12,7 +12,7 @@ import { darkWatch, fullScreenWatch } from "./dark.js";
 import { append, h, icon, replace } from "./dom.js";
 import type { IconName } from "./dom.js";
 import { connect } from "./ipc.js";
-import type { AppInfo, ChatChannel, ChatChannels, ChatColors, ChatLine, ChatPosition, Corner, Display, Features, Host, Look, Settings, ShareHelp, Startup, Status, UpdateStatus, World } from "./ipc.js";
+import type { AppInfo, ChatChannel, ChatChannels, ChatColors, ChatLine, ChatPosition, Corner, Display, Features, Host, Look, PopOutHost, Settings, ShareHelp, Startup, Status, UpdateStatus, World } from "./ipc.js";
 import { applyLook, shownLook } from "./look.js";
 import { PluginHost, confirmDialog, namePicture, renderView } from "./plugins.js";
 import type { Folds } from "./plugins.js";
@@ -313,8 +313,9 @@ function shell(initial: Settings): void {
 
   // The strip's parts, built once and updated in place.
   const dot = h("span", { class: "dot", attrs: { "aria-hidden": "true" } });
-  const statusRow = h("div", { class: "strip-status", attrs: { role: "status", "aria-live": "polite" } });
-  const statusText = h("span", { class: "status-text" });
+  const statusRow = h("div", { class: "strip-status" });
+  // The live region is the words alone, so the pop-out button beside them isn't read out with them.
+  const statusText = h("span", { class: "status-text", attrs: { role: "status", "aria-live": "polite" } });
   /** After End or Reset, keyboard focus goes to the matching notice's Undo. */
   let focusUndo: { undo: string; until: number } | null = null;
   const sessionAction = (action: "end" | "reset") => () => {
@@ -358,6 +359,33 @@ function shell(initial: Settings): void {
   /** Pause, Reset and End: the same outlined button, its icon and its word. */
   const actionButton = (key: string, title: string | null, onClick: () => void) =>
     h("button", { class: "action", attrs: { type: "button", title, "data-key": key }, on: { click: onClick } });
+  /**
+   * In a browser that can: the mini-HUD in a small window that stays on top of the game, opened
+   * and closed here. The same button says what a press does next.
+   */
+  const popOutButton = (popOut: PopOutHost) => {
+    let open = false;
+    const show = () => {
+      popOutAction.replaceChildren(icon("pop-out"), open ? "Pop in" : "Pop out");
+      popOutAction.title = open
+        ? "Close the mini-HUD window"
+        : "Your EXP/hr, mesos/hr and time to level in a small window that stays on top of the game";
+    };
+    const popOutAction = actionButton("strip-pop-out", null, () => {
+      if (open) return popOut.close();
+      popOut.open().catch((error: unknown) => {
+        panel.notice = { text: `The mini-HUD window didn't open: ${error instanceof Error ? error.message : String(error)}`, until: Date.now() + NOTICE_MS };
+        paintStrip();
+      });
+    });
+    popOutAction.classList.add("pop-out");
+    popOut.onChange((now) => {
+      open = now;
+      show();
+    });
+    show();
+    return popOutAction;
+  };
   const pauseButton = actionButton("strip-pause", null, () => tracker.action(panel.summary?.paused ? "resume" : "pause"));
   const resetButton = actionButton("strip-reset", "Start over without saving this session (you can undo it)", sessionAction("reset"));
   resetButton.append(icon("reset"), "Reset");
@@ -383,6 +411,7 @@ function shell(initial: Settings): void {
     updateSlot,
   );
   statusRow.append(dot, statusText);
+  if (host.popOut !== undefined) statusRow.append(popOutButton(host.popOut));
 
   // The Session overview's parts, built once and updated in place, so live readings never close a
   // section or take the keyboard's place.

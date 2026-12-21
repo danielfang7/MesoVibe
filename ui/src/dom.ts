@@ -71,7 +71,8 @@ export type IconName =
   | "clock"
   | "potion"
   | "level-up"
-  | "history";
+  | "history"
+  | "pop-out";
 
 export function icon(name: IconName): SVGSVGElement {
   const ns = "http://www.w3.org/2000/svg";
@@ -126,6 +127,8 @@ export function icon(name: IconName): SVGSVGElement {
     "level-up": [["path", { d: "M7 17L17 7M9 7h8v8" }]],
     // A clock turning back: Past sessions.
     history: [["path", { d: "M3.5 12a8.5 8.5 0 1 0 2.5-6M3.5 4v4h4M12 8v4l2.8 1.8" }]],
+    // A window with an arrow leaving it: the mini-HUD in a window of its own.
+    "pop-out": [["path", { d: "M11 5H5v14h14v-6M14 4h6v6M20 4l-8 8" }]],
   };
   for (const [tag, attrs] of shapes[name]) {
     const shape = document.createElementNS(ns, tag);
