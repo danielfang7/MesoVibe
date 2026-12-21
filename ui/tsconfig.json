@@ -1,5 +1,8 @@
 {
   "extends": "../tsconfig.base.json",
   "compilerOptions": { "noEmit": true, "lib": ["ES2022", "DOM", "DOM.Iterable"] },
-  "include": ["src"]
+  "include": ["src"],
+  // These load the engine built for the browser (wasm/pkg), which the panel's own build doesn't
+  // make; web-test/tsconfig.json checks them where it's built.
+  "exclude": ["src/web/engine-worker.ts", "src/web/frames.ts"]
 }

@@ -10,6 +10,7 @@
 // the repo.
 
 import init, * as mesovibe from "../../wasm/pkg/mesovibe_wasm.js";
+import { type Copier, coded, copyBgra, copyToConverts, layoutOf, spaceOf, toEngine } from "../src/web/frames";
 import type { FromWorker, Spread, Stats, TickReport, ToWorker } from "./messages";
 
 const TICK_MS = 250;
@@ -24,20 +25,19 @@ const demo = mesovibe as unknown as {
   demo_size?: (w: number, h: number, title: number, border: number, scale: number) => Uint32Array;
 };
 
-type Method = "planes" | "copyTo" | "canvas";
 type Rect = { x: number; y: number; width: number; height: number };
 
 let memory: WebAssembly.Memory;
 let engine: mesovibe.Engine;
 /** Whether copyTo honours `format: "BGRA"`, converting any frame to it. */
-let converts = false;
 
 /** The newest frame, not yet ticked on: the reader replaces it (closing the old one) as frames come. */
 let newest: VideoFrame | null = null;
 let arrived = 0;
 let used = 0;
 
-let method: Method = "planes";
+/** How frames are copied: the page's choice, what `copyTo` can do here, and where frames come from. */
+const copier: Copier = { method: "planes", converts: false, fromFrames: false, canvas: null };
 let sharing = false;
 /** Where the share's frames come from: its track, the page's video element (a fallback), or the demo. */
 let from: "stream" | "frames" | "demo" = "stream";
@@ -55,7 +55,6 @@ let conversion: string | null = null;
 let lastTick: TickReport | null = null;
 const history: { at: number; fresh: boolean; copyMs: number | null; tickMs: number }[] = [];
 
-let canvas: OffscreenCanvas | null = null;
 
 let recording: {
   run: FileSystemDirectoryHandle;
@@ -79,20 +78,8 @@ let quiet: Promise<void> = Promise.resolve();
 const ready = (async () => {
   memory = (await init()).memory;
   engine = new mesovibe.Engine();
-  converts = await copyToConverts();
+  copier.converts = await copyToConverts();
 })();
-
-async function copyToConverts(): Promise<boolean> {
-  try {
-    const probe = new VideoFrame(new Uint8Array([10, 20, 30, 255]), { format: "RGBA", codedWidth: 1, codedHeight: 1, timestamp: 0 });
-    const out = new Uint8Array(4);
-    await probe.copyTo(out, { format: "BGRA", colorSpace: "srgb" } as VideoFrameCopyToOptions);
-    probe.close();
-    return out[0] === 30 && out[1] === 20 && out[2] === 10;
-  } catch {
-    return false;
-  }
-}
 
 function keep(next: VideoFrame) {
   newest?.close();
@@ -156,6 +143,7 @@ self.addEventListener("message", async ({ data }: MessageEvent<ToWorker>) => {
       engine.start_share();
       sharing = true;
       from = data.source;
+      copier.fromFrames = from === "frames";
       shareStarted = performance.now();
       locatedAfterMs = relocatedAfterMs = sizeChangedAt = null;
       size = null;
@@ -183,7 +171,7 @@ self.addEventListener("message", async ({ data }: MessageEvent<ToWorker>) => {
       await finish();
       break;
     case "method":
-      method = data.method;
+      copier.method = data.method;
       break;
     case "record":
       try {
@@ -195,67 +183,6 @@ self.addEventListener("message", async ({ data }: MessageEvent<ToWorker>) => {
       break;
   }
 });
-
-/** `rect` of `source`'s visible area, in the frame's coded pixels, as `copyTo` takes it. */
-function coded(source: VideoFrame, rect: Rect): Rect {
-  const visible = source.visibleRect!;
-  return { x: visible.x + rect.x, y: visible.y + rect.y, width: rect.width, height: rect.height };
-}
-
-/** `copyTo`'s plane layout from the engine's `[offset, stride, offset, stride, ...]`. */
-function layoutOf(places: number[]): PlaneLayout[] {
-  const layout: PlaneLayout[] = [];
-  for (let i = 0; i + 1 < places.length; i += 2) layout.push({ offset: places[i]!, stride: places[i + 1]! });
-  return layout;
-}
-
-/** Whether the frame holds red, green and blue: every pixel its own color. */
-const ownColors = (format: string | null) => format !== null && /^(BGR|RGB)[AX]$/.test(format);
-
-/** A frame's color space as the engine takes it: `VideoColorSpace.toJSON()`, as JSON. */
-const spaceOf = (source: VideoFrame) => JSON.stringify(source.colorSpace.toJSON());
-
-/** A frame's color space, for the page. */
-function spaceText(source: VideoFrame): string {
-  const { matrix, primaries, transfer, fullRange } = source.colorSpace;
-  const range = fullRange === null ? "unknown range" : fullRange ? "full range" : "video range";
-  return `${matrix} matrix, ${primaries} primaries, ${transfer} transfer, ${range}`;
-}
-
-/**
- * Copies `rect` of a `width` x `height` frame into the engine and hands it over: as the frame's
- * own planes when it's video the engine converts (and the copy method is planes), else as BGRA.
- * Says how, whether the engine took it, and whether the planes were used.
- */
-async function toEngine(source: VideoFrame, rect: Rect, width: number, height: number): Promise<{ how: string; taken: boolean; planes: boolean }> {
-  let refused = "";
-  // A copy of 4:2:0 video starts at even coordinates of the coded frame; the engine's rect does.
-  const even = source.visibleRect!.x % 2 === 0 && source.visibleRect!.y % 2 === 0;
-  if (method === "planes" && !even) refused = "the frame's visible area starts at odd coordinates; ";
-  if (method === "planes" && even) {
-    const plan = [...engine.planes_buffer(source.format ?? "", spaceOf(source), rect.width, rect.height)];
-    if (plan.length > 0) {
-      const [at, len, ...places] = plan as [number, number, ...number[]];
-      try {
-        await source.copyTo(new Uint8Array(memory.buffer, at, len), { rect: coded(source, rect), layout: layoutOf(places) });
-        const taken = engine.set_planes(width, height, rect.x, rect.y, rect.width, rect.height, true);
-        return { how: `the engine converts ${source.format} (${spaceText(source)}) itself`, taken, planes: true };
-      } catch (error) {
-        // Measured, not hidden: the page says the planes were refused and what took over.
-        refused = `copyTo refused ${source.format}'s planes (${error}); `;
-      }
-    } else if (!ownColors(source.format)) {
-      refused = `the engine doesn't convert ${source.format} (${spaceText(source)}); `;
-    }
-  }
-  const len = rect.width * rect.height * 4;
-  const at = engine.buffer(len);
-  const how = refused + (await copy(source, rect, new Uint8Array(memory.buffer, at, len)));
-  // Only a frame straight from the share's track is trusted to hold each pixel's own color: one the
-  // page drew from a video element may hold color blended from video in the same format.
-  const color = from !== "frames" && ownColors(source.format) ? mesovibe.Color.Pixels : mesovibe.Color.Blended;
-  return { how, taken: engine.set_picture(width, height, rect.x, rect.y, rect.width, rect.height, true, color), planes: false };
-}
 
 /**
  * The whole frame as BGRA, for a recording: converted from its planes when the engine's copy was,
@@ -276,46 +203,8 @@ async function wholePicture(source: VideoFrame, width: number, height: number, p
     }
   }
   const bytes = new Uint8Array(width * height * 4);
-  await copy(source, whole, bytes);
+  await copyBgra(copier, source, whole, bytes);
   return { bytes, planes: false };
-}
-
-/** Copies `rect` of `source` (in its visible area's pixels) into `out` as BGRA. Says how. */
-async function copy(source: VideoFrame, rect: Rect, out: Uint8Array): Promise<string> {
-  const native = source.format;
-  const layout = [{ offset: 0, stride: rect.width * 4 }];
-  let refused = "";
-  if (method !== "canvas") {
-    try {
-      if (converts) {
-        await source.copyTo(out, { rect: coded(source, rect), layout, format: "BGRA", colorSpace: "srgb" } as VideoFrameCopyToOptions);
-        return "copyTo converts to BGRA in sRGB";
-      }
-      if (native === "BGRA" || native === "BGRX" || native === "RGBA" || native === "RGBX") {
-        await source.copyTo(out, { rect: coded(source, rect), layout });
-        for (let i = 0; i < out.length; i += 4) {
-          if (native.startsWith("RGB")) [out[i], out[i + 2]] = [out[i + 2]!, out[i]!];
-          if (native.endsWith("X")) out[i + 3] = 255;
-        }
-        return `copyTo can't convert; copied ${native} as it is`;
-      }
-    } catch (error) {
-      // Measured, not hidden: the page says copyTo refused and what took over.
-      refused = `copyTo refused ${native} (${error}); `;
-    }
-  }
-  if (canvas === null || canvas.width !== rect.width || canvas.height !== rect.height) canvas = new OffscreenCanvas(rect.width, rect.height);
-  const context = canvas.getContext("2d", { colorSpace: "srgb", willReadFrequently: true })!;
-  context.drawImage(source, rect.x, rect.y, rect.width, rect.height, 0, 0, rect.width, rect.height);
-  const rgba = context.getImageData(0, 0, rect.width, rect.height, { colorSpace: "srgb" }).data;
-  for (let i = 0; i < rgba.length; i += 4) {
-    out[i] = rgba[i + 2]!;
-    out[i + 1] = rgba[i + 1]!;
-    out[i + 2] = rgba[i]!;
-    out[i + 3] = rgba[i + 3]!;
-  }
-  if (refused) return `${refused}drawn on a canvas`;
-  return method === "canvas" ? "drawn on a canvas" : `copyTo can't convert ${native}; drawn on a canvas`;
 }
 
 async function tick() {
@@ -340,7 +229,7 @@ async function tick() {
     quiet = new Promise((resolve) => (done = resolve));
     copying = true;
     try {
-      const copied = await toEngine(source, { x, y, width: w, height: h }, width, height);
+      const copied = await toEngine(engine, memory, copier, source, { x, y, width: w, height: h }, width, height);
       conversion = copied.how;
       copyMs = performance.now() - started;
       // A tick has a new frame only when the engine took the copy.
@@ -361,7 +250,7 @@ async function tick() {
   const ticked = performance.now();
   let report: TickReport;
   try {
-    report = JSON.parse(engine.tick(ticked));
+    report = JSON.parse(engine.tick(ticked, Date.now()));
   } catch (error) {
     // A panic in WebAssembly leaves the instance unusable; the page must be reloaded.
     post({ type: "problem", message: `The engine stopped: ${mesovibe.panic_message() ?? error}. Reload the page.` });
@@ -402,7 +291,7 @@ function stats(now: number): Stats {
   const busy = history.reduce((sum, h) => sum + (h.copyMs ?? 0) + h.tickMs, 0);
   return {
     tick: lastTick,
-    method,
+    method: copier.method,
     frame,
     conversion,
     locatedAfterMs,

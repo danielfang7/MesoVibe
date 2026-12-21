@@ -2220,6 +2220,7 @@ name = "mesovibe-wasm"
 version = "0.13.0"
 dependencies = [
  "mesovibe-engine",
+ "mesovibe-host",
  "serde_json",
  "wasm-bindgen",
 ]

@@ -28,8 +28,11 @@ use std::sync::{Mutex, Once};
 use mesovibe_engine::capture::{Backend, CaptureError, GameWindow, Grab};
 use mesovibe_engine::frame::Frame;
 use mesovibe_engine::locate::{self, Area};
-use mesovibe_engine::runner::{Runner, Tick};
+use mesovibe_engine::runner::Tick;
 use mesovibe_engine::unstretch;
+use mesovibe_host::chat::ChatLog;
+use mesovibe_host::names::{NamePictures, Saved};
+use mesovibe_host::{HostCore, Kept, Shapes};
 use serde_json::{Value, json};
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -384,10 +387,13 @@ impl Backend for Share {
 static PANICKED: Mutex<Option<String>> = Mutex::new(None);
 static HOOK: Once = Once::new();
 
-/// The engine as the page's worker drives it.
+/// The engine as the page's worker drives it, with what the app's engine loop keeps around it: the
+/// chat log, and the map name pictures kept for Past sessions.
 #[wasm_bindgen]
 pub struct Engine {
-    runner: Runner<Share>,
+    host: HostCore<Share>,
+    chat: ChatLog,
+    names: NamePictures,
 }
 
 impl Default for Engine {
@@ -410,33 +416,56 @@ impl Engine {
                 usual(info);
             }));
         });
-        Engine {
-            runner: Runner::new(Share::default()),
-        }
+        Engine::starting(&Kept::default(), NamePictures::default())
+    }
+
+    /// An engine whose readers start from the shapes kept in earlier sessions, with the map name
+    /// pictures kept: `kept` is JSON, `{"expBar": text, "mesos": text, "names": text}`, each the
+    /// text this engine handed over to keep (`host.keep`, `host.names`), or null.
+    pub fn restored(kept: &str) -> Engine {
+        let kept: Value = serde_json::from_str(kept).unwrap_or_default();
+        let text = |key: &str| kept[key].as_str().map(str::to_string);
+        let names = text("names")
+            .and_then(|saved| serde_json::from_str::<Saved>(&saved).ok())
+            .map(NamePictures::from)
+            .unwrap_or_default();
+        let shapes = Kept {
+            exp_bar: text("expBar"),
+            mesos: text("mesos"),
+        };
+        Engine::starting(&shapes, names)
     }
 
     /// A new share began: another game window.
     pub fn start_share(&mut self) {
-        self.runner.backend_mut().start();
+        self.host.runner_mut().backend_mut().start();
     }
 
     /// The share ended (the player stopped it, or closed the game).
     pub fn end_share(&mut self) {
-        self.runner.backend_mut().end();
+        self.host.runner_mut().backend_mut().end();
     }
 
     /// What to copy of a `width` x `height` shared picture before the next tick, as
     /// `[x, y, width, height]`.
     pub fn copy_rect(&mut self, width: u32, height: u32) -> Vec<u32> {
-        let rows = self.runner.rows_wanted();
-        let rect = self.runner.backend_mut().copy_rect((width, height), rows);
+        let rows = self.host.runner().rows_wanted();
+        let rect = self
+            .host
+            .runner_mut()
+            .backend_mut()
+            .copy_rect((width, height), rows);
         vec![rect.x, rect.y, rect.width, rect.height]
     }
 
     /// Where `len` bytes of copied picture go in this module's memory, as an offset into it. Valid
     /// until the next call into the module, which may move it.
     pub fn buffer(&mut self, len: usize) -> usize {
-        self.runner.backend_mut().buffer(len).as_mut_ptr() as usize
+        self.host
+            .runner_mut()
+            .backend_mut()
+            .buffer(len)
+            .as_mut_ptr() as usize
     }
 
     /// The page copied `[x, y, rect_width, rect_height]` of a `width` x `height` picture into the
@@ -455,7 +484,8 @@ impl Engine {
         color: Color,
     ) -> bool {
         let rect = rect(x, y, rect_width, rect_height);
-        self.runner
+        self.host
+            .runner_mut()
             .backend_mut()
             .set_picture((width, height), rect, fresh, color)
     }
@@ -479,7 +509,8 @@ impl Engine {
             return Vec::new();
         };
         let (room, layout) = self
-            .runner
+            .host
+            .runner_mut()
             .backend_mut()
             .planes(format, matrix, width, height);
         let mut plan = vec![room.as_mut_ptr() as u32, room.len() as u32];
@@ -506,23 +537,98 @@ impl Engine {
         fresh: bool,
     ) -> bool {
         let rect = rect(x, y, rect_width, rect_height);
-        self.runner
+        self.host
+            .runner_mut()
             .backend_mut()
             .set_planes((width, height), rect, fresh)
     }
 
     /// One tick at `now_ms` on the page's steady clock (`performance.now()`), as JSON: the capture
     /// state, the window, the game area found, the EXP bar and the events.
-    pub fn tick(&mut self, now_ms: f64) -> String {
-        let tick = self.runner.tick(now_ms.max(0.0) as u64);
-        let share = self.runner.backend_mut();
+    pub fn tick(&mut self, now_ms: f64, at_ms: f64) -> String {
+        let out = self.host.tick(now_ms.max(0.0) as u64);
+        let at_ms = at_ms.max(0.0) as u64;
+        let host = self.host_out(&out.tick, &out.keep, at_ms);
+        let share = self.host.runner_mut().backend_mut();
         let area = share.area();
-        report(&tick, area, area.map(|a| !share.blurred(a))).to_string()
+        let mut report = report(&out.tick, area, area.map(|a| !share.blurred(a)));
+        report["host"] = host;
+        report.to_string()
+    }
+
+    /// A reader's shapes were kept (`host.keep`): they aren't offered again until they change.
+    /// `reader` is `"expBar"` or `"mesos"`, `text` what was kept, or null for none.
+    pub fn kept(&mut self, reader: &str, text: Option<String>) {
+        let shapes = match reader {
+            "expBar" => Shapes::ExpBar,
+            "mesos" => Shapes::Mesos,
+            _ => return,
+        };
+        self.host.kept(shapes, text);
+    }
+
+    /// The chat lines read so far, oldest first, as JSON, as the panel asks for them when it opens.
+    pub fn chat_history(&self) -> String {
+        serde_json::to_string(&self.chat.history()).unwrap_or_else(|_| "[]".into())
     }
 
     /// The player pressed Retry after capture was blocked.
     pub fn retry(&mut self) {
-        self.runner.retry();
+        self.host.retry();
+    }
+}
+
+impl Engine {
+    fn starting(kept: &Kept, names: NamePictures) -> Engine {
+        Engine {
+            host: HostCore::new(Share::default(), kept),
+            chat: ChatLog::default(),
+            names,
+        }
+    }
+
+    /// What the app's engine loop does with a tick, for the page to do the same: the status for
+    /// the panel, the game events stamped with `at_ms`, the new chat lines, the map name pictures
+    /// to save when a map settled (`names`, the whole text to keep), and the readers' shapes to
+    /// keep (`keep`, then [`Engine::kept`]). A browser has no Full Screen to dock to and no price
+    /// label beside the game.
+    fn host_out(&mut self, tick: &Tick, keep: &[(Shapes, Option<String>)], at_ms: u64) -> Value {
+        let status = self.host.status(tick, false, None, at_ms);
+        let events: Vec<Value> = tick
+            .events
+            .iter()
+            .map(|event| json!({"atMs": at_ms, "event": event}))
+            .collect();
+        let chat = match &tick.chat {
+            Some(Ok(reading)) => self.chat.record(reading, at_ms),
+            _ => Vec::new(),
+        };
+        let names = match &tick.map {
+            Some(Some(name)) => self
+                .names
+                .remember(&name.key, &name.picture, at_ms)
+                .and_then(|_| self.names.saved())
+                .ok()
+                .and_then(|saved| String::from_utf8(saved).ok()),
+            _ => None,
+        };
+        let keep: Vec<Value> = keep
+            .iter()
+            .map(|(shapes, text)| {
+                let reader = match shapes {
+                    Shapes::ExpBar => "expBar",
+                    Shapes::Mesos => "mesos",
+                };
+                json!({"reader": reader, "text": text})
+            })
+            .collect();
+        json!({
+            "status": status,
+            "events": events,
+            "chat": chat,
+            "names": names,
+            "keep": keep,
+        })
     }
 }
 

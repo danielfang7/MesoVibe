@@ -54,8 +54,9 @@ jobs:
         run: node scripts/build-wasm.mjs --demo
       - name: Test
         run: node --test "wasm/*.test.mjs"
-      # The test page isn't in the panel's type check, which runs without this build.
-      - name: Type-check the test page
+      # The test page and the browser version's engine worker load this build, so the panel's type
+      # check, which runs without it, leaves them out.
+      - name: Type-check the test page and the engine worker
         run: |
           pnpm install --frozen-lockfile
           pnpm --filter @mesovibe/ui exec tsc -p web-test/tsconfig.json

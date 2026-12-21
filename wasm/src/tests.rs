@@ -102,7 +102,11 @@ impl Shared {
         };
         match self.via {
             Via::Bgra(color) => {
-                let buffer = engine.runner.backend_mut().buffer((w * h * 4) as usize);
+                let buffer = engine
+                    .host
+                    .runner_mut()
+                    .backend_mut()
+                    .buffer((w * h * 4) as usize);
                 for row in 0..h {
                     let from = (((y + row) * width + x) * 4) as usize;
                     let to = (row * w * 4) as usize;
@@ -126,13 +130,17 @@ impl Shared {
                 assert!(!plan.is_empty(), "the engine converts {name} {matrix}");
                 let video = yuv::Matrix::parse(matrix, false).unwrap();
                 let whole = yuv::from_bgra(format, video, width, height, &picture);
-                let (room, layout) = engine.runner.backend_mut().planes(format, video, w, h);
+                let (room, layout) = engine
+                    .host
+                    .runner_mut()
+                    .backend_mut()
+                    .planes(format, video, w, h);
                 crop(format, (width, height), &whole, rect, room, &layout);
                 assert!(engine.set_planes(width, height, x, y, w, h, true));
             }
         }
         let now = step as f64 * 250.0;
-        (serde_json::from_str(&engine.tick(now)).unwrap(), rect)
+        (serde_json::from_str(&engine.tick(now, now)).unwrap(), rect)
     }
 }
 
@@ -164,6 +172,56 @@ fn crop(
             room[into..into + across].copy_from_slice(&whole[start..start + across]);
         }
     }
+}
+
+// Each tick hands over what the app's engine loop gives its panel and keeps: the panel's status,
+// the game events stamped with the wall clock, and the EXP bar's shapes once learned, offered until
+// kept. An engine restored from those shapes reads from its first frames. Fails if the browser's
+// panel would get less than the app's, or kept shapes didn't carry over to the next visit.
+#[test]
+fn hands_over_the_panels_status_events_and_shapes_to_keep() {
+    let mut engine = Engine::new();
+    engine.start_share();
+    let shared = Shared::new((1366, 768));
+    let mut kept: Option<String> = None;
+    let mut offers = 0;
+    let mut events = 0;
+    let mut last = Value::Null;
+    for step in 0..GRIND.len() * 2 {
+        let (tick, _) = shared.tick(&mut engine, step);
+        let host = &tick["host"];
+        assert_eq!(host["status"]["atMs"], json!(step as u64 * 250), "{host}");
+        for stamped in host["events"].as_array().unwrap() {
+            assert_eq!(stamped["atMs"], json!(step as u64 * 250));
+            assert!(stamped["event"]["type"].is_string(), "{stamped}");
+            events += 1;
+        }
+        for keep in host["keep"].as_array().unwrap() {
+            if keep["reader"] == "expBar" {
+                offers += 1;
+                kept = keep["text"].as_str().map(str::to_string);
+                engine.kept("expBar", kept.clone());
+            }
+        }
+        last = tick;
+    }
+    assert_eq!(last["host"]["status"]["state"], "capturing", "{last}");
+    assert_eq!(last["host"]["status"]["calibration"], "confirmed", "{last}");
+    assert!(events > 0, "the EXP changes came as stamped events");
+    let kept = kept.expect("the EXP bar's shapes were handed over to keep");
+    assert!(
+        offers <= GRIND.len(),
+        "offered again only when they changed: {offers}"
+    );
+
+    let mut restored = Engine::restored(&json!({ "expBar": kept }).to_string());
+    restored.start_share();
+    let confirmed =
+        (0..8).find(|&step| shared.tick(&mut restored, step).0["exp"]["confirmed"] == true);
+    assert!(
+        confirmed.is_some(),
+        "a restored engine reads the shapes it kept at once"
+    );
 }
 
 // A share of the game window reads the EXP bar as the app does: the area is found under the title
@@ -343,16 +401,16 @@ fn ending_a_share_ends_the_window_and_the_next_is_another() {
     for step in 0..4 {
         shared.tick(&mut engine, step);
     }
-    let first = engine.runner.backend_mut().find().map(|w| w.id);
+    let first = engine.host.runner_mut().backend_mut().find().map(|w| w.id);
     assert!(first.is_some());
     engine.end_share();
-    let ended: Value = serde_json::from_str(&engine.tick(5_000.0)).unwrap();
+    let ended: Value = serde_json::from_str(&engine.tick(5_000.0, 5_000.0)).unwrap();
     assert_eq!(ended["state"], "NoGame", "{ended}");
     engine.start_share();
     for step in 4..8 {
         shared.tick(&mut engine, step);
     }
-    let next = engine.runner.backend_mut().find().map(|w| w.id);
+    let next = engine.host.runner_mut().backend_mut().find().map(|w| w.id);
     assert!(next.is_some() && next != first, "{first:?} then {next:?}");
 }
 
@@ -450,7 +508,7 @@ fn a_retina_share_copied_as_planes_reads_exact_colors() {
     assert_eq!(last["exact_color"], true, "{last}");
     assert_eq!(last["exp"]["confirmed"], true, "{last}");
 
-    let share = engine.runner.backend_mut();
+    let share = engine.host.runner_mut().backend_mut();
     let window = share.find().unwrap();
     let grab = share.grab(&window, 768).unwrap();
     assert!(!grab.blurred);
@@ -515,7 +573,7 @@ fn a_share_at_1x_copied_as_planes_reads_as_blurred() {
     assert_eq!(tick["exact_color"], false, "{tick}");
     assert!(rect.height < 800, "a strip: {rect:?}");
 
-    let share = engine.runner.backend_mut();
+    let share = engine.host.runner_mut().backend_mut();
     let window = share.find().unwrap();
     let grab = share.grab(&window, 768).unwrap();
     assert!(grab.blurred);

@@ -1,5 +1,13 @@
 {
   "extends": "../../tsconfig.base.json",
-  "compilerOptions": { "noEmit": true, "lib": ["ES2022", "DOM", "DOM.Iterable"] },
-  "include": ["*.ts"]
+  "compilerOptions": {
+    "noEmit": true,
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    // The SDK from source, as the page's build takes it (vite.config.ts), so this check doesn't
+    // wait on the SDK's own build.
+    "paths": { "@mesovibe/sdk": ["../../sdk/src/index.ts"] }
+  },
+  // The test page and the browser version's engine worker: what loads the engine built for the
+  // browser (wasm/pkg), so they're checked only where it's built.
+  "include": ["*.ts", "../src/web/engine-worker.ts"]
 }
