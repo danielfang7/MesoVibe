@@ -42,6 +42,8 @@ export interface HostOut {
   keep: { reader: Reader; text: string | null }[];
   /** The item the player points at, for the Prices tab, when that changed; else null. */
   pointed: Pointed | null;
+  /** While "What MesoVibe sees" is open, the rows the engine read as a PNG data URL, at most once a second; else null. */
+  snapshot: string | null;
 }
 
 export type ToEngine =
@@ -64,7 +66,9 @@ export type ToEngine =
   /** The tooltip reader is on while `label` is (the player wants the item they point at in Prices), for `world`'s prices. */
   | { type: "priceSettings"; label: boolean; world: World }
   /** The player's answer to "Which item is this?": the item's name, or null for "None of these". */
-  | { type: "teach"; token: number; choice: string | null };
+  | { type: "teach"; token: number; choice: string | null }
+  /** The panel opened "What MesoVibe sees" (true) or left it. */
+  | { type: "watch"; on: boolean };
 
 export type FromEngine =
   | { type: "tick"; host: HostOut }

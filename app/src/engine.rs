@@ -23,9 +23,9 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use mesovibe_engine::capture::{CaptureState, Grab};
-use mesovibe_engine::unstretch;
+use mesovibe_engine::capture::CaptureState;
 use mesovibe_host::chat::ChatLog;
+use mesovibe_host::snapshot::Snapshots;
 use mesovibe_host::status::{Stamped, off_status};
 use mesovibe_host::{HostCore, Kept, Shapes};
 use tauri::{AppHandle, Emitter, Manager};
@@ -42,8 +42,6 @@ const TICK: Duration = Duration::from_millis(250);
 const IDLE_TICK: Duration = Duration::from_secs(2);
 /// How often the engine checks for commands while reading is off.
 const OFF_WAIT: Duration = Duration::from_millis(500);
-/// How often the "What MesoVibe sees" thumbnail updates while it's open.
-const SNAPSHOT_EVERY: Duration = Duration::from_secs(1);
 /// The wait after a step that hit an error, so one that keeps failing doesn't spin.
 const AFTER_ERROR: Duration = Duration::from_secs(2);
 /// The engine thread's name, by which the panic hook knows an error it recovers from.
@@ -114,8 +112,7 @@ fn run(app: &AppHandle, inbox: &Receiver<Command>, mut reading: bool) {
     let mut presence = Presence::default();
     // A command that ended a long wait early, handled first on the next tick.
     let mut woke: Option<Command> = None;
-    let mut watching = false;
-    let mut last_snapshot: Option<Instant> = None;
+    let mut snapshots = Snapshots::default();
     let mut label = LabelFollower::default();
     loop {
         let started = Instant::now();
@@ -130,10 +127,7 @@ fn run(app: &AppHandle, inbox: &Receiver<Command>, mut reading: bool) {
                             host.retry();
                         }
                     }
-                    Command::Watch(on) => {
-                        watching = on;
-                        last_snapshot = None;
-                    }
+                    Command::Watch(on) => snapshots.watch(on),
                     Command::TeachTooltip { token, choice } => {
                         if let Some(host) = host.as_mut() {
                             label.teach(app, host.runner_mut(), token, choice.as_deref());
@@ -142,20 +136,16 @@ fn run(app: &AppHandle, inbox: &Receiver<Command>, mut reading: bool) {
                 }
             }
             if reading {
-                let (state, grabbed) = tick(app, &mut host, &mut docker, &mut presence, &mut label);
-                let due = last_snapshot.is_none_or(|t| t.elapsed() >= SNAPSHOT_EVERY);
-                if watching && grabbed && due {
-                    // Only the bottom strip, never a whole frame read for the map's name or the
-                    // meso total; a tick that read one leaves the picture as it was. While a meso
-                    // box stays in view every tick reads a whole frame, so the picture waits until
-                    // it closes.
-                    let strip = host.as_ref().and_then(|host| host.runner().last_strip());
-                    if let Some(strip) = strip {
-                        if let Some(png) = snapshot(strip) {
-                            let _ = app.emit("engine://snapshot", png);
-                        }
-                        last_snapshot = Some(Instant::now());
-                    }
+                let (state, png) = tick(
+                    app,
+                    &mut host,
+                    &mut docker,
+                    &mut presence,
+                    &mut label,
+                    &mut snapshots,
+                );
+                if let Some(png) = png {
+                    let _ = app.emit("engine://snapshot", png);
                 }
                 tick_wait(state)
             } else {
@@ -192,14 +182,15 @@ fn run(app: &AppHandle, inbox: &Receiver<Command>, mut reading: bool) {
 }
 
 /// One tick of reading: capture, report, and keep MesoVibe's windows with the game. Returns the
-/// capture state, and whether the engine grabbed rows (for the "What MesoVibe sees" thumbnail).
+/// capture state, and the "What MesoVibe sees" picture when one is due.
 fn tick(
     app: &AppHandle,
     host: &mut Option<HostCore<Platform>>,
     docker: &mut Docker,
     presence: &mut Presence,
     label: &mut LabelFollower,
-) -> (CaptureState, bool) {
+    snapshots: &mut Snapshots,
+) -> (CaptureState, Option<String>) {
     let host = host.get_or_insert_with(|| HostCore::new(platform(), &stored_shapes(app)));
     let out = host.tick(steady_ms());
     for (shapes, now) in out.keep {
@@ -251,7 +242,8 @@ fn tick(
             }
         }
     }
-    (tick.state, tick.exp.is_some() || tick.stale)
+    let png = snapshots.after(host.runner(), &tick, steady_ms());
+    (tick.state, png)
 }
 
 /// The readers' confirmed shapes as kept on this computer.
@@ -326,39 +318,6 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-/// The rows the engine read, at the game's own pixel size, as a PNG data URL: exactly what
-/// MesoVibe sees, never more. It stays on this computer.
-pub fn snapshot(grab: &Grab) -> Option<String> {
-    let frame = grab.frame()?;
-    let picture;
-    let frame = if grab.scale > 1 {
-        picture = unstretch::unscale(&frame)?;
-        picture.frame()
-    } else {
-        frame
-    };
-    let (width, top) = (frame.width(), frame.first_row());
-    let rows = frame.height() - top;
-    let mut rgb = Vec::with_capacity((width * rows * 3) as usize);
-    for y in top..frame.height() {
-        for x in 0..width {
-            rgb.extend_from_slice(&frame.rgb(x, y));
-        }
-    }
-    let mut png = Vec::new();
-    {
-        let mut encoder = png::Encoder::new(&mut png, width, rows);
-        encoder.set_color(png::ColorType::Rgb);
-        encoder.set_depth(png::BitDepth::Eight);
-        let mut writer = encoder.write_header().ok()?;
-        writer.write_image_data(&rgb).ok()?;
-    }
-    Some(format!(
-        "data:image/png;base64,{}",
-        mesovibe_host::base64(&png)
-    ))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -374,27 +333,5 @@ mod tests {
         ] {
             assert_eq!(tick_wait(state), Duration::from_millis(250), "{state:?}");
         }
-    }
-
-    #[test]
-    fn a_snapshot_is_the_grab_at_the_games_own_size() {
-        // A 4x2 game area at backing scale 2, every pixel doubled: an 8x4 grab.
-        let mut bgra = Vec::new();
-        for y in 0..4u8 {
-            for x in 0..8u8 {
-                bgra.extend_from_slice(&[x / 2, y / 2, 9, 255]);
-            }
-        }
-        let grab = Grab {
-            width: 8,
-            height: 4,
-            first_row: 0,
-            bgra,
-            scale: 2,
-            fresh: true,
-            blurred: false,
-        };
-        let png = snapshot(&grab).expect("a PNG");
-        assert!(png.starts_with("data:image/png;base64,iVBOR"), "{png}");
     }
 }

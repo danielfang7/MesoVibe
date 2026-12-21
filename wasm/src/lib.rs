@@ -34,6 +34,7 @@ use mesovibe_host::chat::ChatLog;
 use mesovibe_host::label::{Decision, Learned, TooltipFollower, TooltipKnowledge};
 use mesovibe_host::names::{NamePictures, Saved};
 use mesovibe_host::prices::{self, Prices, World};
+use mesovibe_host::snapshot::Snapshots;
 use mesovibe_host::{HostCore, Kept, Shapes};
 use serde_json::{Value, json};
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -407,6 +408,8 @@ pub struct Engine {
     /// tooltips": it turns the tooltip reader on.
     price_label: bool,
     world: World,
+    /// Whether the panel shows "What MesoVibe sees", for its picture.
+    snapshots: Snapshots,
 }
 
 impl Default for Engine {
@@ -662,6 +665,12 @@ impl Engine {
     pub fn retry(&mut self) {
         self.host.retry();
     }
+
+    /// The panel opened "What MesoVibe sees" (`true`) or left it: while it's open, ticks bring the
+    /// rows the engine read as a picture (`snapshot`), at most once a second.
+    pub fn watch(&mut self, on: bool) {
+        self.snapshots.watch(on);
+    }
 }
 
 impl Engine {
@@ -685,6 +694,7 @@ impl Engine {
             prices: None,
             price_label: true,
             world: World::Windia,
+            snapshots: Snapshots::default(),
         }
     }
 
@@ -692,8 +702,8 @@ impl Engine {
     /// the panel, the game events stamped with `at_ms`, the new chat lines, the map name pictures
     /// to save when a map settled (`names`, the whole text to keep), and the readers' shapes to
     /// keep (`keep`, then [`Engine::kept`]), with the item the player points at for the Prices tab
-    /// (`pointed`, when it changed). A browser has no Full Screen to dock to and no price label
-    /// over the game.
+    /// (`pointed`, when it changed) and the "What MesoVibe sees" picture (`snapshot`, when one is
+    /// due). A browser has no Full Screen to dock to and no price label over the game.
     fn host_out(
         &mut self,
         tick: &Tick,
@@ -752,6 +762,7 @@ impl Engine {
             json!({"reader": reader, "text": text})
         });
         let keep: Vec<Value> = shapes.chain(learned).collect();
+        let snapshot = self.snapshots.after(self.host.runner(), tick, now_ms);
         json!({
             "status": status,
             "events": events,
@@ -759,6 +770,7 @@ impl Engine {
             "names": names,
             "keep": keep,
             "pointed": pointed,
+            "snapshot": snapshot,
         })
     }
 }

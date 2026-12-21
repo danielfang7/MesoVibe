@@ -1,7 +1,8 @@
 //! What MesoVibe's desktop app and its browser version share around the engine: the status the
 //! panel shows each tick ([`status`]), the Chat Hub's log ([`chat`]), prices and the answers the
 //! Prices tab gives ([`prices`]), the price label's decisions ([`label`]), the pictures kept of
-//! names the engine can't read as words ([`names`]), and the engine with what its readers learned
+//! names the engine can't read as words ([`names`]), the "What MesoVibe sees" picture
+//! ([`snapshot`]), and the engine with what its readers learned
 //! ([`HostCore`]). Nothing here touches a window, a file or the network, each host does that its
 //! own way (the app with Tauri and files, the browser version in the page), and nothing reads a
 //! clock: callers pass the time.
@@ -11,6 +12,7 @@ mod engine;
 pub mod label;
 pub mod names;
 pub mod prices;
+pub mod snapshot;
 pub mod status;
 
 pub use engine::{HostCore, Kept, Shapes, TickOut};

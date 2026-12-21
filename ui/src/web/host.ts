@@ -88,6 +88,7 @@ function webHost(store: Store): Host {
   const chatHandlers: ((lines: ChatLine[]) => void)[] = [];
   const priceHandlers: ((status: PriceStatus) => void)[] = [];
   const pointedHandlers: ((pointed: Pointed) => void)[] = [];
+  const snapshotHandlers: ((png: string) => void)[] = [];
   let names: Record<string, GamePicture> = {};
   void store.namePictures().then((kept) => (names = { ...kept, ...names }));
 
@@ -97,6 +98,7 @@ function webHost(store: Store): Host {
     for (const { atMs, event } of out.events) for (const handler of eventHandlers) handler(event, atMs);
     if (out.chat.length > 0) for (const handler of chatHandlers) handler(out.chat);
     if (out.pointed !== null) for (const handler of pointedHandlers) handler(out.pointed);
+    if (out.snapshot !== null) for (const handler of snapshotHandlers) handler(out.snapshot);
     if (out.names !== null) {
       const text = out.names;
       try {
@@ -176,8 +178,7 @@ function webHost(store: Store): Host {
     setStartup: appOnly,
     setSafeMode: appOnly,
     retry: () => engine.retry(),
-    // "What MesoVibe sees" comes to the browser in a later change.
-    watch: () => Promise.resolve(),
+    watch: (on) => Promise.resolve(engine.watch(on)),
     openPrivacySettings: appOnly,
     storageGet: (plugin) => store.pluginGet(plugin),
     storageSet: (plugin, value) => store.pluginSet(plugin, value),
@@ -187,7 +188,7 @@ function webHost(store: Store): Host {
     shareSummary: () => Promise.resolve(),
     onStatus: (handler) => Promise.resolve(statusHandlers.push(handler)),
     onGameEvent: (handler) => Promise.resolve(eventHandlers.push(handler)),
-    onSnapshot: () => Promise.resolve(),
+    onSnapshot: (handler) => Promise.resolve(snapshotHandlers.push(handler)),
     chatHistory: () => engine.chatHistory(),
     onChat: (handler) => Promise.resolve(chatHandlers.push(handler)),
     setChatOverlay: appOnly,

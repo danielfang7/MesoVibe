@@ -295,6 +295,44 @@ fn the_price_setting_switches_the_tooltip_reader() {
     assert_eq!(tick["host"]["status"]["tooltips"], Value::Null);
 }
 
+// "What MesoVibe sees" gets the rows the engine read while the panel shows it, once a second at
+// most, and nothing once it's left. Fails if pictures come unasked, every tick, or after leaving.
+#[test]
+fn the_picture_comes_while_watched_and_once_a_second() {
+    let mut engine = Engine::new();
+    engine.start_share();
+    let shared = Shared::new((1366, 768));
+    let pictures = |engine: &mut Engine, steps: std::ops::Range<usize>| -> Vec<usize> {
+        steps
+            .filter(|&step| {
+                let (tick, _) = shared.tick(engine, step);
+                match &tick["host"]["snapshot"] {
+                    Value::Null => false,
+                    Value::String(png) => {
+                        assert!(png.starts_with("data:image/png;base64,"), "{png}");
+                        true
+                    }
+                    other => panic!("a picture or null: {other}"),
+                }
+            })
+            .collect()
+    };
+    assert!(
+        pictures(&mut engine, 0..8).is_empty(),
+        "none while unwatched"
+    );
+    engine.watch(true);
+    let watched = pictures(&mut engine, 8..20);
+    assert_eq!(watched.first(), Some(&8), "the first at once: {watched:?}");
+    assert!(
+        watched.windows(2).all(|pair| pair[1] - pair[0] >= 4),
+        "a second apart at 4 ticks a second: {watched:?}"
+    );
+    assert!(watched.len() >= 3, "{watched:?}");
+    engine.watch(false);
+    assert!(pictures(&mut engine, 20..28).is_empty(), "none once left");
+}
+
 // A share of the game window reads the EXP bar as the app does: the area is found under the title
 // bar, then each tick copies only the rows the readers ask for, and the digits get confirmed.
 // Fails if the area isn't found, the copied rows are the wrong ones, or the strip doesn't read.
