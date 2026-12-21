@@ -1,14 +1,18 @@
 //! The price label's decisions, from tick to tick: what it shows over an item tooltip, when it
 //! holds and hides, what the Prices tab is told the player points at, and which name is being
-//! learned. The app and the browser version each place and draw the label their own way.
+//! learned; and the item tooltip reader around them ([`TooltipFollower`]). The app and the browser
+//! version each keep what the reader learned, and place and draw the label, their own way: the
+//! browser version has no label over the game, only the item pointed at in its Prices tab.
 
-use mesovibe_engine::capture::CaptureState;
+use std::sync::Arc;
+
+use mesovibe_engine::capture::{Backend, CaptureState};
 use mesovibe_engine::glyph::Rect;
-use mesovibe_engine::recognizers::tooltip::{Candidate, Stats, Stuck};
-use mesovibe_engine::runner::Tick;
+use mesovibe_engine::recognizers::tooltip::{Candidate, Stats, Stuck, TooltipReader};
+use mesovibe_engine::runner::{Runner, Tick};
 use serde::Serialize;
 
-use crate::prices::LabelView;
+use crate::prices::{self, LabelView, Prices, World};
 
 /// How long a label stays without a tick confirming it, as when frames stop coming, in
 /// milliseconds.
@@ -278,6 +282,166 @@ impl LabelCore {
             self.pointed = Some(pointed.clone());
             pointed
         })
+    }
+}
+
+/// What the item tooltip reader learned, as kept between sessions: the game's name letters, and
+/// the names the player said aren't items.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TooltipKnowledge {
+    pub font: Option<String>,
+    pub dismissed: Option<String>,
+}
+
+/// Which part of [`TooltipKnowledge`] to keep.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Learned {
+    Font,
+    Dismissed,
+}
+
+/// Follows the engine's tooltip readings from tick to tick, around the decisions in [`LabelCore`]:
+/// switches the tooltip reader with the player's setting, gives it the price file's names that
+/// aren't in the game's item list (cash items) with their ids, so they're priced like any item,
+/// and says what it learned to keep. Off, no tooltip is read and no whole frame is grabbed for one.
+#[derive(Default)]
+pub struct TooltipFollower {
+    core: LabelCore,
+    /// The name being learned that the Prices tab was last told about, as the reader needs it to
+    /// learn from the player's answer.
+    stuck: Option<Stuck>,
+    /// The price file the reader was last given the names that aren't items from.
+    names_from: Option<Arc<Prices>>,
+    /// What the reader learned, as last kept.
+    kept: TooltipKnowledge,
+}
+
+impl TooltipFollower {
+    /// One tick: switches the tooltip reader on or off with the setting (`on`), starting it from
+    /// what was kept (`stored`, read only then), and decides what the label does and what to tell
+    /// the Prices tab. `world` is the prices' world, `at_ms` the time since the epoch (for how old
+    /// the prices are) and `now_ms` a steady clock.
+    #[allow(clippy::too_many_arguments)]
+    pub fn follow<B: Backend>(
+        &mut self,
+        runner: &mut Runner<B>,
+        tick: &Tick,
+        on: bool,
+        stored: impl FnOnce() -> TooltipKnowledge,
+        prices: Option<&Arc<Prices>>,
+        world: World,
+        at_ms: u64,
+        now_ms: u64,
+    ) -> (Decision, Option<Pointed>) {
+        if !on {
+            if runner.tooltip_reader_mut().is_some() {
+                runner.set_tooltip_reader(None);
+            }
+            self.core.off();
+            self.names_from = None;
+            self.stuck = None;
+            return (Decision::Hide, None);
+        }
+        let started = runner.tooltip_reader_mut().is_none();
+        if started {
+            let stored = stored();
+            let mut reader = stored
+                .font
+                .as_deref()
+                .and_then(TooltipReader::from_knowledge)
+                .unwrap_or_default();
+            // Dismissed names that can't be read are ignored on their own.
+            if let Some(text) = &stored.dismissed {
+                let _ = reader.keep_dismissed(text);
+            }
+            self.kept = TooltipKnowledge {
+                font: reader.knowledge(),
+                dismissed: reader.dismissed_knowledge(),
+            };
+            self.names_from = None;
+            self.stuck = None;
+            runner.set_tooltip_reader(Some(reader));
+        }
+        self.core.on(started, self.kept.font.is_some());
+        if let (Some(reader), Some(file)) = (runner.tooltip_reader_mut(), prices)
+            && self
+                .names_from
+                .as_ref()
+                .is_none_or(|from| !Arc::ptr_eq(from, file))
+        {
+            let names = file.other_names();
+            reader.set_other_names(
+                names
+                    .iter()
+                    .map(|(name, ids)| (name.as_str(), ids.as_slice())),
+            );
+            self.names_from = Some(Arc::clone(file));
+        }
+        let (glimpse, stuck) = glimpse(tick);
+        if let Some(stuck) = stuck {
+            self.stuck = Some(stuck.clone());
+        }
+        let price = |ids: &[u32]| prices::label(prices.map(Arc::as_ref), world, ids, at_ms);
+        self.core.decide(glimpse, price, now_ms)
+    }
+
+    /// A label showed over the game, with a price when `priced`: see [`LabelCore::shown`].
+    pub fn shown(&mut self, priced: bool) {
+        self.core.shown(priced);
+    }
+
+    /// The player's answer in the Prices tab for the name being learned with `token`: one of the
+    /// items it could be, or none of them (`None`). An answer for a name that isn't the latest
+    /// one changes nothing: the player pointed at something else meanwhile.
+    pub fn teach<B: Backend>(&mut self, runner: &mut Runner<B>, token: u64, choice: Option<&str>) {
+        if !self.core.answered(token) {
+            return;
+        }
+        let Some(stuck) = self.stuck.take() else {
+            return;
+        };
+        let Some(reader) = runner.tooltip_reader_mut() else {
+            return;
+        };
+        match choice {
+            Some(name) => {
+                let _ = reader.teach_name(&stuck, name);
+            }
+            None => reader.dismiss(&stuck),
+        }
+        // Told again from the next tooltip, whatever it is.
+        self.core.repoint();
+    }
+
+    /// How item tooltips are read: see [`LabelCore::state`].
+    pub fn state(&self) -> Option<&'static str> {
+        self.core.state()
+    }
+
+    /// What the reader learned that differs from what was last kept, to keep now (`None` text:
+    /// nothing to keep any more). Offered again on each call until [`TooltipFollower::kept`].
+    pub fn to_keep<B: Backend>(&self, runner: &mut Runner<B>) -> Vec<(Learned, Option<String>)> {
+        let Some(reader) = runner.tooltip_reader_mut() else {
+            return Vec::new();
+        };
+        let mut keep = Vec::new();
+        let font = reader.knowledge();
+        if font != self.kept.font {
+            keep.push((Learned::Font, font));
+        }
+        let dismissed = reader.dismissed_knowledge();
+        if dismissed != self.kept.dismissed {
+            keep.push((Learned::Dismissed, dismissed));
+        }
+        keep
+    }
+
+    /// `text` was kept for `learned`: it isn't offered again until it changes.
+    pub fn kept(&mut self, learned: Learned, text: Option<String>) {
+        match learned {
+            Learned::Font => self.kept.font = text,
+            Learned::Dismissed => self.kept.dismissed = text,
+        }
     }
 }
 
@@ -589,5 +753,94 @@ mod tests {
             ),
             format!("{:?}", items(&[1_002_003]))
         );
+    }
+
+    /// No game: ticks that read nothing, enough to switch the tooltip reader.
+    struct NoGame;
+
+    impl Backend for NoGame {
+        fn find(&mut self) -> Option<GameWindow> {
+            None
+        }
+        fn grab(
+            &mut self,
+            _window: &GameWindow,
+            _rows: u32,
+        ) -> Result<mesovibe_engine::capture::Grab, mesovibe_engine::capture::CaptureError>
+        {
+            Err(mesovibe_engine::capture::CaptureError("no game".into()))
+        }
+        fn stop(&mut self) {}
+    }
+
+    fn follow(
+        follower: &mut TooltipFollower,
+        runner: &mut Runner<NoGame>,
+        on: bool,
+        reads: &mut u32,
+    ) -> (Decision, Option<Pointed>) {
+        let tick = runner.tick(0);
+        follower.follow(
+            runner,
+            &tick,
+            on,
+            || {
+                *reads += 1;
+                TooltipKnowledge::default()
+            },
+            None,
+            World::Windia,
+            0,
+            0,
+        )
+    }
+
+    // The reader costs a whole frame on some ticks, so it runs only while the player wants prices,
+    // and starts from what was kept once, not every tick. Fails if it runs with the setting off,
+    // or reads what was kept again while it runs.
+    #[test]
+    fn the_tooltip_reader_runs_only_while_the_setting_is_on() {
+        let mut runner = Runner::new(NoGame);
+        let mut follower = TooltipFollower::default();
+        let mut reads = 0;
+        let (decision, pointed) = follow(&mut follower, &mut runner, false, &mut reads);
+        assert_eq!((decision, pointed), (Decision::Hide, None));
+        assert!(runner.tooltip_reader_mut().is_none());
+        assert_eq!(follower.state(), None);
+
+        follow(&mut follower, &mut runner, true, &mut reads);
+        follow(&mut follower, &mut runner, true, &mut reads);
+        assert!(runner.tooltip_reader_mut().is_some());
+        assert_eq!(reads, 1, "what was kept is read when the reader starts");
+        assert_eq!(follower.state(), Some("learning"));
+
+        follow(&mut follower, &mut runner, false, &mut reads);
+        assert!(runner.tooltip_reader_mut().is_none());
+        follow(&mut follower, &mut runner, true, &mut reads);
+        assert_eq!(reads, 2, "and again when it starts again");
+    }
+
+    // What the reader learned is offered until the host says it was kept, so a failed write is
+    // tried again. Fails if it's offered once only, or offered again after it was kept.
+    #[test]
+    fn what_the_reader_learned_is_offered_until_kept() {
+        let mut runner = Runner::new(NoGame);
+        let mut follower = TooltipFollower::default();
+        assert!(
+            follower.to_keep(&mut runner).is_empty(),
+            "no reader, nothing to keep"
+        );
+        follow(&mut follower, &mut runner, true, &mut 0);
+        assert!(follower.to_keep(&mut runner).is_empty());
+        // As if letters had been kept that the reader no longer has.
+        follower.kept(Learned::Font, Some("old letters".into()));
+        assert_eq!(follower.to_keep(&mut runner), vec![(Learned::Font, None)]);
+        assert_eq!(
+            follower.to_keep(&mut runner),
+            vec![(Learned::Font, None)],
+            "offered again"
+        );
+        follower.kept(Learned::Font, None);
+        assert!(follower.to_keep(&mut runner).is_empty());
     }
 }
