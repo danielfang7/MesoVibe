@@ -89,6 +89,20 @@
 //! first ([`unstretch::whole`]). The box reported is then in the picture's
 //! pixels, as the price label expects. A Retina Mac's frame is read one pixel from each block,
 //! where the HUD reader found the blocks start; one that's also stretched isn't read.
+//!
+//! **Through a browser.** A browser's screen share keeps each pixel's brightness but shares its
+//! color with its neighbours ([`crate::color_blur`]): the dot's edge takes on the box's tint, the
+//! box's one-pixel edge lines share their colors, and a letter's pixels take on the tint beside
+//! them. In a frame that declares its color blurred the reader goes by brightness, which the tint
+//! changes the same way it changes each color ([`TINT_LIGHT`]): the dot by its brightness (174) and
+//! blue, the edges and the tint by brightness alone, the letters against the name's own fullest
+//! brightness (white's 255, orange's 176), and each notice and bonus color by its brightness
+//! within a few levels and the way its color leans. Where brightness alone tells less, it asks
+//! more: the strongest column for a box's right edge rather than the first, no white beside a
+//! bonus blue (a white letter's soft edge can look like it), and no notice in the box's ring,
+//! which shows the scene. Checked by replaying recorded captures through a simulation of Chrome's
+//! blur ([`color_blur::blur_like_chrome`]) at every place its blocks can start, and on frames
+//! Chrome shared on Windows: the same items named, and never a wrong one.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
@@ -96,6 +110,7 @@ use std::sync::{Arc, OnceLock};
 use serde::Serialize;
 
 use super::pixels::Pixels;
+use crate::color_blur;
 use crate::frame::Frame;
 use crate::game_data;
 use crate::glyph::{Glyph, Rect};
@@ -150,12 +165,22 @@ const DOT_TO_TOP: [u32; 2] = [16, 17];
 /// The box's tint: `TINT_BASE + background × TINT_SPAN / 255`.
 const TINT_BASE: [f32; 3] = [9.0, 11.0, 58.0];
 const TINT_SPAN: f32 = 74.0;
+/// The tint's base as brightness ([`color_blur::brightness`] of `TINT_BASE`). The tint adds the
+/// same share of the background to every channel, so a pixel's brightness is tinted the same way:
+/// `TINT_LIGHT + background's brightness × TINT_SPAN / 255`.
+const TINT_LIGHT: f32 = 15.7;
+/// The dot's brightness, and how far a dot pixel's may be off through a browser's blur.
+const DOT_LIGHT: u8 = 174;
+const DOT_LIGHT_TOLERANCE: u8 = 6;
 /// How far, in background levels, the background seen through an edge's tinted lines may differ
 /// from the untinted line between them: the scene is rarely flat across three pixels.
 const EDGE_TOLERANCE: f32 = 36.0;
 /// The untinted line must differ from its own tinted look by this much in some channel, or a
 /// navy scene (which the tint barely changes) would look like an edge everywhere.
 const EDGE_CONTRAST: f32 = 16.0;
+/// The same in brightness alone, through a browser's blur: there the tint changes a scene of about
+/// 22 the least, and black (which in color the tint makes 58 bluer) by only 15.7.
+const EDGE_CONTRAST_LIGHT: f32 = 10.0;
 /// How far right of the left edge an item tooltip's right edge is: equips, and other items.
 const WIDTHS: [u32; 2] = [235, 287];
 /// From the hovered item's right edge to the left edge of the worn item's box beside it.
@@ -212,6 +237,8 @@ const SCROLLED_INK: u32 = 30;
 const BONUS_OVER: [u8; 3] = [175, 173, 255];
 const BONUS_UNDER: [u8; 3] = [255, 0, 102];
 const BONUS_TOLERANCE: u8 = 4;
+/// How far a notice or bonus pixel's brightness may be from its ink's through a browser's blur.
+const INK_LIGHT_TOLERANCE: u8 = 3;
 /// Pixels of a bonus colour that make a bonus: a "+1" is about 19, a "-2" about 14.
 const BONUS_INK: u32 = 6;
 /// The white line between an equip's jobs and its stats: the first row this far under the dot
@@ -1542,10 +1569,69 @@ fn near(p: [u8; 3], c: [u8; 3], tolerance: u8) -> bool {
     p.iter().zip(c).all(|(&a, b)| a.abs_diff(b) <= tolerance)
 }
 
+/// The text colors a tooltip's notices and stats are told by.
+#[derive(Clone, Copy)]
+enum Ink {
+    /// One of [`NOTICE_ORANGE`]: a scrolled name ([`NOTICE_ORANGE`]'s first) or a notice.
+    Orange(usize),
+    BonusOver,
+    BonusUnder,
+    /// [`WHITE`] or lighter: a name's letters, the line under an equip's jobs.
+    White,
+}
+
+/// Whether the pixel at (`x`, `y`) is drawn in `ink`. By its color; through a browser's blur, which
+/// shares a letter pixel's color with the tint beside it, by its brightness (each ink's own, within
+/// a few levels) and which way its color leans, which the blur weakens but doesn't turn.
+fn inked(px: &Pixels, x: u32, y: u32, ink: Ink) -> bool {
+    let p = px.rgb(x, y);
+    if !px.blurred() {
+        return match ink {
+            Ink::Orange(i) => near(p, NOTICE_ORANGE[i], NOTICE_TOLERANCE),
+            Ink::BonusOver => near(p, BONUS_OVER, BONUS_TOLERANCE),
+            Ink::BonusUnder => near(p, BONUS_UNDER, BONUS_TOLERANCE),
+            Ink::White => p.iter().all(|&c| c >= WHITE),
+        };
+    }
+    let light = |x: u32| px.brightness(i64::from(x), i64::from(y));
+    let lit = |c: [u8; 3]| {
+        light(x).is_some_and(|l| l.abs_diff(color_blur::brightness(c)) <= INK_LIGHT_TOLERANCE)
+    };
+    // Which way the color leans first: it's cheaper than the brightness, and rules most pixels out.
+    let [r, g, b] = p.map(i32::from);
+    match ink {
+        Ink::Orange(i) => r - b >= 24 && lit(NOTICE_ORANGE[i]),
+        // Blue over red by 80, and half that or more where it shares its color with the tint. The
+        // soft edge of a white letter can be as bright and, tinted, about as blue as half that: it
+        // sits beside the white, which a bonus never does.
+        Ink::BonusOver => {
+            b - r >= 52
+                && lit(BONUS_OVER)
+                && ![x.wrapping_sub(1), x + 1]
+                    .into_iter()
+                    .any(|nx| light(nx).is_some_and(|l| l >= 230))
+        }
+        // As dark as the tint can be, so its red must be far beyond what the tint lets the scene
+        // show (a red scene behind the box leaves red at most 74 over green), and it's pink: bluer
+        // than green, unlike the orange bullets before the stats.
+        Ink::BonusUnder => r - g >= 100 && b - g >= 30 && lit(BONUS_UNDER),
+        // Clipping only ever darkens a pixel's brightness as read, and not by half.
+        Ink::White => {
+            color_blur::brightness(p) >= WHITE / 2 && light(x).is_some_and(|l| l >= WHITE)
+        }
+    }
+}
+
 /// Whether the game's "Untradable" notice sits under the name in the box `rect`, whose name's dot
 /// is on row `dot_y`: notice-orange pixels under the name forming one centred word of its size.
 fn untradable(px: &Pixels, rect: Rect, dot_y: u32) -> bool {
-    let (x0, x1) = (rect.x, (rect.x + rect.width).min(px.width));
+    // Through a browser's blur only inside the box's untinted ring, which shows the scene: a warm
+    // scene there can be as bright as an orange, and the blur keeps its color from telling.
+    let ring = if px.blurred() { 2 } else { 0 };
+    let (x0, x1) = (
+        rect.x + ring,
+        (rect.x + rect.width).saturating_sub(ring).min(px.width),
+    );
     let y0 = dot_y + NOTICE_ROWS.0;
     let y1 = (dot_y + NOTICE_ROWS.1)
         .min(rect.y + rect.height)
@@ -1553,8 +1639,7 @@ fn untradable(px: &Pixels, rect: Rect, dot_y: u32) -> bool {
     let (mut left, mut right, mut top, mut bottom, mut ink) = (u32::MAX, 0, u32::MAX, 0, 0);
     for y in y0..y1 {
         for x in x0..x1 {
-            let p = px.rgb(x, y);
-            if NOTICE_ORANGE.iter().any(|&c| near(p, c, NOTICE_TOLERANCE)) {
+            if (0..NOTICE_ORANGE.len()).any(|i| inked(px, x, y, Ink::Orange(i))) {
                 (left, right) = (left.min(x), right.max(x));
                 (top, bottom) = (top.min(y), bottom.max(y));
                 ink += 1;
@@ -1585,14 +1670,13 @@ fn stats(px: &Pixels, rect: Rect, (dx, dy): (u32, u32)) -> Stats {
     if x1 <= x0 {
         return Stats::Plain;
     }
-    let is_white = |p: [u8; 3]| p.iter().all(|&c| c >= WHITE);
+    let is_white = |x: u32, y: u32| inked(px, x, y, Ink::White);
     let (mut orange, mut white) = (0, 0);
     let name_rows = dy.saturating_add_signed(NAME_ROWS.0)..(dy.saturating_add_signed(NAME_ROWS.1));
     for y in name_rows.filter(|&y| y < bottom) {
         for x in dx + NAME_FROM_DOT..x1 {
-            let p = px.rgb(x, y);
-            orange += u32::from(near(p, NOTICE_ORANGE[0], NOTICE_TOLERANCE));
-            white += u32::from(is_white(p));
+            orange += u32::from(inked(px, x, y, Ink::Orange(0)));
+            white += u32::from(is_white(x, y));
         }
     }
     if orange >= SCROLLED_INK && orange >= 3 * white {
@@ -1600,16 +1684,15 @@ fn stats(px: &Pixels, rect: Rect, (dx, dy): (u32, u32)) -> Stats {
     }
     let width = x1 - x0;
     let divider = (dy + DIVIDER_FROM_DOT..bottom)
-        .find(|&y| (x0..x1).filter(|&x| is_white(px.rgb(x, y))).count() as u32 * 10 >= width * 7);
+        .find(|&y| (x0..x1).filter(|&x| is_white(x, y)).count() as u32 * 10 >= width * 7);
     let Some(divider) = divider else {
         return Stats::Plain;
     };
     let (mut over, mut under) = (0, 0);
     for y in divider + 1..bottom {
         for x in x0..x1 {
-            let p = px.rgb(x, y);
-            over += u32::from(near(p, BONUS_OVER, BONUS_TOLERANCE));
-            under += u32::from(near(p, BONUS_UNDER, BONUS_TOLERANCE));
+            over += u32::from(inked(px, x, y, Ink::BonusOver));
+            under += u32::from(inked(px, x, y, Ink::BonusUnder));
         }
     }
     match (over >= BONUS_INK, under >= BONUS_INK) {
@@ -1620,17 +1703,43 @@ fn stats(px: &Pixels, rect: Rect, (dx, dy): (u32, u32)) -> Stats {
     }
 }
 
+/// Whether (`x`, `y`) is the name dot's light blue; `false` outside the frame. Through a browser's
+/// blur, which shares a dot pixel's color with the box's tint beside it, by the dot's brightness
+/// and blue over red: every pixel of the dot keeps the one, and enough of the other.
+fn dot_at(px: &Pixels, x: i64, y: i64) -> bool {
+    px.get(x, y).is_some_and(|p| match px.blurred() {
+        false => near(p, DOT, DOT_TOLERANCE),
+        // The plain brightness first: cheaper, and clipping moves the dot's by a few levels.
+        true => {
+            p[2] >= p[0].saturating_add(40)
+                && color_blur::brightness(p).abs_diff(DOT_LIGHT) <= 4 * DOT_LIGHT_TOLERANCE
+                && px
+                    .brightness(x, y)
+                    .is_some_and(|light| light.abs_diff(DOT_LIGHT) <= DOT_LIGHT_TOLERANCE)
+        }
+    })
+}
+
 /// The middles of the name dots in a frame.
 fn find_dots(px: &Pixels) -> Vec<(u32, u32)> {
     let mut dots = Vec::new();
-    let is_dot = |x: i64, y: i64| px.get(x, y).is_some_and(|p| near(p, DOT, DOT_TOLERANCE));
+    let is_dot = |x: i64, y: i64| dot_at(px, x, y);
     // The dot's three middle rows are each at least 3 pixels wide, so every 3rd row and column
     // meets one of them, within 2 pixels of the dot's middle.
     let mut y = 3;
     while y + 3 < px.height {
         let mut x = 0;
         while x < px.width {
-            if near(px.rgb(x, y), DOT, DOT_TOLERANCE) {
+            // Through a browser's blur the dot's middle 2x2 block, all dot, keeps the dot's color
+            // whichever way the blocks fall, so one of its pixels is near the seed: light sky,
+            // which is about as bright and as blue, never is.
+            let seed = is_dot(i64::from(x), i64::from(y))
+                && (!px.blurred()
+                    || (y - 2..=y + 2).any(|cy| {
+                        (x.saturating_sub(2)..=(x + 2).min(px.width - 1))
+                            .any(|cx| near(px.rgb(cx, cy), DOT, DOT_TOLERANCE + 4))
+                    }));
+            if seed {
                 for cy in y - 2..=y + 2 {
                     for cx in x.saturating_sub(2)..=(x + 2).min(px.width - 1) {
                         let (ix, iy) = (i64::from(cx), i64::from(cy));
@@ -1677,6 +1786,18 @@ fn edge(line: [u8; 3], gap: [u8; 3], inside: [u8; 3]) -> bool {
     contrast && shows(line) && shows(inside)
 }
 
+/// [`edge`] on brightness, for a browser's blur: the edge's lines are a pixel wide, so they share
+/// their color with each other, but each keeps its brightness, which the tint changes the same way
+/// ([`TINT_LIGHT`]).
+fn edge_light(line: f32, gap: f32, inside: f32) -> bool {
+    let shows = |l: f32| {
+        let u = (l - TINT_LIGHT) * 255.0 / TINT_SPAN;
+        (-8.0..=263.0).contains(&u) && (u - gap).abs() <= EDGE_TOLERANCE
+    };
+    let tinted = TINT_LIGHT + gap * TINT_SPAN / 255.0;
+    (gap - tinted).abs() >= EDGE_CONTRAST_LIGHT && shows(line) && shows(inside)
+}
+
 /// Whether a pixel could be tinted at all.
 fn tintable(p: [u8; 3]) -> bool {
     (0..3).all(|c| {
@@ -1685,19 +1806,45 @@ fn tintable(p: [u8; 3]) -> bool {
     })
 }
 
+/// Whether the pixel at (`x`, `y`) could be tinted: by its color, or through a browser's blur by its
+/// brightness alone.
+fn tintable_at(px: &Pixels, x: u32, y: u32) -> bool {
+    let p = px.rgb(x, y);
+    match px.blurred() {
+        false => tintable(p),
+        true => {
+            let light = f32::from(color_blur::brightness(p));
+            (TINT_LIGHT - 2.0..=TINT_LIGHT + TINT_SPAN + 2.0).contains(&light)
+        }
+    }
+}
+
+/// Whether the pixels at `line`, `gap` and `inside` look like the box's edge ([`edge`]), by their
+/// colors or through a browser's blur by their brightness ([`edge_light`]).
+fn edge_at(px: &Pixels, line: (u32, u32), gap: (u32, u32), inside: (u32, u32)) -> bool {
+    let [line, gap, inside] = [line, gap, inside].map(|(x, y)| px.rgb(x, y));
+    match px.blurred() {
+        false => edge(line, gap, inside),
+        true => {
+            let light = |p: [u8; 3]| f32::from(color_blur::brightness(p));
+            edge_light(light(line), light(gap), light(inside))
+        }
+    }
+}
+
 /// Edge tests: a right edge's line at column `x` (untinted line left of it, inside further left),
 /// a left edge's at `x`, a bottom edge's at row `y`, a top edge's at row `y`.
 fn right_edge(px: &Pixels, x: u32, y: u32) -> bool {
-    x >= 2 && edge(px.rgb(x, y), px.rgb(x - 1, y), px.rgb(x - 2, y))
+    x >= 2 && edge_at(px, (x, y), (x - 1, y), (x - 2, y))
 }
 fn left_edge(px: &Pixels, x: u32, y: u32) -> bool {
-    x + 2 < px.width && edge(px.rgb(x, y), px.rgb(x + 1, y), px.rgb(x + 2, y))
+    x + 2 < px.width && edge_at(px, (x, y), (x + 1, y), (x + 2, y))
 }
 fn bottom_edge(px: &Pixels, x: u32, y: u32) -> bool {
-    y >= 2 && edge(px.rgb(x, y), px.rgb(x, y - 1), px.rgb(x, y - 2))
+    y >= 2 && edge_at(px, (x, y), (x, y - 1), (x, y - 2))
 }
 fn top_edge(px: &Pixels, x: u32, y: u32) -> bool {
-    y + 2 < px.height && edge(px.rgb(x, y), px.rgb(x, y + 1), px.rgb(x, y + 2))
+    y + 2 < px.height && edge_at(px, (x, y), (x, y + 1), (x, y + 2))
 }
 
 /// The box whose left edge is column `left` and top edge row `top`: its right edge `right` when
@@ -1728,7 +1875,9 @@ fn find_box(px: &Pixels, left: u32, top: u32, right: Option<u32>) -> Option<(Rec
 }
 
 /// The right edge: one of the usual widths where the edge holds down most of the box's first rows,
-/// else the first column where it holds down at least half of them.
+/// else the first column where it holds down at least half of them. Through a browser's blur, which
+/// leaves brightness alone to tell an edge by, a column of the name's letters can hold down half
+/// of them too, so there it's the column where the edge holds down the most rows.
 fn right_edge_of(px: &Pixels, left: u32, top: u32) -> Option<u32> {
     let rows = top + 2..(top + 40).min(px.height);
     let count = rows.len().max(1) as f32;
@@ -1752,10 +1901,15 @@ fn right_edge_of(px: &Pixels, left: u32, top: u32) -> Option<u32> {
             }
         }
     }
-    (left + 24..px.width).find(|&x| {
+    let edges = (left + 24..px.width).filter(|&x| {
         let s = share(x);
         s >= 0.5 && peak(x, s)
-    })
+    });
+    match px.blurred() {
+        false => edges.min(),
+        // The most rows, and of those the leftmost.
+        true => edges.max_by(|&a, &b| share(a).total_cmp(&share(b)).then(b.cmp(&a))),
+    }
 }
 
 /// The bottom edge: the row where the left and right edges end, the bottom edge's pattern holds,
@@ -1776,7 +1930,7 @@ fn bottom_edge_of(px: &Pixels, left: u32, top: u32, right: u32) -> Option<(f32, 
                 0.0
             } else {
                 (left + 1..right)
-                    .filter(|&x| tintable(px.rgb(x, y as u32)))
+                    .filter(|&x| tintable_at(px, x, y as u32))
                     .count() as f32
                     / inside
             }
@@ -1853,8 +2007,16 @@ fn cut_name(px: &Pixels, (dx, dy): (u32, u32), right: u32) -> Option<Vec<Cut>> {
     }
     let top = top as u32;
     let width = x1 - x0;
+    // Letters by their red, which white and orange share; through a browser's blur by their
+    // brightness, which the blur leaves alone (white 255, orange 176, the tint at most 90).
+    let level = |x: u32, y: u32| match px.blurred() {
+        false => px.rgb(x, y)[0],
+        true => px
+            .brightness(i64::from(x), i64::from(y))
+            .unwrap_or_default(),
+    };
     let red: Vec<Vec<u8>> = (0..rows)
-        .map(|y| (0..width).map(|x| px.rgb(x0 + x, top + y)[0]).collect())
+        .map(|y| (0..width).map(|x| level(x0 + x, top + y)).collect())
         .collect();
     // The background's red level around each column: the median of the pixels that aren't letter.
     let background: Vec<f32> = (0..width as usize)
@@ -1875,9 +2037,22 @@ fn cut_name(px: &Pixels, (dx, dy): (u32, u32), right: u32) -> Option<Vec<Cut>> {
             }
         })
         .collect();
+    // How bright the letters are drawn at their fullest: 255 in red for white and orange names
+    // alike, but in brightness 176 for an orange name, which is read against its own fullest so
+    // its letters come out as wide as the app cuts them.
+    let full = match px.blurred() {
+        false => 255.0,
+        true => red
+            .iter()
+            .flatten()
+            .copied()
+            .max()
+            .filter(|&top| top >= 120)
+            .map_or(255.0, f32::from),
+    };
     let ink = |x: usize, y: usize| {
         let f = background[x];
-        (f32::from(red[y][x]) - f) / (255.0 - f).max(1.0) >= 0.5
+        (f32::from(red[y][x]) - f) / (full - f).max(1.0) >= 0.5
     };
     let inked: Vec<bool> = (0..width as usize)
         .map(|x| (0..rows as usize).any(|y| ink(x, y)))
@@ -2767,6 +2942,201 @@ mod tests {
                 assert!(read.confirmed);
             }
         }
+    }
+
+    /// Every place a share's 2x2 color blocks can start, relative to the game area.
+    const PHASES: [(u32, u32); 4] = [(0, 0), (1, 0), (0, 1), (1, 1)];
+
+    /// `canvas` as Chrome on Windows shares it, its color blocks starting at `phase`.
+    fn blurred(canvas: &Canvas, phase: (u32, u32)) -> Vec<u8> {
+        let mut bgra = canvas.bgra.clone();
+        let stride = canvas.width as usize * 4;
+        color_blur::blur_like_chrome(&mut bgra, canvas.width, canvas.height, stride, phase);
+        bgra
+    }
+
+    /// What a tooltip read: the box, the items, the copy, the notice, and whether it confirmed.
+    type Read = (Rect, Option<Vec<u32>>, Stats, bool, bool);
+
+    /// What a reader taught on exact frames reads in `bgra` (`canvas`'s size) on the second of two
+    /// frames.
+    fn read_twice(canvas: &Canvas, bgra: &[u8], blurred: bool) -> Option<Read> {
+        let mut frame =
+            Frame::new(canvas.width, canvas.height, canvas.width as usize * 4, bgra).unwrap();
+        if blurred {
+            frame = frame.with_blurred_color();
+        }
+        let mut reader = taught();
+        let _ = reader.observe(&frame, None);
+        let t = reader.observe(&frame, None).tooltip?;
+        Some((t.rect, t.items, t.stats, t.untradable, t.confirmed))
+    }
+
+    /// Makes every other pixel of `ink` in the region (`x0`, `y0`, `w`, `h`) soft, as the game's
+    /// letter edges are: `alpha` of the ink over the box's tint of the scene behind.
+    fn soften(canvas: &mut Canvas, (x0, y0, w, h): (u32, u32, u32, u32), ink: [u8; 3], alpha: f32) {
+        let scene = Canvas::new(canvas.width, canvas.height);
+        for y in y0..y0 + h {
+            for x in (x0..x0 + w).filter(|x| (x + y) % 2 == 0) {
+                let i = ((y * canvas.width + x) * 4) as usize;
+                if [canvas.bgra[i + 2], canvas.bgra[i + 1], canvas.bgra[i]] != ink {
+                    continue;
+                }
+                let behind = tint([scene.bgra[i + 2], scene.bgra[i + 1], scene.bgra[i]]);
+                let mix = |c: usize| {
+                    (alpha * f32::from(ink[c]) + (1.0 - alpha) * behind[c]).round() as u8
+                };
+                canvas.paint(x, y, [mix(0), mix(1), mix(2)]);
+            }
+        }
+    }
+
+    // Through a browser's blur, which shares each 2x2 block's color wherever the blocks start, a
+    // tooltip reads as it does exactly with what the app learned: the box to the pixel, the item,
+    // whether the copy is plain, and its Untradable notice. Fails if the dot, the box's edges, the
+    // letters or the copy's colors are told by exact colors, if the tint's small change to black is
+    // taken for no edge, if a column inside a wide box is taken for its right edge, if an orange
+    // name's soft letters are cut against white's brightness, or if the scene in the box's ring
+    // passes for a notice's orange.
+    #[test]
+    fn a_tooltip_reads_through_a_browsers_blur_as_it_reads_exactly() {
+        let mut scenes: Vec<(&str, Canvas)> = Vec::new();
+        let mut item = Canvas::new(1366, 768);
+        item.tooltip(300, 200, 288, 113, "Mithril Ingot", false);
+        scenes.push(("item", item));
+        let mut odd = Canvas::new(1366, 768);
+        odd.tooltip(301, 201, 288, 113, "Mithril Ingot", false);
+        scenes.push(("odd place", odd));
+        // A box wider than usual (a long name), with a grey column inside it as bright as the
+        // scene behind: through the blur it passes for an edge down most of the box's first rows.
+        let mut wide = Canvas::new(1366, 768);
+        let (x0, y0) = (1366 - 320, 768 - 140);
+        wide.tooltip(x0, y0, 310, 130, "Mithril Ingot", false);
+        let scene = Canvas::new(1366, 768);
+        for y in y0 + 2..y0 + 30 {
+            let i = ((y * 1366 + x0 + 150) * 4) as usize;
+            let behind = [scene.bgra[i + 2], scene.bgra[i + 1], scene.bgra[i]];
+            wide.paint(x0 + 149, y, [color_blur::brightness(behind); 3]);
+        }
+        scenes.push(("wide", wide));
+        let mut black = Canvas::new(1366, 768);
+        for px in black.bgra.chunks_mut(4) {
+            px[..3].copy_from_slice(&[0, 0, 0]);
+        }
+        black.tooltip(400, 150, 288, 113, "Mithril Ingot", false);
+        scenes.push(("over black", black));
+        let mut equipped = Canvas::new(1366, 768);
+        equip(&mut equipped, 500, 300, "Work Gloves");
+        scenes.push(("equip", equipped));
+        let mut scrolled = Canvas::new(1366, 768);
+        equip(&mut scrolled, 500, 300, "Work Gloves (+4)");
+        orange_name(&mut scrolled, 500, 300);
+        soften(&mut scrolled, (500, 300, 236, 30), NOTICE_ORANGE[0], 0.8);
+        scenes.push(("scrolled", scrolled));
+        for (label, bonuses) in [
+            ("over", &[(160, BONUS_OVER)][..]),
+            ("under", &[(176, BONUS_UNDER)][..]),
+            ("mixed", &[(160, BONUS_OVER), (176, BONUS_UNDER)][..]),
+        ] {
+            let mut canvas = Canvas::new(1366, 768);
+            equip(&mut canvas, 500, 300, "Work Gloves");
+            for &(rows, rgb) in bonuses {
+                bonus(&mut canvas, 500, 300, rows, rgb);
+            }
+            scenes.push((label, canvas));
+        }
+        for rgb in NOTICE_ORANGE {
+            // A warm scene behind the box's right edge, as bright as the second orange: the ring
+            // there shows it untinted.
+            let mut canvas = Canvas::new(1366, 768);
+            for y in 300..433 {
+                for x in 500 + 282..500 + 292 {
+                    canvas.paint(x, y, [0xd3, 0x8b, 0x6b]);
+                }
+            }
+            canvas.tooltip(500, 300, 288, 133, "Mithril Ingot", false);
+            notice(&mut canvas, 500, 300, 288, 59, rgb);
+            scenes.push(("untradable", canvas));
+        }
+        for (label, canvas) in &scenes {
+            let exact = read_twice(canvas, &canvas.bgra, false);
+            assert!(
+                exact.as_ref().is_some_and(|e| e.1.is_some() && e.4),
+                "{label}: {exact:?}"
+            );
+            for phase in PHASES {
+                let seen = read_twice(canvas, &blurred(canvas, phase), true);
+                assert_eq!(seen, exact, "{label} at {phase:?}");
+            }
+        }
+    }
+
+    // A browser version learns the font from what it's shown, through the blur. Fails if the
+    // letters cut from blurred frames don't repeat from name to name, which learning needs.
+    #[test]
+    fn the_font_is_learned_through_a_browsers_blur() {
+        for phase in PHASES {
+            let mut reader = TooltipReader::new();
+            let mut show_blurred = |name: &str| {
+                let mut canvas = Canvas::new(1366, 768);
+                canvas.tooltip(300, 200, 288, 113, name, false);
+                let bgra = blurred(&canvas, phase);
+                let frame = Frame::new(1366, 768, 1366 * 4, &bgra)
+                    .unwrap()
+                    .with_blurred_color();
+                let _ = reader.observe(&frame, None);
+                reader.observe(&frame, None)
+            };
+            for name in TEACHERS {
+                let _ = show_blurred(name);
+            }
+            let t = show_blurred("Mithril Ingot").tooltip.unwrap();
+            assert_eq!(t.items, Some(ids_of("Mithril Ingot")), "{phase:?}");
+            assert!(t.confirmed);
+        }
+    }
+
+    // Through a browser's blur a plain copy stays plain: the soft edge of white stat text, tinted
+    // bluish, can be as bright as the bonus blue, and the orange bullets before the stats, dimmed
+    // at their edges, as dark as the bonus red. Fails if a bonus is told by its brightness and a
+    // loose lean of color alone.
+    #[test]
+    fn soft_white_text_and_bullets_never_mark_a_plain_copy_through_a_browsers_blur() {
+        let mut canvas = Canvas::new(1366, 768);
+        equip(&mut canvas, 500, 300, "Work Gloves");
+        // Stat text under the line: white strokes with soft edges as bright as the bonus blue.
+        let soft = [182, 182, 196];
+        for row in [150, 160, 170] {
+            for x in 0..40 {
+                canvas.paint(500 + 60 + x, 300 + row, [255, 255, 255]);
+                canvas.paint(500 + 60 + x, 300 + row + 1, soft);
+            }
+            for x in 0..3 {
+                canvas.paint(500 + 60 + 40 + x, 300 + row, soft);
+            }
+        }
+        // Bullets before the stats, their edges dimmed to the bonus red's brightness.
+        for row in [150, 160, 170, 180] {
+            for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                canvas.paint(500 + 10 + dx, 300 + row + dy, [0xb0, 0x3e, 0x00]);
+            }
+        }
+        let exact = read_twice(&canvas, &canvas.bgra, false).unwrap();
+        assert_eq!(exact.2, Stats::Plain);
+        for phase in PHASES {
+            let seen = read_twice(&canvas, &blurred(&canvas, phase), true).unwrap();
+            assert_eq!(seen.2, Stats::Plain, "{phase:?}");
+        }
+    }
+
+    // The tint's base brightness and the dot's are the brightness of their colors. Fails if one is
+    // changed without the other.
+    #[test]
+    fn the_tints_brightness_matches_its_color() {
+        let [r, g, b] = TINT_BASE;
+        let light = (77.0 * r + 150.0 * g + 29.0 * b) / 256.0;
+        assert!((light - TINT_LIGHT).abs() < 0.05, "{light}");
+        assert_eq!(color_blur::brightness(DOT), DOT_LIGHT);
     }
 
     // Only the checked sizes are read. Fails if a tooltip is read at a size the box wasn't

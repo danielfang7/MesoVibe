@@ -47,11 +47,24 @@
 //! [`MesoState::Unsupported`]. A Retina Mac's frame is read one pixel from each block, where the
 //! HUD reader found the blocks start, rather than undone whole; one that's also stretched (a Mac
 //! in Full Screen above 768 lines) scales its own way, which wasn't checked, so it isn't read.
+//!
+//! **Through a browser.** A browser's screen share keeps each pixel's brightness but shares its
+//! color with its neighbours ([`crate::color_blur`]): the underline's bottom row comes out dark
+//! brown where it shares its color with the light row under it, and its end pixels can lose their
+//! red altogether. In a frame that declares its color blurred the box is told by brightness, which
+//! sets the ink (0 and 51), the navy border (78), the white inside and the underline (51 to 62)
+//! apart, with only a loose test of color: the border no warmer than blue, the underline a pure
+//! red here or beside it. The digits and the buy-back prices are cut from the box's brightness,
+//! which gives the same shapes as the exact colors, so what the app named reads in the browser
+//! too. Checked by replaying recorded captures through a simulation of Chrome's blur
+//! ([`color_blur::blur_like_chrome`]) at every place its blocks can start, and on frames Chrome
+//! shared on Windows.
 
 use serde::Serialize;
 
 use super::digit_shapes;
 use super::pixels::Pixels;
+use crate::color_blur;
 use crate::events::MesoSource;
 use crate::frame::Frame;
 use crate::glyph::{Atlas, Glyph, Rect, segment};
@@ -222,6 +235,76 @@ fn is_pink(p: [u8; 3]) -> bool {
     p[0] >= 0xc0 && p[0] >= p[1].saturating_add(0x20) && p[0] >= p[2].saturating_add(0x20)
 }
 
+/// The underline's brightness through a browser's blur: its three rows are drawn from (172, 0, 0)
+/// to (204, 2, 0), 51 to 62, and come back up to 74 from a picture the game stretched (the
+/// browser clips the blurred red, and undoing the stretch spreads that). Narrower than
+/// [`is_red`]'s colors, as what sits beside the line takes on its red: the tab dividers above it
+/// (47), and in the scene the dark rows beside an orange line (107).
+const RED_LIGHT: std::ops::RangeInclusive<u8> = 49..=80;
+/// The darkest ink's brightness through a browser's blur: the shop's dark grey (51) with room,
+/// below the border's navy (78).
+const INK_LIGHT: u8 = 64;
+
+/// Whether (`x`, `y`) is a box's navy border; `false` outside the frame. Through a browser's blur
+/// (see the module's notes): the border's brightness, and no warmer than blue. Beside a corner a
+/// border pixel may share its color with three of the window's beige pixels, which leaves it
+/// barely bluer than it is red.
+fn navy(px: &Pixels, x: i64, y: i64) -> bool {
+    px.get(x, y).is_some_and(|p| match px.blurred() {
+        false => is_navy(p),
+        true => {
+            color_blur::brightness(p).abs_diff(color_blur::brightness(NAVY)) <= 10 && p[2] >= p[0]
+        }
+    })
+}
+
+/// Whether (`x`, `y`) is a box's white inside; `false` outside the frame. Through a browser's blur,
+/// by brightness alone: white shares the color of the border or the coin beside it.
+fn white(px: &Pixels, x: i64, y: i64) -> bool {
+    match px.blurred() {
+        false => px.get(x, y).is_some_and(is_white),
+        true => px.brightness(x, y).is_some_and(|light| light >= 0xf0),
+    }
+}
+
+/// The ink at (`x`, `y`), if a box's digits could be drawn in it: its color, or through a browser's
+/// blur its brightness as a grey (the boxes' inks are grey, so the two compare the same). There
+/// the inks, black (0) and dark grey (51), are told from the border (78) by brightness alone.
+fn ink(px: &Pixels, x: i64, y: i64) -> Option<[u8; 3]> {
+    let p = px.get(x, y)?;
+    match px.blurred() {
+        false => is_ink(p).then_some(p),
+        true => {
+            let light = color_blur::brightness(p);
+            (light <= INK_LIGHT).then_some([light; 3])
+        }
+    }
+}
+
+/// Whether (`x`, `y`) is a window's red tab underline; `false` outside the frame. Through a
+/// browser's blur: the underline's brightness, and red here or beside it along the row (an end
+/// pixel sharing its color with the window's frame keeps its brightness, not its red). Only along
+/// the row, where the line runs: a dark pixel above or below it can take on its red too.
+///
+/// The underline is a pure red, so whatever it shares its color with (grey, white, the window's
+/// blue-grey frame), its green stays at or under its blue. The scene's red-browns and oranges have
+/// far more green than blue, which keeps a roof's edge from passing for an underline.
+fn red(px: &Pixels, x: i64, y: i64) -> bool {
+    let Some(p) = px.get(x, y) else {
+        return false;
+    };
+    if !px.blurred() {
+        return is_red(p);
+    }
+    let lit = |p: [u8; 3]| RED_LIGHT.contains(&color_blur::brightness(p));
+    let reddish = |p: [u8; 3]| {
+        p[0] >= p[1].saturating_add(0x40)
+            && p[0] >= p[2].saturating_add(0x40)
+            && p[1] <= p[2].saturating_add(12)
+    };
+    lit(p) && (-1..=1).any(|dx| px.get(x + dx, y).is_some_and(|q| lit(q) && reddish(q)))
+}
+
 /// A navy-bordered rectangle 16 rows tall.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Found {
@@ -250,19 +333,20 @@ fn find_boxes(px: &Pixels) -> Vec<Found> {
     while y < px.height {
         let mut x = 0;
         while x + 2 < px.width {
-            if !(is_navy(px.rgb(x, y)) && is_white(px.rgb(x + 1, y))) {
+            let (xi, yi) = (i64::from(x), i64::from(y));
+            if !(navy(px, xi, yi) && white(px, xi + 1, yi)) {
                 x += 1;
                 continue;
             }
             let mut end = x + 1;
             while end < px.width && {
-                let p = px.rgb(end, y);
-                is_white(p) || is_ink(p)
+                let e = i64::from(end);
+                white(px, e, yi) || ink(px, e, yi).is_some()
             } {
                 end += 1;
             }
             if end < px.width
-                && is_navy(px.rgb(end, y))
+                && navy(px, i64::from(end), yi)
                 && end - x >= MIN_BOX_WIDTH
                 && let Some(b) = rectangle(px, x, end, y)
                 && !found.iter().any(|o| (o.left, o.top) == (b.left, b.top))
@@ -280,7 +364,8 @@ fn find_boxes(px: &Pixels) -> Vec<Found> {
 /// navy rows 16 apart above and below with its corners left out, navy sides, and inside nothing
 /// but white and dark ink.
 fn rectangle(px: &Pixels, left: u32, right: u32, y: u32) -> Option<Found> {
-    let navy_row = |row: u32| (left + 1..right).all(|x| is_navy(px.rgb(x, row)));
+    let navy_at = |x: u32, y: u32| navy(px, i64::from(x), i64::from(y));
+    let navy_row = |row: u32| (left + 1..right).all(|x| navy_at(x, row));
     let top = (y.saturating_sub(BOX_ROWS)..y)
         .rev()
         .find(|&t| navy_row(t))?;
@@ -288,10 +373,10 @@ fn rectangle(px: &Pixels, left: u32, right: u32, y: u32) -> Option<Found> {
     if bottom - top + 1 != BOX_ROWS {
         return None;
     }
-    let sides = (top + 1..bottom).all(|r| is_navy(px.rgb(left, r)) && is_navy(px.rgb(right, r)));
+    let sides = (top + 1..bottom).all(|r| navy_at(left, r) && navy_at(right, r));
     let corners = [(left, top), (right, top), (left, bottom), (right, bottom)]
         .into_iter()
-        .all(|(x, y)| !is_navy(px.rgb(x, y)));
+        .all(|(x, y)| !navy_at(x, y));
     if !sides || !corners {
         return None;
     }
@@ -299,13 +384,11 @@ fn rectangle(px: &Pixels, left: u32, right: u32, y: u32) -> Option<Found> {
     let mut clean = true;
     for r in top + 1..bottom {
         for x in left + 1..right {
-            let p = px.rgb(x, r);
-            if is_white(p) {
+            let (xi, ri) = (i64::from(x), i64::from(r));
+            if white(px, xi, ri) {
                 continue;
             }
-            if !is_ink(p) {
-                return None;
-            }
+            let p = self::ink(px, xi, ri)?;
             match ink {
                 None => ink = Some(p),
                 Some(q) if !near(q, p, INK_SPREAD) => clean = false,
@@ -326,13 +409,12 @@ fn rectangle(px: &Pixels, left: u32, right: u32, y: u32) -> Option<Found> {
 /// What sits just left of a box: the inventory's unbordered coin square, its right edge 3 px left
 /// of the box, or a navy-bordered box ending 1 to 3 px left of it.
 fn left_of(px: &Pixels, b: &Found) -> Left {
-    let at = |x: i64, y: u32| px.get(x, i64::from(y));
-    let white = |x: i64, y: u32| at(x, y).is_some_and(is_white);
-    let navy = |x: i64, y: u32| at(x, y).is_some_and(is_navy);
+    let white = |x: i64, y: u32| white(px, x, i64::from(y));
+    let navy = |x: i64, y: u32| navy(px, x, i64::from(y));
     let (x0, top, bottom) = (i64::from(b.left), b.top, b.bottom);
     let coin = (x0 - 16..x0 - 2).all(|x| white(x, top + 1) && white(x, bottom - 1))
         && (top + 1..bottom).all(|y| white(x0 - 16, y) && white(x0 - 3, y))
-        && !at(x0 - 17, top + 5).is_some_and(|p| is_white(p) || is_navy(p));
+        && !(white(x0 - 17, top + 5) || navy(x0 - 17, top + 5));
     if coin {
         return Left::Coin;
     }
@@ -382,7 +464,7 @@ fn line_at(px: &Pixels, x: i64, top: i64, len: u32) -> LineCheck {
     if x < 1 || top < 0 || right + 1 >= i64::from(px.width) || bottom + 1 >= i64::from(px.height) {
         return LineCheck::OffFrame;
     }
-    let red = |x: i64, y: i64| is_red(px.rgb(x as u32, y as u32));
+    let red = |x: i64, y: i64| red(px, x, y);
     let shown = (x..=right).filter(|&xx| red(xx, bottom)).count();
     let ends =
         red(x, bottom) && red(right, bottom) && !red(x - 1, bottom) && !red(right + 1, bottom);
@@ -408,7 +490,7 @@ struct RedLine {
 /// Every red line 3 rows tall and at least [`MIN_LINE`] long above the HUD, measured on its
 /// bottom row. Rows are scanned every third, which crosses every such line.
 fn red_lines(px: &Pixels) -> Vec<RedLine> {
-    let red = |x: u32, y: u32| is_red(px.rgb(x, y));
+    let red = |x: u32, y: u32| red(px, i64::from(x), i64::from(y));
     let mut lines: Vec<RedLine> = Vec::new();
     let mut y = 0;
     while y < px.height.saturating_sub(HUD_ROWS) {
@@ -553,7 +635,8 @@ fn price_row(px: &Pixels, x: i64, y: i64) -> Option<Row> {
         width: PRICE_COLUMNS,
         height: PRICE_ROWS,
     };
-    let bgra = px.copy(region)?;
+    // Through a browser's blur, as grey: the price's ink and the row's background by brightness.
+    let bgra = px.copy_light(region)?;
     let frame = Frame::new(
         region.width,
         region.height,
@@ -1057,7 +1140,8 @@ impl MesoReader {
             width: b.width() - 2,
             height: INSIDE_ROWS,
         };
-        let bgra = px.copy(region)?;
+        // Through a browser's blur, as grey: the same shapes as the exact colors give.
+        let bgra = px.copy_light(region)?;
         let frame = Frame::new(
             region.width,
             region.height,
@@ -2094,6 +2178,174 @@ mod tests {
                 assert_eq!(seen, Some(read(source, total)), "{total} at {height}");
             }
             assert_eq!(reader.state(), MesoState::Reading);
+        }
+    }
+
+    /// Every place a share's 2x2 color blocks can start, relative to the game area.
+    const PHASES: [(u32, u32); 4] = [(0, 0), (1, 0), (0, 1), (1, 1)];
+
+    /// `bgra` (`width` x `height`) as Chrome on Windows shares it, its color blocks starting at
+    /// `phase`.
+    fn blurred(bgra: &[u8], width: u32, height: u32, phase: (u32, u32)) -> Vec<u8> {
+        let mut bgra = bgra.to_vec();
+        color_blur::blur_like_chrome(&mut bgra, width, height, width as usize * 4, phase);
+        bgra
+    }
+
+    /// What `reader` sees in `bgra` (`width` x `height`) shared by Chrome, its color blocks
+    /// starting at `phase`.
+    fn look_through_chrome(
+        reader: &mut MesoReader,
+        bgra: &[u8],
+        (width, height): (u32, u32),
+        phase: (u32, u32),
+    ) -> MesoView {
+        let bgra = blurred(bgra, width, height, phase);
+        let frame = Frame::new(width, height, width as usize * 4, &bgra)
+            .unwrap()
+            .with_blurred_color();
+        reader.observe(&frame, None).expect("a whole frame").view
+    }
+
+    // Through a browser's blur, which shares each 2x2 block's color wherever the blocks start,
+    // every window's box reads as it does exactly, and a box that can't be read says why the same
+    // way. Fails if the border, the underline's ends or the ink are lost where they share their
+    // color, if a window's beige makes the border look warm, or if the dark tab dividers above the
+    // underline take on enough of its red to pass for a fourth row of it.
+    #[test]
+    fn every_window_reads_through_a_browsers_blur_as_it_reads_exactly() {
+        let mut scenes: Vec<(&str, Canvas)> = Vec::new();
+        for (x, top) in [(300, 400), (301, 401), (22, 225), (1366 - 183, 768 - 16)] {
+            scenes.push(("inventory", one(&inventory(5_170_316).at(x, top))));
+        }
+        scenes.push(("shop", one(&shop_with(5_208_350, &[5_712, 814]))));
+        // The game draws the shop's window beige: a border pixel beside a corner can share its
+        // color with three beige pixels.
+        let mut beige = one(&MesoWindow::new(Window::Shop, 98_765).at(701, 301));
+        for pixel in beige.bgra.as_chunks_mut::<4>().0 {
+            if [pixel[2], pixel[1], pixel[0]] == PANEL {
+                pixel[..3].copy_from_slice(&[0xd5, 0xdf, 0xe1]);
+            }
+        }
+        scenes.push(("beige shop", beige));
+        scenes.push(("storage", one(&MesoWindow::new(Window::Storage, 5_206_000))));
+        let mut pale = inventory(5_200_326);
+        pale.pale_tab = true;
+        scenes.push(("pale tab", one(&pale)));
+        let window = inventory(5_170_316);
+        let (x0, top) = window.at;
+        let mut cursor = one(&window);
+        draw_cursor(&mut cursor, x0 + 100, top + 2);
+        scenes.push(("cursor", cursor));
+        let mut tooltip = one(&window);
+        draw_tooltip(&mut tooltip, x0 + 20, top - 30);
+        scenes.push(("tooltip", tooltip.clone()));
+        // The tab row's dark dividers, here all along the row above the underline, with the box
+        // under a tooltip: the window is then known by its underline alone, three rows of red with
+        // no red above them.
+        let line = INVENTORY.line;
+        let mut dividers = tooltip;
+        fill(
+            &mut dividers,
+            x0 + line.dx,
+            top + line.dy - 1,
+            line.len,
+            1,
+            [0x2e, 0x2e, 0x2e],
+        );
+        scenes.push(("dividers", dividers));
+        let mut partly = one(&window);
+        fill(&mut partly, x0 + 90, top - 260, 300, 300, OTHER_PANEL);
+        scenes.push(("partly covered", partly));
+        scenes.push(("off screen", one(&inventory(5_170_316).at(1300, 500))));
+        scenes.push(("closed", game(1366, 768, &[])));
+        for (name, canvas) in &scenes {
+            let exact = look(&mut taught(), canvas).view;
+            for phase in PHASES {
+                let size = (canvas.width, canvas.height);
+                let seen = look_through_chrome(&mut taught(), &canvas.bgra, size, phase);
+                assert_eq!(seen, exact, "{name} at {phase:?}");
+            }
+        }
+    }
+
+    // Through a browser's blur the shop's buy-back rows read as they do exactly, so a sale is
+    // still checked against its row. Fails if a row's ink or background is told by color.
+    #[test]
+    fn buy_back_rows_read_through_a_browsers_blur() {
+        let rows = [5_712, 814, 1_786, 116, 200];
+        let canvas = one(&shop_with(5_208_350, &rows));
+        for phase in PHASES {
+            let bgra = blurred(&canvas.bgra, canvas.width, canvas.height, phase);
+            let frame = Frame::new(
+                canvas.width,
+                canvas.height,
+                canvas.width as usize * 4,
+                &bgra,
+            )
+            .unwrap()
+            .with_blurred_color();
+            let px = Pixels::of(frame, None, HUD_ROWS).unwrap();
+            let shop: Vec<Found> = find_boxes(&px)
+                .into_iter()
+                .filter(|b| kind_of(&px, b) == Some(SHOP))
+                .collect();
+            assert_eq!(buy_back(&px, &shop[0]), Some(rows.to_vec()), "{phase:?}");
+        }
+    }
+
+    // A picture the game stretched reads through a browser's blur too: the browser blurs the
+    // stretched picture, and the reader undoes the stretch after. Fails if the underline, which
+    // comes back brighter where the browser clipped its red, is lost once the stretch is undone.
+    #[test]
+    fn a_stretched_picture_reads_through_a_browsers_blur() {
+        for (picture, height) in [(1366, 1080), (1228, 1200)] {
+            let windows = [
+                (inventory(5_170_316).at(300, 400), MesoSource::Inventory),
+                (
+                    MesoWindow::new(Window::Shop, 98_765).at(700, 300),
+                    MesoSource::Shop,
+                ),
+                (
+                    MesoWindow::new(Window::Storage, 5_206_000).at(42 + STORAGE_PANES, 225),
+                    MesoSource::Storage,
+                ),
+            ];
+            for (window, source) in windows {
+                let bgra = stretched(&game(picture, 768, &[&window]), 1920, height);
+                for phase in PHASES {
+                    let mut reader = taught();
+                    let seen = look_through_chrome(&mut reader, &bgra, (1920, height), phase);
+                    assert_eq!(
+                        seen,
+                        read(source, window.total),
+                        "{source:?} at {height}, {phase:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    // Through a browser's blur a red-brown or orange line in the scene, as long as an underline,
+    // never passes for one: what sits beside a line takes on its color there. Fails if the
+    // underline is told by brightness and redness alone, which a roof's edge or the dark rows
+    // around a sign's orange line pass.
+    #[test]
+    fn scene_lines_never_pass_for_an_underline_through_a_browsers_blur() {
+        let len = INVENTORY.line.len;
+        let mut canvas = game(1366, 768, &[]);
+        // A roof's edge, in measured colors: red-brown over darker red-brown.
+        fill(&mut canvas, 100, 200, len, 1, [0x99, 0x33, 0x11]);
+        fill(&mut canvas, 100, 201, len, 2, [0x88, 0x21, 0x11]);
+        // A sign's orange line between dark rows.
+        fill(&mut canvas, 500, 300, len, 1, [0x22, 0x22, 0x22]);
+        fill(&mut canvas, 500, 301, len, 1, [0xff, 0x33, 0x00]);
+        fill(&mut canvas, 500, 302, len, 1, [0x32, 0x22, 0x44]);
+        assert_eq!(look(&mut taught(), &canvas).view, MesoView::NotOpen);
+        for phase in PHASES {
+            let size = (canvas.width, canvas.height);
+            let seen = look_through_chrome(&mut taught(), &canvas.bgra, size, phase);
+            assert_eq!(seen, MesoView::NotOpen, "{phase:?}");
         }
     }
 

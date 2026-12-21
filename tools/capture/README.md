@@ -74,6 +74,14 @@ The folder gets the same format as `--crop-bottom` runs (meta.json, numbered str
 
 `replay_exp`, `replay_chat`, `replay_map`, `replay_notices` and `replay_hp_mp` also take folders from the capture helpers. They also take the runs the browser test page records (see `.github/CONTRIBUTING.md`); those hold whole shared pictures rather than the HUD strip, and a run recorded on a Retina Mac is read as the browser reads it, each 2x2 block averaged into one game pixel. A browser shares the window as video, which stores color once per 2x2 block of pixels. The test page copies the video as it is and the engine converts it, so on a Retina Mac, where each game pixel is one block, the colors come back exact. At 1x a block spans four game pixels and their color is shared, so such runs are read the way the browser version reads them: the level and the quick slots by each pixel's brightness, which sharing leaves alone. A run's `meta.json` says which (`"blurred"`); runs recorded before it did are read as blurred.
 
+To check a reader against what a browser would hand it, replay an exact run (from the capture helpers or `live_exp`) with `MESOVIBE_REPLAY_AS_CHROME` set, and compare it with the same replay without. Each frame is then read as Chrome on Windows shares it: at the game's own pixel size, each 2x2 block's color averaged, the frame declared blurred. The value is where the blocks start in the game area, `x,y` with each 0 or 1. Chrome's blocks start at even columns and rows of the window, so a game area at (1, 31) in its window, as on Windows 11, is `1,1`. Try all four:
+
+```
+for phase in 0,0 1,0 0,1 1,1; do
+  MESOVIBE_REPLAY_AS_CHROME=$phase cargo run -p mesovibe-engine --release --example replay_mesos -- <folder>
+done
+```
+
 ## Shot list (both systems)
 
 A set of captures that covers what the recognizers read. Play windowed at 1366×768 with the default UI Size, unless a row says otherwise. Before each command, set up the scene described in the table. Write each command after the tool for your system: `tools/capture/macos/capture` on macOS, `.\mesovibe-capture.exe` on Windows. The label is the first word after `shot` or `burst`.

@@ -16,12 +16,20 @@
 //! video, which stores one color per 2x2 block of pixels. A run's meta.json says whether the
 //! readers trusted each game pixel's color (`"blurred": false`, the engine converted the video
 //! itself on a Retina Mac); runs that don't say were read as blurred.
+//!
+//! With `MESOVIBE_REPLAY_AS_CHROME` set, any other run is read as Chrome on Windows would share it:
+//! at the game's own pixel size (one pixel from each block of a Retina capture), each 2x2 block's
+//! color averaged ([`color_blur::blur_like_chrome`]), the frames declared blurred. Its value is
+//! where the blocks start in the game area, `x,y` with each 0 or 1: Chrome's blocks start at even
+//! columns and rows of the window, so a game area at (1, 31) in its window, as on Windows 11, is
+//! `1,1`. A reader is checked by replaying the same exact run with and without it.
 
 use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+use mesovibe_engine::color_blur;
 use mesovibe_engine::frame::Frame;
 use mesovibe_engine::letterbox;
 use mesovibe_engine::recognizers::exp_bar::{self, ExpReading, Unreadable};
@@ -255,6 +263,18 @@ pub fn load(run: &Path, png_path: &Path) -> Result<Image, String> {
         }
     }
     let browser = meta["tool"].as_str() == Some("browser-test");
+    if !browser && let Some(phase) = as_chrome()? {
+        let exact = Image {
+            width: cw,
+            height: ch,
+            first_row: ch - rows,
+            scale,
+            bgra,
+            blurred: false,
+        };
+        return blur_like_chrome(exact, phase)
+            .ok_or_else(|| format!("{}: its pixel blocks weren't found", png_path.display()));
+    }
     let blurred = browser && meta["blurred"].as_bool().unwrap_or(true);
     if browser && scale > 1 {
         let averaged = Frame::bottom(cw, ch, ch - rows, cw as usize * 4, &bgra)
@@ -278,6 +298,51 @@ pub fn load(run: &Path, png_path: &Path) -> Result<Image, String> {
         bgra,
         blurred,
     })
+}
+
+/// `MESOVIBE_REPLAY_AS_CHROME`'s block start, `x,y` (each 0 or 1), if it's set.
+fn as_chrome() -> Result<Option<(u32, u32)>, String> {
+    let Ok(value) = std::env::var("MESOVIBE_REPLAY_AS_CHROME") else {
+        return Ok(None);
+    };
+    let bad = || format!("MESOVIBE_REPLAY_AS_CHROME={value}: want x,y with each 0 or 1");
+    let (x, y) = value.split_once(',').ok_or_else(bad)?;
+    let bit = |v: &str| match v.trim() {
+        "0" => Ok(0),
+        "1" => Ok(1),
+        _ => Err(bad()),
+    };
+    Ok(Some((bit(x)?, bit(y)?)))
+}
+
+/// `image` as Chrome on Windows shares it: at the game's own pixel size, with color averaged over
+/// 2x2 blocks starting at `phase` in the game area (see the module's notes). `None` for a Retina
+/// frame whose blocks can't be found.
+fn blur_like_chrome(image: Image, phase: (u32, u32)) -> Option<Image> {
+    let mut image = match image.scale {
+        1 => image,
+        // A Retina capture's game pixels are its blocks, wherever they start: a whole frame's are
+        // found over the frame, a strip's in its rows (the HUD, which a Mac draws in whole blocks).
+        _ if image.first_row == 0 => whole_1x(&image)?,
+        scale => {
+            let one = unstretch::unscale(&image.frame())?;
+            Image {
+                width: image.width / scale,
+                height: image.height / scale,
+                first_row: one.frame().first_row(),
+                scale: 1,
+                bgra: one.into_bgra(),
+                blurred: false,
+            }
+        }
+    };
+    // The buffer starts at `first_row`, which moves where the blocks start in it.
+    let rows = image.height - image.first_row;
+    let phase = (phase.0, (phase.1 + image.first_row) % 2);
+    let stride = image.width as usize * 4;
+    color_blur::blur_like_chrome(&mut image.bgra, image.width, rows, stride, phase);
+    image.blurred = true;
+    Some(image)
 }
 
 /// The whole game area at the game's own pixel size: one pixel from each block of a frame at a
