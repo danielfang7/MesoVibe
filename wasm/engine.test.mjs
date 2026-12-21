@@ -26,7 +26,7 @@ function tick(engine, step, hud = true) {
     buffer.set(picture.subarray(from, from + w * 4), row * w * 4);
   }
   assert.ok(engine.set_picture(width, height, x, y, w, h, true, Color.Pixels));
-  return { tick: JSON.parse(engine.tick(step * 250)), rows: h };
+  return { tick: JSON.parse(engine.tick(step * 250, step * 250)), rows: h };
 }
 
 /**
@@ -54,7 +54,7 @@ function planesTick(engine, step) {
     }
   }
   assert.ok(engine.set_planes(width, height, x, y, w, h, true));
-  return { tick: JSON.parse(engine.tick(step * 250)), rows: h };
+  return { tick: JSON.parse(engine.tick(step * 250, step * 250)), rows: h };
 }
 
 // The whole pipeline in WebAssembly reads a confirmed EXP, copying only a strip once the game area

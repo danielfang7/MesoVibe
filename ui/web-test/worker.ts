@@ -361,7 +361,7 @@ async function tick() {
   const ticked = performance.now();
   let report: TickReport;
   try {
-    report = JSON.parse(engine.tick(ticked));
+    report = JSON.parse(engine.tick(ticked, Date.now()));
   } catch (error) {
     // A panic in WebAssembly leaves the instance unusable; the page must be reloaded.
     post({ type: "problem", message: `The engine stopped: ${mesovibe.panic_message() ?? error}. Reload the page.` });
