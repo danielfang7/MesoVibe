@@ -7,14 +7,18 @@
 //   node scripts/release-manifest.mjs --version 0.2.0 --notes notes.md \
 //     --mac target/release/bundle/macos/MesoVibe.app.tar.gz \
 //     --dmg target/release/bundle/dmg/MesoVibe_0.2.0_aarch64.dmg \
-//     (--windows-from-ci | --windows MesoVibe_0.2.0_x64-setup.exe) [--out <folder>] [--publish]
+//     (--windows-from-ci | --windows MesoVibe_0.2.0_x64-setup.exe) \
+//     (--web-from-ci | --web mesovibe-web-0.2.0.tar.gz | --no-web) [--out <folder>] [--publish]
 //
 // The Mac update package comes with its .sig from the release build. The Windows installer is
 // either the one CI built when this commit landed on main (--windows-from-ci, downloaded with
 // `gh`), or one built on a PC (--windows). Either way it's signed here with the update key, so the
-// key never leaves this Mac. --publish drafts the GitHub release with `gh`; it becomes visible to
-// installed copies only once it's published and marked Latest, after the draft's files are tested
-// on both OSes.
+// key never leaves this Mac. The browser version comes the same ways: the copy CI packed from this
+// commit (--web-from-ci), or one packed here (--web, from scripts/pack-web.mjs). It's attached
+// under its versioned name and listed in SHA256SUMS, and the website shows it once its
+// web/browser.json names that version and SHA-256, which this prints. --publish drafts the GitHub
+// release with `gh`; it becomes visible to installed copies only once it's published and marked
+// Latest, after the draft's files are tested on both OSes.
 
 import { spawnSync } from "node:child_process";
 import { createHash, createPublicKey, verify } from "node:crypto";
@@ -22,6 +26,10 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFile
 import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { gunzipSync } from "node:zlib";
+
+import { untar } from "../web/scripts/fetch-browser.mjs";
+import { WEB_PATH, webBundleName } from "./pack-web.mjs";
 
 const REPO = fileURLToPath(new URL("../", import.meta.url));
 
@@ -36,6 +44,9 @@ export const ASSETS = {
 
 /** The CI workflow that builds the Windows installer on every push to main, and its artifact. */
 export const WINDOWS_CI = { workflow: "app-windows.yml", artifact: "mesovibe-windows-installer" };
+
+/** The CI workflow that packs the browser version on every push to main, and its artifact. */
+export const WEB_CI = { workflow: "ci.yml", artifact: "mesovibe-web" };
 
 /** The Windows installer's name as `pnpm tauri build --bundles nsis` writes it. */
 export function windowsInstallerName(version) {
@@ -130,6 +141,22 @@ export function cargoVersion(cargoToml) {
 }
 
 /**
+ * Throws unless `bytes` is the browser version packed for the website: a gzipped tar with the page
+ * as index.html, built to be served at /web/.
+ */
+export function checkWebBundle(bytes) {
+  let files;
+  try {
+    files = untar(gunzipSync(bytes));
+  } catch (error) {
+    throw new Error(`The browser version isn't a bundle scripts/pack-web.mjs packed: ${error instanceof Error ? error.message : error}`);
+  }
+  const page = files.find((file) => file.name === "index.html");
+  if (page === undefined) throw new Error("The browser version's bundle has no index.html.");
+  if (!page.bytes.toString("utf8").includes(`src="${WEB_PATH}assets/`)) throw new Error(`The browser version wasn't built to be served at ${WEB_PATH}.`);
+}
+
+/**
  * Checks and stages a release in `out`: the update packages and installers under their stable
  * names, latest.json and SHA256SUMS. Returns the staged file paths. Throws, staging nothing
  * useful, on any mismatch.
@@ -140,6 +167,10 @@ export function stageRelease({ version, notes, files, signatures, config, cargoT
   const updater = config?.plugins?.updater ?? {};
   const base = releaseBase(updater.endpoints?.[0], version);
   const staged = { mac: ASSETS.mac, dmg: ASSETS.dmg, windows: ASSETS.windows };
+  if (files.web) {
+    checkWebBundle(readFileSync(files.web));
+    staged.web = webBundleName(version);
+  }
   const missing = linkedAssets(webHtml).filter((name) => !Object.values(ASSETS).includes(name));
   if (missing.length > 0) throw new Error(`web/index.html links release files this release doesn't upload: ${missing.join(", ")}`);
   for (const which of ["mac", "windows"]) {
@@ -213,19 +244,38 @@ function releaseCommit() {
 }
 
 /**
- * The CI run that built the Windows installer for `commit` when it was pushed to main, from
+ * The CI run that built `what` for `commit` when it was pushed to main, from
  * `gh run list --json databaseId,event,headBranch,headSha,status,conclusion`. Throws, saying what
- * to do, when there's none, it's still going, or it didn't succeed.
+ * to do, when there's none, it's still going, or it didn't succeed; `build` names the run and
+ * `instead` the way round it.
  */
-export function windowsRunFor(runs, commit) {
+function ciRunFor(runs, commit, { what, build, instead }) {
   const ours = runs.filter((run) => run.headSha === commit && run.event === "push" && run.headBranch === "main");
   const built = ours.find((run) => run.status === "completed" && run.conclusion === "success");
   if (built) return built.databaseId;
   const short = commit.slice(0, 7);
   const going = ours.find((run) => run.status !== "completed");
-  if (going) throw new Error(`CI is still building the Windows installer for ${short}. Wait for it (gh run watch ${going.databaseId}), then run this again.`);
-  if (ours.length > 0) throw new Error(`CI's Windows build for ${short} didn't succeed (${ours[0].conclusion}). Rerun it from the Actions tab, or pass --windows with an installer built on the PC.`);
-  throw new Error(`CI has no Windows build of ${short} on main. Release from a commit pushed to main, or pass --windows with an installer built on the PC.`);
+  if (going) throw new Error(`CI is still building ${what} for ${short}. Wait for it (gh run watch ${going.databaseId}), then run this again.`);
+  if (ours.length > 0) throw new Error(`CI's ${build} for ${short} didn't succeed (${ours[0].conclusion}). Rerun it from the Actions tab, or ${instead}.`);
+  throw new Error(`CI has no ${build} of ${short} on main. Release from a commit pushed to main, or ${instead}.`);
+}
+
+/** CI's run that built the Windows installer for `commit` on main (see ciRunFor). */
+export function windowsRunFor(runs, commit) {
+  return ciRunFor(runs, commit, { what: "the Windows installer", build: "Windows build", instead: "pass --windows with an installer built on the PC" });
+}
+
+/** CI's run that packed the browser version for `commit` on main (see ciRunFor). */
+export function webRunFor(runs, commit) {
+  return ciRunFor(runs, commit, { what: "the browser version", build: "browser version build", instead: "pass --web with a bundle packed by scripts/pack-web.mjs" });
+}
+
+/** Downloads `artifact` from CI's run `run` into a new folder and returns the folder. */
+function download(gh, run, artifact, what) {
+  const dir = mkdtempSync(join(tmpdir(), "mesovibe-ci-"));
+  const got = gh("run", "download", String(run), "--name", artifact, "--dir", dir);
+  if (got.status !== 0) throw new Error(`Couldn't download CI's ${what} from run ${run}: ${got.stderr.trim()}`);
+  return dir;
 }
 
 /**
@@ -238,9 +288,7 @@ function windowsFromCi(commit, version) {
   const list = gh("run", "list", "--workflow", WINDOWS_CI.workflow, "--commit", commit, "--json", "databaseId,event,headBranch,headSha,status,conclusion");
   if (list.status !== 0) throw new Error(`Couldn't list CI's runs: ${list.stderr.trim()}`);
   const run = windowsRunFor(JSON.parse(list.stdout), commit);
-  const dir = mkdtempSync(join(tmpdir(), "mesovibe-windows-"));
-  const got = gh("run", "download", String(run), "--name", WINDOWS_CI.artifact, "--dir", dir);
-  if (got.status !== 0) throw new Error(`Couldn't download CI's Windows installer from run ${run}: ${got.stderr.trim()}`);
+  const dir = download(gh, run, WINDOWS_CI.artifact, "Windows installer");
   const name = windowsInstallerName(version);
   const found = readdirSync(dir);
   if (!found.includes(name)) throw new Error(`CI's run ${run} has ${found.join(", ") || "no files"}, not ${name}.`);
@@ -248,13 +296,32 @@ function windowsFromCi(commit, version) {
   return join(dir, name);
 }
 
+/**
+ * Downloads the browser version CI packed for `commit` (already on main) and returns its path. Its
+ * name must carry `version`, so a bundle packed before the version bump can't ship.
+ */
+function webFromCi(commit, version) {
+  const gh = (...args) => spawnSync("gh", args, { cwd: REPO, encoding: "utf8" });
+  const list = gh("run", "list", "--workflow", WEB_CI.workflow, "--commit", commit, "--json", "databaseId,event,headBranch,headSha,status,conclusion");
+  if (list.status !== 0) throw new Error(`Couldn't list CI's runs: ${list.stderr.trim()}`);
+  const run = webRunFor(JSON.parse(list.stdout), commit);
+  const dir = download(gh, run, WEB_CI.artifact, "browser version");
+  const name = webBundleName(version);
+  const found = readdirSync(dir);
+  if (!found.includes(name)) throw new Error(`CI's run ${run} has ${found.join(", ") || "no files"}, not ${name}.`);
+  console.log(`Browser version: ${name}, packed by CI run ${run} from ${commit.slice(0, 7)}.`);
+  return join(dir, name);
+}
+
 export function parseArgs(argv) {
-  const args = { publish: false, windowsFromCi: false };
+  const args = { publish: false, windowsFromCi: false, webFromCi: false, noWeb: false };
   for (let i = 0; i < argv.length; i += 1) {
     const flag = argv[i];
     if (flag === "--publish") args.publish = true;
     else if (flag === "--windows-from-ci") args.windowsFromCi = true;
-    else if (["--version", "--notes", "--mac", "--dmg", "--windows", "--out"].includes(flag)) args[flag.slice(2)] = argv[(i += 1)];
+    else if (flag === "--web-from-ci") args.webFromCi = true;
+    else if (flag === "--no-web") args.noWeb = true;
+    else if (["--version", "--notes", "--mac", "--dmg", "--windows", "--web", "--out"].includes(flag)) args[flag.slice(2)] = argv[(i += 1)];
     else throw new Error(`Unknown argument: ${flag}`);
   }
   for (const required of ["version", "notes", "mac", "dmg"]) {
@@ -262,6 +329,9 @@ export function parseArgs(argv) {
   }
   if (Boolean(args.windows) === args.windowsFromCi) {
     throw new Error("Give the Windows installer one way: --windows-from-ci for CI's build of this commit, or --windows <file>.");
+  }
+  if ([Boolean(args.web), args.webFromCi, args.noWeb].filter(Boolean).length !== 1) {
+    throw new Error("Give the browser version one way: --web-from-ci for CI's bundle of this commit, --web <file>, or --no-web for a release without it.");
   }
   return args;
 }
@@ -271,9 +341,10 @@ function main() {
   const cargoToml = readFileSync(join(REPO, "Cargo.toml"), "utf8");
   if (args.version !== cargoVersion(cargoToml)) throw new Error(`--version ${args.version} isn't the app's version in Cargo.toml (${cargoVersion(cargoToml)}).`);
   // Checked first, so a commit that can't be released fails before the key's password is asked.
-  const commit = args.publish || args.windowsFromCi ? releaseCommit() : null;
+  const commit = args.publish || args.windowsFromCi || args.webFromCi ? releaseCommit() : null;
   const windows = args.windowsFromCi ? windowsFromCi(commit, args.version) : args.windows;
-  const files = { mac: args.mac, dmg: args.dmg, windows };
+  const web = args.webFromCi ? webFromCi(commit, args.version) : (args.web ?? null);
+  const files = { mac: args.mac, dmg: args.dmg, windows, web };
   const out = args.out ?? mkdtempSync(join(tmpdir(), `mesovibe-${args.version}-`));
   const staged = stageRelease({
     version: args.version,
@@ -287,6 +358,10 @@ function main() {
   });
   console.log(`Every signature checks out. Staged in ${out}:`);
   for (const path of staged) console.log(`  ${basename(path)}`);
+  if (web !== null) {
+    const sha256 = createHash("sha256").update(readFileSync(join(out, webBundleName(args.version)))).digest("hex");
+    console.log(`Once the release is published, the website's release PR sets web/browser.json to:\n  ${JSON.stringify({ version: args.version, sha256 })}`);
+  } else console.log("No browser version in this release: the website keeps the one its web/browser.json names.");
   if (!args.publish) {
     console.log("Rerun with --publish to draft the GitHub release.");
     return;

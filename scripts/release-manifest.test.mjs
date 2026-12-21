@@ -4,12 +4,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
 
-import { ASSETS, WINDOWS_CI, cargoVersion, draftArgs, linkedAssets, parseArgs, stageRelease, windowsInstallerName, windowsRunFor } from "./release-manifest.mjs";
+import { bundleFiles, tar, webBundleName } from "./pack-web.mjs";
+import { ASSETS, WEB_CI, WINDOWS_CI, cargoVersion, checkWebBundle, draftArgs, linkedAssets, parseArgs, stageRelease, webRunFor, windowsInstallerName, windowsRunFor } from "./release-manifest.mjs";
 
 const REPO = fileURLToPath(new URL("../", import.meta.url));
 const CONFIG = JSON.parse(readFileSync(join(REPO, "app/tauri.conf.json"), "utf8"));
@@ -121,7 +124,7 @@ test("the Windows installer from CI is the release commit's finished build on ma
 // A release takes its Windows installer one way: CI's build or a file. Fails if neither, or both,
 // are accepted.
 test("a release takes the Windows installer from CI or from a file, not both", () => {
-  const base = ["--version", "0.10.0", "--notes", "notes.md", "--mac", "MesoVibe.app.tar.gz", "--dmg", "MesoVibe.dmg"];
+  const base = ["--version", "0.10.0", "--notes", "notes.md", "--mac", "MesoVibe.app.tar.gz", "--dmg", "MesoVibe.dmg", "--no-web"];
   assert.equal(parseArgs([...base, "--windows-from-ci"]).windowsFromCi, true);
   assert.equal(parseArgs([...base, "--windows", "setup.exe"]).windows, "setup.exe");
   assert.throws(() => parseArgs(base), /one way/);
@@ -135,4 +138,55 @@ test("CI's Windows workflow uploads the installer a release takes", () => {
   assert.match(workflow, new RegExp(`name: ${WINDOWS_CI.artifact}\\r?\\n`));
   assert.match(workflow, /push:\r?\n\s+branches: \[main\]/);
   assert.match(workflow, /pnpm tauri build --bundles nsis/);
+});
+
+/** A browser version bundle as scripts/pack-web.mjs packs it, with the page at `base`. */
+const webBundle = (base = "/web/") =>
+  gzipSync(tar(bundleFiles([{ name: "web.html", bytes: Buffer.from(`<script type="module" src="${base}assets/web-1.js"></script>`) }, { name: "assets/web-1.js", bytes: Buffer.from("1") }])));
+
+// The browser version is attached under its versioned name, which the website's build downloads,
+// and listed in SHA256SUMS with the hash browser.json names. Fails if it's renamed or left out.
+test("a release attaches the browser version under its versioned name, in SHA256SUMS", (t) => {
+  const { dir, files, release } = setUp();
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const bundle = webBundle();
+  const web = join(dir, "packed.tar.gz");
+  writeFileSync(web, bundle);
+  const staged = release({ files: { ...files, web } }).map((path) => path.slice(join(dir, "out").length + 1));
+  assert.ok(staged.includes(webBundleName(VERSION)), staged.join(", "));
+  const sums = readFileSync(join(dir, "out", ASSETS.checksums), "utf8");
+  assert.ok(sums.includes(`${createHash("sha256").update(bundle).digest("hex")}  ${webBundleName(VERSION)}\n`), sums);
+});
+
+// Fails if a file that isn't the page packed for /web/ can ship as the browser version.
+test("a release refuses a browser version that isn't packed for the website", () => {
+  checkWebBundle(webBundle());
+  assert.throws(() => checkWebBundle(webBundle("/MesoVibe/web/")), /served at \/web\//);
+  assert.throws(() => checkWebBundle(gzipSync(tar([{ name: "assets/web-1.js", bytes: Buffer.from("1") }]))), /no index.html/);
+  assert.throws(() => checkWebBundle(Buffer.from("not a bundle")), /isn't a bundle/);
+});
+
+// The browser version comes one way, as the Windows installer does, and from the release commit's
+// own build on main. Fails if none or two ways are accepted, or another run's bundle is taken.
+test("a release takes the browser version from CI, from a file, or not at all", () => {
+  const base = ["--version", "0.10.0", "--notes", "notes.md", "--mac", "MesoVibe.app.tar.gz", "--dmg", "MesoVibe.dmg", "--windows-from-ci"];
+  assert.equal(parseArgs([...base, "--web-from-ci"]).webFromCi, true);
+  assert.equal(parseArgs([...base, "--web", "web.tar.gz"]).web, "web.tar.gz");
+  assert.equal(parseArgs([...base, "--no-web"]).noWeb, true);
+  assert.throws(() => parseArgs(base), /browser version one way/);
+  assert.throws(() => parseArgs([...base, "--web-from-ci", "--no-web"]), /browser version one way/);
+  const commit = "9635f9108f70d134e83b629c4a42929b4bd47c43";
+  const run = (databaseId, change = {}) => ({ databaseId, event: "push", headBranch: "main", headSha: commit, status: "completed", conclusion: "success", ...change });
+  assert.equal(webRunFor([run(3, { event: "pull_request", headBranch: "feat/x" }), run(2)], commit), 2);
+  assert.throws(() => webRunFor([run(6, { status: "in_progress", conclusion: "" })], commit), /still building the browser version/);
+  assert.throws(() => webRunFor([], commit), /no browser version build of 9635f91 on main.*--web/);
+});
+
+// Fails if CI stops packing the browser version on pushes to main or renames its artifact, which
+// would leave --web-from-ci nothing to download.
+test("CI packs and keeps the browser version a release takes", () => {
+  const workflow = readFileSync(join(REPO, ".github", "workflows", WEB_CI.workflow), "utf8");
+  assert.match(workflow, new RegExp(`name: ${WEB_CI.artifact}\\r?\\n`));
+  assert.match(workflow, /push:\r?\n\s+branches: \[main\]/);
+  assert.match(workflow, /node scripts\/pack-web\.mjs/);
 });

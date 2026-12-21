@@ -1,9 +1,11 @@
 name: Browser test page
 
 # Publishes the browser test page (ui/web-test.html), with the engine built for the browser, to
-# GitHub Pages at https://danielfang7.github.io/MesoVibe/web-test.html. Screen sharing only works
-# on HTTPS or localhost, so a hosted copy is what lets any computer and browser open the page
-# without Rust or Node.
+# GitHub Pages at https://danielfang7.github.io/MesoVibe/web-test.html, and next to it the browser
+# version itself at https://danielfang7.github.io/MesoVibe/web/, so it can be tried before a
+# release puts it on the website. Screen sharing only works on HTTPS or localhost, so a hosted copy
+# is what lets any computer and browser open the pages without Rust or Node. The copy here can't
+# reach the website's price service, so its Prices tab has no prices.
 #
 # Pages holds one copy: the latest push from any branch that changes what the page runs replaces
 # it, and the page says which branch and commit it was built from. "Run workflow" republishes a
@@ -18,7 +20,14 @@ on:
       - "ui/web-test.html"
       - "ui/web-test/**"
       - "ui/vite.web-test.config.ts"
+      - "ui/web.html"
+      - "ui/src/**"
+      - "ui/public/**"
+      - "ui/vite.config.ts"
+      - "ui/copy-plugins.mjs"
       - "ui/package.json"
+      - "sdk/**"
+      - "plugins/**"
       - "pnpm-lock.yaml"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -64,6 +73,18 @@ jobs:
           pnpm --filter @mesovibe/ui run build:web-test
       - name: Check the built page plays its demo
         run: node scripts/check-web-test-page.mjs ui/dist-web-test
+      # The browser version as players get it (the engine without the demo), at /MesoVibe/web/, kept
+      # out of search results like the test page.
+      - name: Build the browser version
+        run: |
+          node scripts/build-wasm.mjs
+          pnpm build
+          MESOVIBE_WEB_BASE=/MesoVibe/web/ pnpm --filter @mesovibe/ui run build:web
+          mkdir -p ui/dist-web-test/web
+          cp -R ui/dist-web/. ui/dist-web-test/web/
+          mv ui/dist-web-test/web/web.html ui/dist-web-test/web/index.html
+          perl -pi -e 's|<head>|<head>\n    <meta name="robots" content="noindex" />|' ui/dist-web-test/web/index.html
+          grep -q 'content="noindex"' ui/dist-web-test/web/index.html
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: ui/dist-web-test

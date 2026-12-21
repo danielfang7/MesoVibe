@@ -44,3 +44,6 @@ AGENTS.md
 .claude/
 .gstack/
 .cursor/
+
+# The browser version, unpacked from its release by web/scripts/fetch-browser.mjs when the site builds.
+web/web/

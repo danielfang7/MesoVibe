@@ -1,7 +1,8 @@
 # Releasing MesoVibe
 
-How a version reaches players: the installers on the website, and the in-app update every
-installed copy picks up (`app/src/updater.rs`). Read the whole page before a first release.
+How a version reaches players: the installers on the website, the in-app update every installed
+copy picks up (`app/src/updater.rs`), and the browser version at mesovibe.com/web/. Read the whole
+page before a first release.
 
 ## How updates work
 
@@ -19,12 +20,34 @@ Settings > About says.
 
 ```
  CI:   every push to main ──► MesoVibe_<v>_x64-setup.exe ("Windows app" run's artifact)
+                          ──► mesovibe-web-<v>.tar.gz ("CI" run's artifact)
  Mac:  scripts/release-macos.sh ──► MesoVibe.app.tar.gz + .sig, MesoVibe_<v>_aarch64.dmg
- Mac:  scripts/release-manifest.mjs --windows-from-ci ──► downloads and signs the Windows
-         installer, checks every signature, latest.json + SHA256SUMS + stable names
-         ──► gh release create v<v> --draft
+ Mac:  scripts/release-manifest.mjs --windows-from-ci --web-from-ci ──► downloads and signs the
+         Windows installer, downloads the browser version, checks every signature,
+         latest.json + SHA256SUMS + stable names ──► gh release create v<v> --draft
  You:  test the draft's files on both machines ──► publish it, marked Latest
+ Site: web/browser.json names the release's browser version ──► Vercel downloads it, checks its
+         SHA-256 and serves it at /web/
 ```
+
+## The browser version
+
+The browser version is the same engine, host and panel as the app, built for the browser
+(`wasm/`, `ui/web.html`, `ui/src/web/`). It follows app releases: version N in the browser is
+app version N.
+
+- **Built by CI:** on every push to `main`, CI's WebAssembly job builds it without the test
+  demo, packs it with `scripts/pack-web.mjs` into `mesovibe-web-<version>.tar.gz` (the page as
+  `index.html`, built to be served at `/web/`), checks that file in headless Chrome under the
+  website's security policy (`scripts/check-web-page.mjs`), and keeps it for 90 days.
+- **Carried by the release:** `scripts/release-manifest.mjs --web-from-ci` attaches CI's file for
+  the release commit and lists it in `SHA256SUMS`.
+- **Served by the website:** `web/browser.json` names the version and its SHA-256. When the site
+  builds, `web/scripts/fetch-browser.mjs` downloads that release's file, refuses it if the hash
+  differs, and unpacks it into `web/web/`, which the site serves at `/web/` with a security policy
+  of its own (`web/vercel.json`: the rest of the site's, plus WebAssembly). With no version named
+  there's no page. If GitHub can't be reached the site's build fails, and the deploy before it
+  stays live. Nothing built is committed.
 
 ## The version
 
@@ -91,19 +114,26 @@ test the installer on.
    `pnpm install --frozen-lockfile`, `pnpm build`, then `pnpm tauri build --bundles nsis`, copy
    `target\release\bundle\nsis\MesoVibe_<version>_x64-setup.exe` to the Mac, and give step 5
    `--windows <that file>` in place of `--windows-from-ci`.
+   The browser version is the same: CI's WebAssembly job packs it at every push to `main`
+   (`gh run list --workflow ci.yml --branch main --limit 3`). If CI can't, pack it on the Mac at the
+   same commit (`node scripts/build-wasm.mjs`, `pnpm build`, `pnpm --filter @mesovibe/ui build:web`,
+   `node scripts/pack-web.mjs`) and give step 5 `--web target/web/mesovibe-web-<version>.tar.gz`.
 4. **Notes:** write the release notes, in players' words, to a file.
 5. **Stage and draft:**
    ```
-   node scripts/release-manifest.mjs --version <version> --notes <notes file> --mac target/release/bundle/macos/MesoVibe.app.tar.gz --dmg target/release/bundle/dmg/MesoVibe_<version>_aarch64.dmg --windows-from-ci --publish
+   node scripts/release-manifest.mjs --version <version> --notes <notes file> --mac target/release/bundle/macos/MesoVibe.app.tar.gz --dmg target/release/bundle/dmg/MesoVibe_<version>_aarch64.dmg --windows-from-ci --web-from-ci --publish
    ```
-   It downloads the Windows installer CI built from this checkout's commit, refusing one that's
-   from another commit, still building, or named for another version. It signs it with the update
-   key (asking for the password), checks every signature against the public key in
-   `app/tauri.conf.json`, checks that the website's download links name files it uploads, and
-   drafts release `v<version>` with `MesoVibe.dmg`,
-   `MesoVibe-Setup.exe`, `MesoVibe.app.tar.gz`, `latest.json` and `SHA256SUMS`. The draft names
-   this checkout's commit, which must be on `origin/main`, and GitHub makes the tag there when
-   it's published. Leave out `--publish` to stage only.
+   It downloads the Windows installer and the browser version CI built from this checkout's
+   commit, refusing either if it's from another commit, still building, or named for another
+   version. It signs the installer with the update key (asking for the password), checks every
+   signature against the public key in `app/tauri.conf.json`, checks that the browser version is
+   the page packed for `/web/`, checks that the website's download links name files it uploads,
+   and drafts release `v<version>` with `MesoVibe.dmg`, `MesoVibe-Setup.exe`,
+   `MesoVibe.app.tar.gz`, `mesovibe-web-<version>.tar.gz`, `latest.json` and `SHA256SUMS`. It
+   prints the line for `web/browser.json` (step 8). The draft names this checkout's commit, which
+   must be on `origin/main`, and GitHub makes the tag there when it's published. Leave out
+   `--publish` to stage only. A release without a browser version takes `--no-web`; the website
+   then keeps the one `web/browser.json` names.
 6. **Test the draft's installers** (required: a release that breaks at start can't update itself
    away). On each machine, install the draft's `MesoVibe.dmg` or `MesoVibe-Setup.exe` by hand: it
    starts, reads the game, and Settings > About shows the new version. Then reinstall the previous
@@ -120,6 +150,9 @@ test the installer on.
    version and date written into the line under the home page's download button (`0.9.0, released
    Nov 28`): the page also asks `/api/release` for the latest version, but visitors without
    JavaScript see what's written in.
+   In the same pull request, set `web/browser.json` to the line step 5 printed. Before merging, open
+   `/web/` on the pull request's Vercel preview on both machines: About shows the new version,
+   sharing the game window reads it, and the Prices tab has prices. Merging puts it live.
 
 ### When the previous release has no updater
 
@@ -144,6 +177,10 @@ An installed copy only takes a higher version. First, mark the previous release 
 `latest.json` then names the older version, so copies that haven't updated stop being offered the
 bad one. Then publish a new, higher version built from the last good commit; copies that already
 took the bad release update to it.
+
+The browser version rolls back with the website: set `web/browser.json` back to the previous
+release's line (its `SHA256SUMS` has the hash) and merge. Every release keeps its own file, and
+the browser loads the page anew on its next visit.
 
 ## Building releases in CI
 

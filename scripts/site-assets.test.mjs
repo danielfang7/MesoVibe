@@ -58,24 +58,22 @@ test("every file the website points at exists", () => {
   for (const form of forms) assert.ok(existsSync(join(REPO, ".github", "ISSUE_TEMPLATE", form)), form);
 });
 
-// Value: protects=the app's own fonts and the mini-HUD's logo ship with it, and every font, the
-// app's and the website's, ships with its license; fails_when=a commit leaves out a font or picture
-// the app's pages, stylesheet or code point at, a font is removed while the stylesheet still names
-// it, or a font is added without its license; why_new=the test above checks only web/, and the
-// app's build doesn't fail on a missing public file (the panel just falls back to another font);
-// seam=none; no_claim=that a font loads and draws (panel.test)
+// The fonts and pictures the app's and the browser version's pages, stylesheet and code point at
+// ship with them, and every font ships with its license. Fails if one is missing, since the build
+// doesn't fail on a missing public file (the panel just falls back to another font).
 test("every file the app points at exists, and every font has its license", () => {
   const UI = join(REPO, "ui");
   const refs = [];
-  for (const page of ["index.html", "hud.html", "chat.html", "label.html"]) {
+  for (const page of ["index.html", "hud.html", "chat.html", "label.html", "web.html"]) {
     for (const [, ref] of readFileSync(join(UI, page), "utf8").matchAll(/\s(?:src|href)="(\/[^"]+)"/g)) refs.push([page, ref]);
   }
   for (const [, ref] of readFileSync(join(UI, "src", "style.css"), "utf8").matchAll(/url\("?(\/[^")]+)"?\)/g)) refs.push(["src/style.css", ref]);
   // Pictures and fonts the app's code takes from its public folder, like the logo on the mini-HUD.
   for (const file of readdirSync(join(UI, "src")).filter((name) => name.endsWith(".ts"))) {
-    for (const [, ref] of readFileSync(join(UI, "src", file), "utf8").matchAll(/["'`](\/[\w./-]+\.(?:svg|png|webp|woff2))["'`]/g)) {
-      refs.push([`src/${file}`, ref]);
-    }
+    const code = readFileSync(join(UI, "src", file), "utf8");
+    for (const [, ref] of code.matchAll(/["'`](\/[\w./-]+\.(?:svg|png|webp|woff2))["'`]/g)) refs.push([`src/${file}`, ref]);
+    // From the page's own folder, which for the browser version is below the website's root.
+    for (const [, ref] of code.matchAll(/\$\{import\.meta\.env\.BASE_URL\}([\w./-]+\.(?:svg|png|webp|woff2))/g)) refs.push([`src/${file}`, `/${ref}`]);
   }
   assert.ok(refs.length >= 12, `expected the app's scripts, stylesheet, fonts and logo, found ${refs.length}`);
   assert.ok(refs.some(([, ref]) => ref === "/logo.svg"), "the mini-HUD's logo is among them");
