@@ -76,9 +76,10 @@ export class EngineClient {
   /** Price questions waiting for their answers, by id. */
   private readonly asked = new Map<number, (answer: unknown) => void>();
   private askId = 0;
-  /** The price file the engine read, and the price settings, handed again to each fresh worker. */
+  /** The price file the engine read, the price settings and whether "What MesoVibe sees" is open, handed again to each fresh worker. */
   private prices: string | null = null;
   private priceSettings: { label: boolean; world: World } | null = null;
+  private watching = false;
 
   private readonly options: EngineOptions;
 
@@ -95,6 +96,7 @@ export class EngineClient {
     worker.postMessage({ type: "start", kept });
     if (this.prices !== null) worker.postMessage({ type: "ask", id: ++this.askId, ask: { kind: "file", text: this.prices } });
     if (this.priceSettings !== null) worker.postMessage({ type: "priceSettings", ...this.priceSettings });
+    if (this.watching) worker.postMessage({ type: "watch", on: true });
     if (this.share !== null) this.handOver(this.share);
   }
 
@@ -125,6 +127,12 @@ export class EngineClient {
   /** The player's answer to "Which item is this?". */
   teach(token: number, choice: string | null): void {
     this.worker?.postMessage({ type: "teach", token, choice });
+  }
+
+  /** The panel opened "What MesoVibe sees" (true) or left it: ticks bring its picture while it's open. */
+  watch(on: boolean): void {
+    this.watching = on;
+    this.worker?.postMessage({ type: "watch", on });
   }
 
   /** A share began: its frames go to the engine. */

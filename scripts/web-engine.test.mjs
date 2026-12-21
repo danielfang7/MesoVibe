@@ -196,3 +196,19 @@ test("chat history comes from the running engine", async () => {
   c.workers[0].say({ type: "failed", message: "unreachable" });
   assert.deepEqual(await lost, []);
 });
+
+// "What MesoVibe sees" stays open across an engine error. Fails if a fresh worker isn't told the
+// view is open, so its picture would stop until the player left and came back.
+test("a fresh engine is told What MesoVibe sees is open", async () => {
+  const c = client();
+  await c.engine.start();
+  c.engine.watch(true);
+  assert.deepEqual(c.workers[0].sent.at(-1).data, { type: "watch", on: true });
+  c.workers[0].say({ type: "failed", message: "unreachable" });
+  await settle();
+  assert.ok(c.workers[1].sent.some(({ data }) => data.type === "watch" && data.on === true), "told again");
+  c.engine.watch(false);
+  c.workers[1].say({ type: "failed", message: "unreachable" });
+  await settle();
+  assert.ok(!c.workers[2].sent.some(({ data }) => data.type === "watch"), "not once it's left");
+});

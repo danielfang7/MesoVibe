@@ -4,6 +4,7 @@
 // - the page opens on the panel and asks the player to share their game window;
 // - a share reaches the engine: a stand-in window with no game in it ends, after the wait, in the
 //   strip's "Waiting for the game's status bar", which only the engine's ticks can bring;
+// - Pop out opens the mini-HUD card in a window of its own, in the page's look, and Pop in closes it;
 // - the price file downloads from the page's own site, and the Prices tab answers from it;
 // - Settings and Chat leave out what only the app can do;
 // - a second tab waits, takes reading over with "Read here instead", and the first tab says so;
@@ -101,6 +102,34 @@ try {
   expect(await first.click("Share your game window"), "the share button can be pressed");
   await first.until(`document.querySelector(".strip")?.innerText.includes("Waiting for the game's status bar.")`, "the engine's ticks to say no game was found", 30_000);
   expect((await strip(first)).includes("Share a different window"), "a share without the game reaches the engine and says so");
+
+  // The browser opens the pop-out only from a press of the player's, which a plain script click isn't.
+  const press = (text) =>
+    first.send("Runtime.evaluate", {
+      expression: `[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === ${JSON.stringify(text)})?.click()`,
+      userGesture: true,
+    });
+  await press("Pop out");
+  await first.until(`documentPictureInPicture.window?.document.querySelector(".hud .hud-grid") !== null`, "the mini-HUD window", 10_000);
+  const popOut = await first.evaluate(`(() => {
+    const win = documentPictureInPicture.window;
+    const page = win.document;
+    const hud = page.querySelector(".hud");
+    return {
+      text: hud.innerText,
+      classes: page.documentElement.className,
+      look: page.documentElement.dataset.look === document.documentElement.dataset.look,
+      surface: win.getComputedStyle(hud).backgroundColor,
+      size: [win.innerWidth, win.innerHeight],
+    };
+  })()`);
+  expect(popOut.classes.includes("pop-out") && popOut.look, "the mini-HUD window has the page's look");
+  expect(popOut.surface !== "rgba(0, 0, 0, 0)", `the mini-HUD window has the page's styles (${popOut.surface})`);
+  expect(popOut.text.includes("MesoVibe") && popOut.text.includes("Mesos/hr"), `the mini-HUD window shows the card, ${popOut.size.join("x")}`);
+  await first.until(`document.querySelector('[data-key="strip-pop-out"]').textContent.trim() === "Pop in"`, "the strip to offer Pop in");
+  await press("Pop in");
+  await first.until(`!documentPictureInPicture.window && document.querySelector('[data-key="strip-pop-out"]').textContent.trim() === "Pop out"`, "the mini-HUD window to close");
+  expect(true, "Pop in closes the mini-HUD window");
 
   expect(await first.click("Prices"), "Prices opens");
   await first.evaluate(`(() => { const input = document.querySelector("#price-search"); input.value = "Ilbi Throwing"; input.dispatchEvent(new Event("input")); })()`);

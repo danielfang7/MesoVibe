@@ -373,6 +373,17 @@ export interface Host {
   openPricePage(id: number | null, world: World): Promise<void>;
   /** In a browser: sharing the game window, which the status strip asks for and explains. */
   share?: { onHelp(handler: (help: ShareHelp | null) => void): void };
+  /** In a browser that can: the mini-HUD in a small window that stays on top of the game. */
+  popOut?: PopOutHost;
+}
+
+/** The browser version's pop-out mini-HUD. */
+export interface PopOutHost {
+  /** Opens it, from a press of the player's; rejects with the browser's reason when it can't. */
+  open(): Promise<void>;
+  close(): void;
+  /** Called with true once it opens, and false once it closes, however it closed. */
+  onChange(handler: (open: boolean) => void): void;
 }
 
 /**

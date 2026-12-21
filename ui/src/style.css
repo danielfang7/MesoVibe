@@ -563,6 +563,15 @@ dl {
   min-width: 0;
 }
 
+/* The browser's Pop out, at the end of the status line: shorter than the session's buttons, so
+   the line keeps its height. */
+.strip-status .pop-out {
+  flex: none;
+  min-height: 26px;
+  margin: -3px 0;
+  padding: 0 var(--space-sm);
+}
+
 .dot {
   width: 7px;
   height: 7px;
@@ -2082,6 +2091,32 @@ html.hud-page body {
   padding: 1px;
   background: var(--hud-edge);
   border-radius: var(--radius-md);
+}
+
+/* The browser's pop-out (web/pip.ts): the card is the whole window, which the browser frames and
+   keeps on top, so it has no see-through margin, shadow or edge of its own, and fills the window
+   when the player makes it bigger. */
+html.hud-page.pop-out,
+html.hud-page.pop-out body {
+  height: 100%;
+  background: var(--hud-surface);
+}
+
+html.pop-out .hud-frame {
+  inset: 0;
+  filter: none;
+}
+
+html.pop-out .hud-edge,
+html.pop-out .hud {
+  height: 100%;
+  box-sizing: border-box;
+  padding-top: 0;
+  border-radius: 0;
+}
+
+html.pop-out .hud-edge {
+  padding: 0;
 }
 
 /* As tall as what it shows: the window is sized for the tallest state, and the rest of it is

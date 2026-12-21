@@ -5,6 +5,7 @@
 //
 // What only an app can do (the Dock, the overlays over the game, opening at login, updating itself)
 // is switched off through `appInfo().features`, so the panel hides it rather than this host pretending.
+// The mini-HUD comes as a pop-out window instead (./pip.ts), where the browser has one.
 
 import { type Event as GameEvent, SCHEMA_VERSION } from "@mesovibe/sdk";
 
@@ -25,10 +26,12 @@ import type {
   Status,
   UpdateStatus,
 } from "../ipc.js";
+import { hudSummary } from "../ipc.js";
 import { EngineClient } from "./engine.js";
 import type { HostOut } from "./engine-messages.js";
 import { feedOf } from "./feed.js";
 import { lockWords, MOVED_KEY, takeLock, type Locks } from "./lock.js";
+import { type PictureInPicture, PopOut } from "./pip.js";
 import { fetchPrices, PriceDownloads, SPREAD_MS } from "./prices.js";
 import { DISPLAY_MEDIA, placeOf, Sharing } from "./share.js";
 import { Store } from "./store.js";
@@ -88,15 +91,20 @@ function webHost(store: Store): Host {
   const chatHandlers: ((lines: ChatLine[]) => void)[] = [];
   const priceHandlers: ((status: PriceStatus) => void)[] = [];
   const pointedHandlers: ((pointed: Pointed) => void)[] = [];
+  const snapshotHandlers: ((png: string) => void)[] = [];
   let names: Record<string, GamePicture> = {};
+  const pip = (window as Window & { documentPictureInPicture?: PictureInPicture }).documentPictureInPicture;
+  const popOut = pip === undefined ? null : new PopOut(pip);
   void store.namePictures().then((kept) => (names = { ...kept, ...names }));
 
   const tick = (out: HostOut) => {
     sharing.status(out.status.state);
     for (const handler of statusHandlers) handler(out.status);
+    popOut?.heardStatus(out.status);
     for (const { atMs, event } of out.events) for (const handler of eventHandlers) handler(event, atMs);
     if (out.chat.length > 0) for (const handler of chatHandlers) handler(out.chat);
     if (out.pointed !== null) for (const handler of pointedHandlers) handler(out.pointed);
+    if (out.snapshot !== null) for (const handler of snapshotHandlers) handler(out.snapshot);
     if (out.names !== null) {
       const text = out.names;
       try {
@@ -176,18 +184,17 @@ function webHost(store: Store): Host {
     setStartup: appOnly,
     setSafeMode: appOnly,
     retry: () => engine.retry(),
-    // "What MesoVibe sees" comes to the browser in a later change.
-    watch: () => Promise.resolve(),
+    watch: (on) => Promise.resolve(engine.watch(on)),
     openPrivacySettings: appOnly,
     storageGet: (plugin) => store.pluginGet(plugin),
     storageSet: (plugin, value) => store.pluginSet(plugin, value),
     gameText: (keys) => Promise.resolve(Object.fromEntries(keys.filter((key) => key in names).map((key) => [key, names[key]!]))),
     setDisplay: appOnly,
     setLook: (look) => change({ look }),
-    shareSummary: () => Promise.resolve(),
+    shareSummary: (summary) => Promise.resolve(popOut?.heardSummary(summary === null ? null : hudSummary(summary))),
     onStatus: (handler) => Promise.resolve(statusHandlers.push(handler)),
     onGameEvent: (handler) => Promise.resolve(eventHandlers.push(handler)),
-    onSnapshot: () => Promise.resolve(),
+    onSnapshot: (handler) => Promise.resolve(snapshotHandlers.push(handler)),
     chatHistory: () => engine.chatHistory(),
     onChat: (handler) => Promise.resolve(chatHandlers.push(handler)),
     setChatOverlay: appOnly,
@@ -214,5 +221,8 @@ function webHost(store: Store): Host {
       window.open(url, "_blank", "noopener,noreferrer");
     },
     share: { onHelp: (handler) => sharing.onHelp(handler) },
+    ...(popOut === null
+      ? {}
+      : { popOut: { open: () => popOut.open(), close: () => popOut.close(), onChange: (handler) => popOut.onChange(handler) } }),
   };
 }

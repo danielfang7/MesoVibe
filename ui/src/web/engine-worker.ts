@@ -89,6 +89,9 @@ async function receive(data: ToEngine) {
     case "teach":
       engine?.teach_tooltip(data.token, data.choice ?? undefined);
       break;
+    case "watch":
+      engine?.watch(data.on);
+      break;
   }
 }
 
