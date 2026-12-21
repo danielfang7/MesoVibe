@@ -17,6 +17,11 @@ function isLocal(ref) {
   return !/^(https?:|mailto:|data:|#)/.test(ref) && ref !== "/";
 }
 
+/** A link to the browser version, which the site's build adds at /web/. */
+function isBrowserPage(ref) {
+  return /^\/web(\/|$)/.test(ref.split("#")[0]);
+}
+
 /** Where a page's reference points in web/: from the site's root, or from the page's folder. */
 function onDisk(page, ref) {
   const path = ref.split("#")[0];
@@ -27,10 +32,12 @@ function read(file) {
   return readFileSync(join(WEB, file), "utf8");
 }
 
-// Fails when a commit leaves out a file a page uses (a new picture or font never added), or a
-// rename leaves a page pointing at the old name; the page would show a broken picture or font.
+// Fails when a commit leaves out a file a page uses (a new picture or font never added), a
+// rename leaves a page pointing at the old name, or a page links to the browser version before a
+// release is named for it; the page would show a broken picture or a link that goes nowhere.
 test("every file the website points at exists", () => {
   const missing = [];
+  const browserLinks = [];
   let count = 0;
   for (const page of PAGES) {
     const html = read(page);
@@ -41,7 +48,8 @@ test("every file the website points at exists", () => {
     }
     for (const ref of [...refs].filter(isLocal)) {
       count++;
-      if (!existsSync(onDisk(page, ref))) missing.push(`${page}: ${ref}`);
+      if (isBrowserPage(ref)) browserLinks.push(`${page}: ${ref}`);
+      else if (!existsSync(onDisk(page, ref))) missing.push(`${page}: ${ref}`);
     }
   }
   for (const sheet of STYLES) {
@@ -52,6 +60,12 @@ test("every file the website points at exists", () => {
   }
   assert.ok(count >= 12, `expected the pages' pictures, fonts, stylesheets and scripts, found ${count}`);
   assert.deepEqual(missing, []);
+  // The browser version isn't in the repository: the site's build unpacks the release that
+  // web/browser.json names. Until a release is named there, /web/ would be a 404.
+  const pin = JSON.parse(read("browser.json"));
+  if (browserLinks.length > 0) {
+    assert.equal(typeof pin.version, "string", `web/browser.json names no release, but pages link to it: ${browserLinks.join(", ")}`);
+  }
 
   const forms = PAGES.flatMap((page) => [...read(page).matchAll(/issues\/new\?template=([\w.-]+)/g)].map((m) => m[1]));
   assert.ok(forms.length > 0, "the footer links an issue form");

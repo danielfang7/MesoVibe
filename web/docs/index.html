@@ -96,6 +96,7 @@
         <ul>
           <li><a href="#introduction">Introduction</a></li>
           <li><a href="#setup">Setup</a></li>
+          <li><a href="#browser">In your browser</a></li>
           <li><a href="#game-settings">Game settings</a></li>
         </ul>
       </div>
@@ -136,7 +137,7 @@
           <a class="doc-card" href="#setup">
             <svg class="i"><use href="#i-download"/></svg>
             <span class="doc-card-title">Setup</span>
-            <span class="doc-card-text">Install MesoVibe on Windows or a Mac and let it see the game.</span>
+            <span class="doc-card-text">Install MesoVibe on Windows or a Mac, or use it in your browser.</span>
           </a>
           <a class="doc-card" href="#game-settings">
             <svg class="i"><use href="#i-screen"/></svg>
@@ -192,6 +193,10 @@
         <p class="eyebrow">Get started</p>
         <h1 id="setup-title">Setup</h1>
         <p class="doc-lede">Install MesoVibe, open the game, and MesoVibe finds its window on its own. Pick your computer for the steps.</p>
+        <div class="callout tip">
+          <svg class="i"><use href="#i-tip"/></svg>
+          <p><strong>Rather not install anything?</strong> MesoVibe also runs in Chrome or Edge: see <a href="#browser">In your browser</a>.</p>
+        </div>
 
         <div class="os-tabs" data-sync="os">
           <div class="tab-list" role="tablist" aria-label="Your computer">
@@ -327,6 +332,73 @@
 
         <h2 id="updates">Updates</h2>
         <p>Shortly after it starts and once a day after that, MesoVibe asks GitHub whether a newer version is out, and downloads it. An update installs only when you choose <strong>Restart to update</strong>. To check by hand, open <strong>Settings › About</strong> and choose <strong>Check now</strong>.</p>
+      </article>
+
+      <article class="doc-page" id="browser" data-group="Get started" aria-labelledby="browser-title">
+        <p class="eyebrow">Get started</p>
+        <h1 id="browser-title">In your browser</h1>
+        <p class="doc-lede">MesoVibe also runs in a browser tab, with nothing to install. You share the game window with it, and it reads the game the same way the app does. The app does a little more, mostly over the game itself.</p>
+
+        <h2 id="browser-start">Start reading</h2>
+        <ol class="steps">
+          <li>
+            <h3 id="browser-open">Open MesoVibe in Chrome or Edge</h3>
+            <p>On a Windows PC or a Mac, with the game open.</p>
+            <p><a class="button primary button-small" href="/web/"><svg class="i"><use href="#i-screen"/></svg> Open MesoVibe in your browser</a></p>
+          </li>
+          <li>
+            <h3 id="browser-share">Share the game window</h3>
+            <p>Choose <strong>Share your game window</strong>. Your browser lists your windows: choose the <strong>Window</strong> tab, then MapleStory Classic, then <strong>Share</strong>. Share the game's window itself, not your whole screen or a tab.</p>
+          </li>
+          <li>
+            <h3 id="browser-first-kills">Kill a few monsters</h3>
+            <p>As in the app, MesoVibe learns your EXP bar's digits from your first few gains, then shows your EXP per hour. It remembers them for next time.</p>
+          </li>
+        </ol>
+        <div class="callout note">
+          <svg class="i"><use href="#i-info"/></svg>
+          <p>Play windowed. In Chrome, MesoVibe has been tested at 1280×720, 1366×768 and 1920×1080 on Windows and at 1366×768 on a Mac. Full Screen hasn't been tested in a browser yet: use the app for Full Screen.</p>
+        </div>
+
+        <h2 id="browser-mac">On a Mac: allow screen recording</h2>
+        <p>A Mac asks before a browser can share another app's window. If your browser's list shows no windows, or MesoVibe says your browser isn't allowed to record the screen:</p>
+        <ol class="steps">
+          <li>
+            <h3 id="browser-mac-turn-on">Turn your browser on</h3>
+            <p>Open <strong>System Settings › Privacy &amp; Security › Screen &amp; System Audio Recording</strong> and turn on Google Chrome or Microsoft Edge. On macOS 14 and earlier, the list is called <strong>Screen Recording</strong>.</p>
+          </li>
+          <li>
+            <h3 id="browser-mac-reopen">Quit and reopen the browser</h3>
+            <p>A Mac only lets the browser use the permission after it restarts. Then open MesoVibe again and share the game window.</p>
+          </li>
+        </ol>
+
+        <h2 id="browser-playing">While you play</h2>
+        <ul>
+          <li><strong>Keep the tab open.</strong> The browser can sit behind the game. If you close the tab or stop sharing, reading stops and your session is saved; share the window again to keep going.</li>
+          <li><strong>Pop out.</strong> Choose <strong>Pop out</strong> at the top of the panel for a small window with your EXP per hour, mesos per hour and time to level. It stays on top of the game, and you can drag it anywhere.</li>
+          <li><strong>Prices.</strong> The Prices tab works as in the app. With <strong>Show the item I point at in Prices</strong> on in Settings, the tab shows the price of the item you point at in game.</li>
+          <li><strong>One tab at a time.</strong> MesoVibe reads in one tab. Open it in a second tab and that tab offers <strong>Read here instead</strong>, which moves reading over.</li>
+        </ul>
+
+        <h2 id="browser-app-only">What only the app does</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">The app</th><th scope="col">In your browser</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">The price label under the game's item tooltip</th><td>The Prices tab shows the item you point at.</td></tr>
+              <tr><th scope="row">Whispers, party and friend chat over the game</th><td>Chat tabs in the panel.</td></tr>
+              <tr><th scope="row">The mini-HUD in a corner of the game, for Full Screen</th><td>The pop-out window.</td></tr>
+              <tr><th scope="row">Opens with the game, from the tray or the Dock</th><td>Open the page when you play.</td></tr>
+              <tr><th scope="row">Updates itself</th><td>The page has the latest version each time you open it.</td></tr>
+              <tr><th scope="row">Safe mode</th><td>Stop sharing the window.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h2 id="browser-saved">Where your sessions are kept</h2>
+        <p>Your settings, sessions and the digits MesoVibe has learned stay in that browser on that computer. They aren't shared with the app or with another browser, and clearing the site's data in your browser deletes them. A private window keeps nothing after you close it; MesoVibe tells you when that's the case.</p>
+        <p>What you share stays in the tab: MesoVibe reads the game's picture in your browser and sends it nowhere. Like the app, the page downloads Free Market prices from mesovibe.com a few times a day. <a href="#privacy">Privacy and fair play</a> has the details.</p>
       </article>
 
       <article class="doc-page" id="game-settings" data-group="Get started" aria-labelledby="game-settings-title">
@@ -718,7 +790,7 @@
         <p class="doc-lede">MesoVibe only looks at the game window, and what it learns stays on your computer.</p>
 
         <h2 id="privacy-reads">What it reads</h2>
-        <p>Only the MapleStory window. It can't see your other apps, your browser or your desktop. Inside the game it reads the EXP bar, the HP and MP numbers, the quick slots, the chat box, the map's name on the minimap, your meso total while your inventory, an NPC shop or storage is open, and, with prices on, the name in the tooltip of the item you point at. It doesn't record video of your game.</p>
+        <p>Only the MapleStory window. It can't see your other apps, your browser or your desktop; in your browser, it sees only the window you share with it. Inside the game it reads the EXP bar, the HP and MP numbers, the quick slots, the chat box, the map's name on the minimap, your meso total while your inventory, an NPC shop or storage is open, and, with prices on, the name in the tooltip of the item you point at. It doesn't record video of your game.</p>
         <p>Open <strong>What MesoVibe sees</strong> in the panel to check exactly what it's reading right now.</p>
 
         <h2 id="privacy-never">What it never does</h2>
@@ -750,6 +822,7 @@
           <li>A few times a day, to download Free Market prices from mesovibe.com.</li>
         </ul>
         <p>Neither request carries anything about you or the game. The servers see your IP address, as any website does.</p>
+        <p>In your browser, MesoVibe's page comes from mesovibe.com and downloads the same prices from there. It doesn't check GitHub: opening the page gets you the latest version. The game's picture stays in the tab.</p>
 
         <h2 id="privacy-donations">Donations</h2>
         <p>A donation on the <a href="/donate/">Donate page</a> is a one-time payment in US dollars on Stripe's checkout. Stripe emails your receipt, and MesoVibe never sees your card. A donation doesn't unlock anything: everyone gets the same MesoVibe. MesoVibe isn't a charity, so donations aren't tax-deductible.</p>

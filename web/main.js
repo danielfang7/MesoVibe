@@ -25,6 +25,9 @@ const MV_DEVICE = (function () {
       const note = document.getElementById("phone-note");
       const choice = area.querySelector(".download-choice");
       if (note && choice) choice.replaceWith(note.content.cloneNode(true));
+      // Sharing a window needs a computer too; the phone note says so.
+      const browser = area.querySelector(".browser-option");
+      if (browser) browser.remove();
       return;
     }
     if (MV_DEVICE !== "mac") return;

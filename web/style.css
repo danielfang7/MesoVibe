@@ -480,6 +480,15 @@ h1 {
   gap: 8px 24px;
 }
 
+/* The browser version, a quieter second way in under the downloads. */
+.browser-option {
+  max-width: 34em;
+  margin-top: 16px;
+  color: var(--text-muted);
+  font-size: 0.9375rem;
+  text-wrap: pretty;
+}
+
 .facts {
   margin-top: 20px;
   color: var(--text-muted);
