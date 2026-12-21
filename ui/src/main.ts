@@ -1533,7 +1533,21 @@ function shell(initial: Settings): void {
 
   function displaySettings(): Node {
     const s = panel.settings;
-    if (!can(panel, "overlays")) return h("section", { class: "block" }, h("h2", { class: "label" }, "Display"), lookSettings());
+    if (!can(panel, "overlays")) {
+      // No label over the game in a browser: the same setting turns on the tooltip reader for the
+      // Prices tab alone.
+      return h(
+        "section",
+        { class: "block" },
+        h("h2", { class: "label" }, "Display"),
+        lookSettings(),
+        hinted(
+          toggle("Show the item I point at in Prices", s.priceLabel, (on) => void setPriceLabel(on), "settings-price-label"),
+          "While your inventory, equipment window, an NPC shop or storage is open, the Prices tab shows the item you point at.",
+          "settings-price-label-hint",
+        ),
+      );
+    }
     return h(
       "section",
       { class: "block" },

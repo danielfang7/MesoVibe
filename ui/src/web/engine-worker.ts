@@ -9,7 +9,7 @@
 // stops, and the page starts a fresh one from the kept shapes (./engine.ts).
 
 import init, * as mesovibe from "../../../wasm/pkg/mesovibe_wasm.js";
-import type { FromEngine, HostOut, ToEngine } from "./engine-messages.js";
+import type { FromEngine, HostOut, PriceAsk, ToEngine } from "./engine-messages.js";
 import { type Copier, copyToConverts, toEngine } from "./frames.js";
 import { FrameSlot } from "./slot.js";
 
@@ -75,6 +75,38 @@ async function receive(data: ToEngine) {
     case "history":
       post({ type: "history", lines: JSON.parse(engine?.chat_history() ?? "[]") });
       break;
+    case "ask":
+      try {
+        post({ type: "answer", id: data.id, answer: engine === null ? null : answer(engine, data.ask) });
+      } catch (error) {
+        post({ type: "answer", id: data.id, answer: null });
+        if (error instanceof WebAssembly.RuntimeError) fail(error);
+      }
+      break;
+    case "priceSettings":
+      engine?.set_price_settings(data.label, data.world);
+      break;
+    case "teach":
+      engine?.teach_tooltip(data.token, data.choice ?? undefined);
+      break;
+  }
+}
+
+/** The engine's answer to a price question, through the same code as the app's. */
+function answer(engine: mesovibe.Engine, ask: PriceAsk): unknown {
+  switch (ask.kind) {
+    case "file":
+      return JSON.parse(engine.set_prices(new TextEncoder().encode(ask.text)));
+    case "search":
+      return JSON.parse(engine.price_search(ask.query, ask.world));
+    case "rows":
+      return JSON.parse(engine.price_rows(new Uint32Array(ask.ids), ask.world));
+    case "movers":
+      return JSON.parse(engine.price_movers(ask.world));
+    case "item":
+      return JSON.parse(engine.price_item(ask.id, ask.world));
+    case "page":
+      return engine.price_page(ask.id ?? undefined, ask.world) ?? null;
   }
 }
 

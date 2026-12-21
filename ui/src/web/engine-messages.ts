@@ -2,17 +2,32 @@
 
 import type { Event as GameEvent } from "@mesovibe/sdk";
 
-import type { ChatLine, Status } from "../ipc.js";
+import type { ChatLine, Pointed, Status, World } from "../ipc.js";
 
 /** The readers' shapes and the map name pictures kept from earlier sessions, as the engine handed them over to keep. */
 export interface Kept {
   expBar: string | null;
   mesos: string | null;
+  /** The item tooltip reader's learned letters, and the names the player said aren't items. */
+  tooltipFont: string | null;
+  tooltipDismissed: string | null;
   names: string | null;
 }
 
-/** A reader whose shapes are kept. */
-export type Reader = "expBar" | "mesos";
+/** A reader whose learning is kept. */
+export type Reader = "expBar" | "mesos" | "tooltipFont" | "tooltipDismissed";
+
+/** A question for the engine about prices: the price file to read, or one of the Prices tab's lookups. */
+export type PriceAsk =
+  | { kind: "file"; text: string }
+  | { kind: "search"; query: string; world: World }
+  | { kind: "rows"; ids: number[]; world: World }
+  | { kind: "movers"; world: World }
+  | { kind: "item"; id: number; world: World }
+  | { kind: "page"; id: number | null; world: World };
+
+/** What the engine made of a price file: when each world's prices were last updated, or why it can't read it. */
+export type FileAnswer = { updated: { windia: string; zenith: string } } | { error: string };
 
 /** What one tick hands the page: what the app's engine loop emits to its panel and keeps. */
 export interface HostOut {
@@ -25,6 +40,8 @@ export interface HostOut {
   names: string | null;
   /** The readers' shapes to keep, then to say were kept (`kept`); null for none. */
   keep: { reader: Reader; text: string | null }[];
+  /** The item the player points at, for the Prices tab, when that changed; else null. */
+  pointed: Pointed | null;
 }
 
 export type ToEngine =
@@ -41,11 +58,19 @@ export type ToEngine =
   /** A reader's shapes were kept. */
   | { type: "kept"; reader: Reader; text: string | null }
   /** The chat lines read so far. */
-  | { type: "history" };
+  | { type: "history" }
+  /** A price question, answered by an `answer` with the same `id`. */
+  | { type: "ask"; id: number; ask: PriceAsk }
+  /** The tooltip reader is on while `label` is (the player wants the item they point at in Prices), for `world`'s prices. */
+  | { type: "priceSettings"; label: boolean; world: World }
+  /** The player's answer to "Which item is this?": the item's name, or null for "None of these". */
+  | { type: "teach"; token: number; choice: string | null };
 
 export type FromEngine =
   | { type: "tick"; host: HostOut }
   | { type: "history"; lines: ChatLine[] }
+  /** The answer to the `ask` with this `id`: JSON as the engine gives it, or null without an engine. */
+  | { type: "answer"; id: number; answer: unknown }
   /** The frames of share `id` stopped: the player stopped sharing, or the game closed. */
   | { type: "ended"; id: number }
   /** The engine failed and this worker is done; the page starts another. */
