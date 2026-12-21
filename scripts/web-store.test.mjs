@@ -72,8 +72,27 @@ test("shapes a reader dropped come back as none", async () => {
   const { store } = storeWith();
   await store.keep("expBar", "shapes");
   await store.keepNames(JSON.stringify({ names: { ab: { width: 2, height: 1, png: "data:" } } }));
-  assert.deepEqual(await store.knowledge(), { expBar: "shapes", mesos: null, names: '{"names":{"ab":{"width":2,"height":1,"png":"data:"}}}' });
+  assert.deepEqual(await store.knowledge(), {
+    expBar: "shapes",
+    mesos: null,
+    tooltipFont: null,
+    tooltipDismissed: null,
+    names: '{"names":{"ab":{"width":2,"height":1,"png":"data:"}}}',
+  });
   assert.deepEqual(await store.namePictures(), { ab: { width: 2, height: 1, png: "data:" } });
   await store.keep("expBar", null);
   assert.equal((await store.knowledge()).expBar, null);
+});
+
+// The last price file is what the Prices tab shows offline, and Recently checked is the player's
+// own list. Fails if either is lost between visits, or Recently checked grows past the app's 8.
+test("the price file and Recently checked are kept for the next visit", async () => {
+  const { store } = storeWith();
+  assert.equal(await store.priceFile(), null);
+  await store.keepPriceFile('{"version":1}', '"tag"');
+  assert.deepEqual(await store.priceFile(), { text: '{"version":1}', etag: '"tag"' });
+  await store.keepPriceFile('{"version":1}', null);
+  assert.equal((await store.priceFile()).etag, null);
+  await store.setPriceRecent([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.deepEqual(await store.priceRecent(), [1, 2, 3, 4, 5, 6, 7, 8]);
 });

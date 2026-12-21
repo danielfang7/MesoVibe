@@ -1,5 +1,5 @@
 // What the browser version keeps in this browser: settings, each plugin's data, the readers'
-// shapes and the map name pictures, in IndexedDB. It keeps the app's rules (app/src/store.rs): a
+// shapes and the map name pictures, and the last price file with Recently checked, in IndexedDB. It keeps the app's rules (app/src/store.rs): a
 // plugin may keep at most 4 MB, and a plugin whose data couldn't be read has its saves refused
 // until a read works, so a plugin that started with nothing never saves over its history. Nothing
 // leaves the browser.
@@ -14,8 +14,11 @@ import type { Kept, Reader } from "./engine-messages.js";
 export const MAX_PLUGIN_BYTES = 4 * 1024 * 1024;
 
 /** The kinds of things kept, each in its own place. */
-export type Shelf = "settings" | "plugins" | "knowledge" | "names";
-const SHELVES: Shelf[] = ["settings", "plugins", "knowledge", "names"];
+export type Shelf = "settings" | "plugins" | "knowledge" | "names" | "prices";
+const SHELVES: Shelf[] = ["settings", "plugins", "knowledge", "names", "prices"];
+
+/** Items Recently checked keeps, as in the app. */
+export const RECENT_MAX = 8;
 
 /** Where things are kept: IndexedDB in a browser, a map in tests and in browsers that keep nothing. */
 export interface KeyValue {
@@ -119,7 +122,13 @@ export class Store {
         return null;
       }
     };
-    return { expBar: await read("knowledge", "expBar"), mesos: await read("knowledge", "mesos"), names: await read("names", "names") };
+    return {
+      expBar: await read("knowledge", "expBar"),
+      mesos: await read("knowledge", "mesos"),
+      tooltipFont: await read("knowledge", "tooltipFont"),
+      tooltipDismissed: await read("knowledge", "tooltipDismissed"),
+      names: await read("names", "names"),
+    };
   }
 
   /** Keeps a reader's shapes, or forgets them (`null`) when the reader dropped them. */
@@ -129,6 +138,37 @@ export class Store {
 
   async keepNames(text: string): Promise<void> {
     await this.kv.put("names", "names", text);
+  }
+
+  /** The last price file downloaded, with its ETag; null before the first, or when it can't be read. */
+  async priceFile(): Promise<{ text: string; etag: string | null } | null> {
+    try {
+      const text = await this.kv.get("prices", "file");
+      if (!text) return null;
+      return { text, etag: (await this.kv.get("prices", "etag")) || null };
+    } catch {
+      return null;
+    }
+  }
+
+  /** Keeps a price file and its ETag for the next visit; an empty text forgets the copy kept. */
+  async keepPriceFile(text: string, etag: string | null): Promise<void> {
+    await this.kv.put("prices", "file", text);
+    await this.kv.put("prices", "etag", etag ?? "");
+  }
+
+  /** Recently checked, newest first. */
+  async priceRecent(): Promise<number[]> {
+    try {
+      const ids: unknown = JSON.parse((await this.kv.get("prices", "recent")) ?? "[]");
+      return Array.isArray(ids) ? ids.filter((id): id is number => Number.isInteger(id)).slice(0, RECENT_MAX) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  async setPriceRecent(ids: number[]): Promise<void> {
+    await this.kv.put("prices", "recent", JSON.stringify(ids.slice(0, RECENT_MAX)));
   }
 
   /** The map name pictures kept, by key, as the panel draws them. */
@@ -156,7 +196,8 @@ export function memory(): KeyValue {
 /** IndexedDB's `mesovibe` database, one object store per shelf. Rejects where the browser won't keep data. */
 function openIndexedDb(): Promise<KeyValue> {
   return new Promise((resolve, reject) => {
-    const opening = indexedDB.open("mesovibe", 1);
+    // Version 2 added the prices shelf; an upgrade adds any shelf missing.
+    const opening = indexedDB.open("mesovibe", 2);
     opening.onupgradeneeded = () => {
       for (const shelf of SHELVES) {
         if (!opening.result.objectStoreNames.contains(shelf)) opening.result.createObjectStore(shelf);

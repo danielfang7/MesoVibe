@@ -1,6 +1,7 @@
 // The browser version's host: what the panel asks of the app, answered in the browser. The engine
 // runs in a worker (./engine.ts) on the frames of the window the player shares (./share.ts), and
-// what MesoVibe keeps goes to this browser's storage (./store.ts). Nothing leaves the browser.
+// what MesoVibe keeps goes to this browser's storage (./store.ts). Nothing leaves the browser; the
+// only request is the price file from the page's own site (./prices.ts).
 //
 // What only an app can do (the Dock, the overlays over the game, opening at login, updating itself)
 // is switched off through `appInfo().features`, so the panel hides it rather than this host pretending.
@@ -13,6 +14,11 @@ import type {
   Features,
   GamePicture,
   Host,
+  Pointed,
+  PriceDetail,
+  PriceMovers,
+  PriceRow,
+  PriceSearch,
   PriceStatus,
   Settings,
   Startup,
@@ -23,6 +29,7 @@ import { EngineClient } from "./engine.js";
 import type { HostOut } from "./engine-messages.js";
 import { feedOf } from "./feed.js";
 import { lockWords, MOVED_KEY, takeLock, type Locks } from "./lock.js";
+import { fetchPrices, PriceDownloads, SPREAD_MS } from "./prices.js";
 import { DISPLAY_MEDIA, placeOf, Sharing } from "./share.js";
 import { Store } from "./store.js";
 
@@ -79,6 +86,8 @@ function webHost(store: Store): Host {
   const statusHandlers: ((status: Status) => void)[] = [];
   const eventHandlers: ((event: GameEvent, atMs: number) => void)[] = [];
   const chatHandlers: ((lines: ChatLine[]) => void)[] = [];
+  const priceHandlers: ((status: PriceStatus) => void)[] = [];
+  const pointedHandlers: ((pointed: Pointed) => void)[] = [];
   let names: Record<string, GamePicture> = {};
   void store.namePictures().then((kept) => (names = { ...kept, ...names }));
 
@@ -87,6 +96,7 @@ function webHost(store: Store): Host {
     for (const handler of statusHandlers) handler(out.status);
     for (const { atMs, event } of out.events) for (const handler of eventHandlers) handler(event, atMs);
     if (out.chat.length > 0) for (const handler of chatHandlers) handler(out.chat);
+    if (out.pointed !== null) for (const handler of pointedHandlers) handler(out.pointed);
     if (out.names !== null) {
       const text = out.names;
       try {
@@ -97,7 +107,7 @@ function webHost(store: Store): Host {
       void store.keepNames(text).catch(() => {});
     }
     for (const { reader, text } of out.keep) {
-      // Told only once kept, so shapes that couldn't be kept are handed over again later.
+      // Told only once kept, so learning that couldn't be kept is handed over again later.
       void store.keep(reader, text).then(
         () => engine.kept(reader, text),
         () => {},
@@ -130,12 +140,27 @@ function webHost(store: Store): Host {
     retry: () => void engine.retry(),
   });
 
-  void engine.start();
+  const downloads = new PriceDownloads({
+    fetch: fetchPrices,
+    load: () => store.priceFile(),
+    save: (text, etag) => store.keepPriceFile(text, etag),
+    read: (text) => engine.readPrices(text),
+    now: () => Date.now(),
+    wait: (ms, then) => void setTimeout(then, ms),
+    spread: () => Math.floor(Math.random() * (SPREAD_MS + 1)),
+    onStatus: (status) => {
+      for (const handler of priceHandlers) handler(status);
+    },
+  });
 
   let settings: Promise<Settings> = store.settings();
+  void settings.then((s) => engine.setPriceSettings(s.priceLabel, s.priceWorld));
+  // The copy of the prices kept goes to the engine once it runs.
+  void engine.start().then(() => downloads.start());
   const change = async (update: Partial<Settings>): Promise<Settings> => {
     const next = { ...(await settings), ...update };
     settings = Promise.resolve(next);
+    engine.setPriceSettings(next.priceLabel, next.priceWorld);
     await store.setSettings(next);
     return next;
   };
@@ -143,8 +168,6 @@ function webHost(store: Store): Host {
   const info: AppInfo = { version: __MESOVIBE_VERSION__, os: "web", eventSchema: SCHEMA_VERSION, features: WEB_FEATURES };
   const startup: Startup = { on: false, problem: APP_ONLY };
   const updates: UpdateStatus = { state: "off", current: info.version, version: null, error: null, checkedAtMs: null };
-  // Prices come to the browser in a later change; until then the tab has none to show.
-  const prices: PriceStatus = { downloading: false, failed: false, updated: null, checkedAtMs: null };
 
   return {
     appInfo: () => Promise.resolve(info),
@@ -172,19 +195,24 @@ function webHost(store: Store): Host {
     onUpdateStatus: () => Promise.resolve(),
     checkForUpdates: appOnly,
     installUpdate: appOnly,
-    priceStatus: () => Promise.resolve(prices),
-    onPriceStatus: () => Promise.resolve(),
-    priceSearch: () => Promise.resolve({ rows: [], total: 0 }),
-    priceItem: () => Promise.resolve(null),
-    priceRows: () => Promise.resolve([]),
-    priceMovers: () => Promise.resolve({ up: [], down: [] }),
-    priceRecent: () => Promise.resolve([]),
-    setPriceRecent: () => Promise.resolve(),
+    priceStatus: () => Promise.resolve(downloads.status),
+    onPriceStatus: (handler) => Promise.resolve(priceHandlers.push(handler)),
+    // Answered by the engine; with none running (it's restarting), as with no prices yet.
+    priceSearch: async (query, world) => ((await engine.ask({ kind: "search", query, world })) as PriceSearch | null) ?? { rows: [], total: 0 },
+    priceItem: async (id, world) => ((await engine.ask({ kind: "item", id, world })) as PriceDetail | null) ?? null,
+    priceRows: async (ids, world) => ((await engine.ask({ kind: "rows", ids, world })) as PriceRow[] | null) ?? [],
+    priceMovers: async (world) => ((await engine.ask({ kind: "movers", world })) as PriceMovers | null) ?? { up: [], down: [] },
+    priceRecent: () => store.priceRecent(),
+    setPriceRecent: (ids) => store.setPriceRecent(ids),
     setPriceWorld: (world) => change({ priceWorld: world }),
     setPriceLabel: (on) => change({ priceLabel: on }),
-    onPricePointed: () => Promise.resolve(),
-    teachTooltipName: () => Promise.resolve(),
-    openPricePage: appOnly,
+    onPricePointed: (handler) => Promise.resolve(pointedHandlers.push(handler)),
+    teachTooltipName: (token, name) => Promise.resolve(engine.teach(token, name)),
+    openPricePage: async (id, world) => {
+      const url = (await engine.ask({ kind: "page", id, world })) as string | null;
+      if (url === null) throw new Error("Cozy Markets has no page for this item.");
+      window.open(url, "_blank", "noopener,noreferrer");
+    },
     share: { onHelp: (handler) => sharing.onHelp(handler) },
   };
 }

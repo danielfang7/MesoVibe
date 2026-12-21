@@ -23,7 +23,7 @@
 //! game, reads no game memory or files, and touches no network traffic (see Fair play in
 //! README.md).
 
-use std::sync::{Mutex, Once};
+use std::sync::{Arc, Mutex, Once};
 
 use mesovibe_engine::capture::{Backend, CaptureError, GameWindow, Grab};
 use mesovibe_engine::frame::Frame;
@@ -31,7 +31,9 @@ use mesovibe_engine::locate::{self, Area};
 use mesovibe_engine::runner::Tick;
 use mesovibe_engine::unstretch;
 use mesovibe_host::chat::ChatLog;
+use mesovibe_host::label::{Decision, Learned, TooltipFollower, TooltipKnowledge};
 use mesovibe_host::names::{NamePictures, Saved};
+use mesovibe_host::prices::{self, Prices, World};
 use mesovibe_host::{HostCore, Kept, Shapes};
 use serde_json::{Value, json};
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -388,12 +390,23 @@ static PANICKED: Mutex<Option<String>> = Mutex::new(None);
 static HOOK: Once = Once::new();
 
 /// The engine as the page's worker drives it, with what the app's engine loop keeps around it: the
-/// chat log, and the map name pictures kept for Past sessions.
+/// chat log, the map name pictures kept for Past sessions, and the Free Market prices with the item
+/// tooltip reader that says which item the player points at.
 #[wasm_bindgen]
 pub struct Engine {
     host: HostCore<Share>,
     chat: ChatLog,
     names: NamePictures,
+    /// The item tooltip reader, while the player wants the item they point at in Prices.
+    tooltips: TooltipFollower,
+    /// What the tooltip reader learned in earlier sessions, read when it starts.
+    tooltip_kept: TooltipKnowledge,
+    /// The price file, once the page has handed one over.
+    prices: Option<Arc<Prices>>,
+    /// "Show the item I point at in Prices", the setting the app calls "Prices next to item
+    /// tooltips": it turns the tooltip reader on.
+    price_label: bool,
+    world: World,
 }
 
 impl Default for Engine {
@@ -406,22 +419,17 @@ impl Default for Engine {
 impl Engine {
     #[wasm_bindgen(constructor)]
     pub fn new() -> Engine {
-        // Once, and keeping the usual hook after it: tests and native callers still see the panic.
-        HOOK.call_once(|| {
-            let usual = std::panic::take_hook();
-            std::panic::set_hook(Box::new(move |info| {
-                if let Ok(mut message) = PANICKED.lock() {
-                    *message = Some(info.to_string());
-                }
-                usual(info);
-            }));
-        });
-        Engine::starting(&Kept::default(), NamePictures::default())
+        Engine::starting(
+            &Kept::default(),
+            NamePictures::default(),
+            TooltipKnowledge::default(),
+        )
     }
 
     /// An engine whose readers start from the shapes kept in earlier sessions, with the map name
-    /// pictures kept: `kept` is JSON, `{"expBar": text, "mesos": text, "names": text}`, each the
-    /// text this engine handed over to keep (`host.keep`, `host.names`), or null.
+    /// pictures kept: `kept` is JSON, `{"expBar", "mesos", "tooltipFont", "tooltipDismissed",
+    /// "names"}`, each the text this engine handed over to keep (`host.keep`, `host.names`), or
+    /// null.
     pub fn restored(kept: &str) -> Engine {
         let kept: Value = serde_json::from_str(kept).unwrap_or_default();
         let text = |key: &str| kept[key].as_str().map(str::to_string);
@@ -433,7 +441,75 @@ impl Engine {
             exp_bar: text("expBar"),
             mesos: text("mesos"),
         };
-        Engine::starting(&shapes, names)
+        let tooltips = TooltipKnowledge {
+            font: text("tooltipFont"),
+            dismissed: text("tooltipDismissed"),
+        };
+        Engine::starting(&shapes, names, tooltips)
+    }
+
+    /// The price file the page downloaded, kept for the Prices tab's answers and the tooltip
+    /// reader. As JSON: `{"updated": {"windia", "zenith"}}`, when Cozy last updated each world's
+    /// prices, or `{"error": text}` for a file this build can't read, when the one handed over
+    /// before stays in use.
+    pub fn set_prices(&mut self, bytes: &[u8]) -> String {
+        match prices::parse(bytes) {
+            Ok(file) => {
+                let updated = json!({
+                    "windia": file.updated_at(World::Windia),
+                    "zenith": file.updated_at(World::Zenith),
+                });
+                self.prices = Some(Arc::new(file));
+                json!({ "updated": updated }).to_string()
+            }
+            Err(error) => json!({ "error": error }).to_string(),
+        }
+    }
+
+    /// The player's price settings: `label` turns the tooltip reader on for the item they point
+    /// at, `world` (`"windia"` or `"zenith"`) is whose prices it's told.
+    pub fn set_price_settings(&mut self, label: bool, world: &str) {
+        self.price_label = label;
+        self.world = world_of(world);
+    }
+
+    /// "Find an item": the game's items whose names fit `query`, best first, with their prices in
+    /// `world`, as JSON.
+    pub fn price_search(&self, query: &str, world: &str) -> String {
+        to_json(&prices::search(
+            self.prices.as_deref(),
+            world_of(world),
+            query,
+        ))
+    }
+
+    /// Rows for these items, in this order, as JSON.
+    pub fn price_rows(&self, ids: Vec<u32>, world: &str) -> String {
+        to_json(&prices::rows(self.prices.as_deref(), world_of(world), &ids))
+    }
+
+    /// Biggest moves this week in `world`, as JSON.
+    pub fn price_movers(&self, world: &str) -> String {
+        to_json(&prices::movers(self.prices.as_deref(), world_of(world)))
+    }
+
+    /// One item's detail in `world`, as JSON; null when the game has no such item.
+    pub fn price_item(&self, id: u32, world: &str) -> String {
+        to_json(&prices::detail(self.prices.as_deref(), world_of(world), id))
+    }
+
+    /// The item's page on Cozy Markets, or with no item Cozy's front page; none when Cozy has no
+    /// page for it.
+    pub fn price_page(&self, id: Option<u32>, world: &str) -> Option<String> {
+        prices::page(self.prices.as_deref(), world_of(world), id)
+    }
+
+    /// The player's answer to "Which item is this?" for the name being learned with `token`: the
+    /// item's name, or none for "None of these".
+    pub fn teach_tooltip(&mut self, token: f64, choice: Option<String>) {
+        let runner = self.host.runner_mut();
+        self.tooltips
+            .teach(runner, token.max(0.0) as u64, choice.as_deref());
     }
 
     /// A new share began: another game window.
@@ -546,9 +622,10 @@ impl Engine {
     /// One tick at `now_ms` on the page's steady clock (`performance.now()`), as JSON: the capture
     /// state, the window, the game area found, the EXP bar and the events.
     pub fn tick(&mut self, now_ms: f64, at_ms: f64) -> String {
-        let out = self.host.tick(now_ms.max(0.0) as u64);
+        let now_ms = now_ms.max(0.0) as u64;
+        let out = self.host.tick(now_ms);
         let at_ms = at_ms.max(0.0) as u64;
-        let host = self.host_out(&out.tick, &out.keep, at_ms);
+        let host = self.host_out(&out.tick, &out.keep, at_ms, now_ms);
         let share = self.host.runner_mut().backend_mut();
         let area = share.area();
         let mut report = report(&out.tick, area, area.map(|a| !share.blurred(a)));
@@ -557,11 +634,20 @@ impl Engine {
     }
 
     /// A reader's shapes were kept (`host.keep`): they aren't offered again until they change.
-    /// `reader` is `"expBar"` or `"mesos"`, `text` what was kept, or null for none.
+    /// `reader` is `"expBar"`, `"mesos"`, `"tooltipFont"` or `"tooltipDismissed"`, `text` what was
+    /// kept, or null for none.
     pub fn kept(&mut self, reader: &str, text: Option<String>) {
         let shapes = match reader {
             "expBar" => Shapes::ExpBar,
             "mesos" => Shapes::Mesos,
+            "tooltipFont" => {
+                self.tooltip_kept.font = text.clone();
+                return self.tooltips.kept(Learned::Font, text);
+            }
+            "tooltipDismissed" => {
+                self.tooltip_kept.dismissed = text.clone();
+                return self.tooltips.kept(Learned::Dismissed, text);
+            }
             _ => return,
         };
         self.host.kept(shapes, text);
@@ -579,21 +665,60 @@ impl Engine {
 }
 
 impl Engine {
-    fn starting(kept: &Kept, names: NamePictures) -> Engine {
+    fn starting(kept: &Kept, names: NamePictures, tooltips: TooltipKnowledge) -> Engine {
+        // Once, and keeping the usual hook after it: tests and native callers still see the panic.
+        HOOK.call_once(|| {
+            let usual = std::panic::take_hook();
+            std::panic::set_hook(Box::new(move |info| {
+                if let Ok(mut message) = PANICKED.lock() {
+                    *message = Some(info.to_string());
+                }
+                usual(info);
+            }));
+        });
         Engine {
             host: HostCore::new(Share::default(), kept),
             chat: ChatLog::default(),
             names,
+            tooltips: TooltipFollower::default(),
+            tooltip_kept: tooltips,
+            prices: None,
+            price_label: true,
+            world: World::Windia,
         }
     }
 
     /// What the app's engine loop does with a tick, for the page to do the same: the status for
     /// the panel, the game events stamped with `at_ms`, the new chat lines, the map name pictures
     /// to save when a map settled (`names`, the whole text to keep), and the readers' shapes to
-    /// keep (`keep`, then [`Engine::kept`]). A browser has no Full Screen to dock to and no price
-    /// label beside the game.
-    fn host_out(&mut self, tick: &Tick, keep: &[(Shapes, Option<String>)], at_ms: u64) -> Value {
-        let status = self.host.status(tick, false, None, at_ms);
+    /// keep (`keep`, then [`Engine::kept`]), with the item the player points at for the Prices tab
+    /// (`pointed`, when it changed). A browser has no Full Screen to dock to and no price label
+    /// over the game.
+    fn host_out(
+        &mut self,
+        tick: &Tick,
+        keep: &[(Shapes, Option<String>)],
+        at_ms: u64,
+        now_ms: u64,
+    ) -> Value {
+        let status = self.host.status(tick, false, self.tooltips.state(), at_ms);
+        let kept = self.tooltip_kept.clone();
+        let (decision, pointed) = self.tooltips.follow(
+            self.host.runner_mut(),
+            tick,
+            self.price_label,
+            || kept,
+            self.prices.as_ref(),
+            self.world,
+            at_ms,
+            now_ms,
+        );
+        // Where the app shows the label over the game, a priced name read is just as far past
+        // learning the game's letters.
+        if let Decision::Show { view, .. } = &decision {
+            self.tooltips.shown(view.is_some());
+        }
+        let learned = self.tooltips.to_keep(self.host.runner_mut());
         let events: Vec<Value> = tick
             .events
             .iter()
@@ -612,24 +737,42 @@ impl Engine {
                 .and_then(|saved| String::from_utf8(saved).ok()),
             _ => None,
         };
-        let keep: Vec<Value> = keep
-            .iter()
-            .map(|(shapes, text)| {
-                let reader = match shapes {
-                    Shapes::ExpBar => "expBar",
-                    Shapes::Mesos => "mesos",
-                };
-                json!({"reader": reader, "text": text})
-            })
-            .collect();
+        let shapes = keep.iter().map(|(shapes, text)| {
+            let reader = match shapes {
+                Shapes::ExpBar => "expBar",
+                Shapes::Mesos => "mesos",
+            };
+            json!({"reader": reader, "text": text})
+        });
+        let learned = learned.into_iter().map(|(learned, text)| {
+            let reader = match learned {
+                Learned::Font => "tooltipFont",
+                Learned::Dismissed => "tooltipDismissed",
+            };
+            json!({"reader": reader, "text": text})
+        });
+        let keep: Vec<Value> = shapes.chain(learned).collect();
         json!({
             "status": status,
             "events": events,
             "chat": chat,
             "names": names,
             "keep": keep,
+            "pointed": pointed,
         })
     }
+}
+
+/// The world named `"windia"` or `"zenith"`; Cozy's default for anything else.
+fn world_of(name: &str) -> World {
+    match name {
+        "zenith" => World::Zenith,
+        _ => World::Windia,
+    }
+}
+
+fn to_json(value: &impl serde::Serialize) -> String {
+    serde_json::to_string(value).unwrap_or_else(|_| "null".into())
 }
 
 /// How to convert video in `color_space`, `VideoFrame.colorSpace.toJSON()` as JSON, when the

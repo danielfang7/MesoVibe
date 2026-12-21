@@ -7,8 +7,8 @@
 // reading until the player presses Retry ([`Recovery`]). A fresh worker needs the share's frames
 // again, and a stream of frames can be handed to one worker only, so each worker gets its own.
 
-import type { ChatLine } from "../ipc.js";
-import type { FromEngine, HostOut, Kept, Reader, ToEngine } from "./engine-messages.js";
+import type { ChatLine, World } from "../ipc.js";
+import type { FileAnswer, FromEngine, HostOut, Kept, PriceAsk, Reader, ToEngine } from "./engine-messages.js";
 
 /** Errors within [`WINDOW_MS`] that stop reading. */
 export const MAX_ERRORS = 3;
@@ -73,6 +73,12 @@ export class EngineClient {
   private readonly recovery = new Recovery();
   private stopped = false;
   private readonly waiting: ((lines: ChatLine[]) => void)[] = [];
+  /** Price questions waiting for their answers, by id. */
+  private readonly asked = new Map<number, (answer: unknown) => void>();
+  private askId = 0;
+  /** The price file the engine read, and the price settings, handed again to each fresh worker. */
+  private prices: string | null = null;
+  private priceSettings: { label: boolean; world: World } | null = null;
 
   private readonly options: EngineOptions;
 
@@ -87,7 +93,38 @@ export class EngineClient {
     this.worker = worker;
     worker.onmessage = (event) => this.heard(worker, event.data);
     worker.postMessage({ type: "start", kept });
+    if (this.prices !== null) worker.postMessage({ type: "ask", id: ++this.askId, ask: { kind: "file", text: this.prices } });
+    if (this.priceSettings !== null) worker.postMessage({ type: "priceSettings", ...this.priceSettings });
     if (this.share !== null) this.handOver(this.share);
+  }
+
+  /** A price question for the engine; null while no engine runs, or when it failed before answering. */
+  ask(ask: PriceAsk): Promise<unknown> {
+    const worker = this.worker;
+    if (worker === null) return Promise.resolve(null);
+    const id = ++this.askId;
+    return new Promise((resolve) => {
+      this.asked.set(id, resolve);
+      worker.postMessage({ type: "ask", id, ask });
+    });
+  }
+
+  /** A downloaded price file for the engine to read. Kept for fresh workers once it's read. */
+  async readPrices(text: string): Promise<FileAnswer | null> {
+    const answer = (await this.ask({ kind: "file", text })) as FileAnswer | null;
+    if (answer !== null && "updated" in answer) this.prices = text;
+    return answer;
+  }
+
+  /** The player's price settings: the tooltip reader is on while `label` is. */
+  setPriceSettings(label: boolean, world: World): void {
+    this.priceSettings = { label, world };
+    this.worker?.postMessage({ type: "priceSettings", label, world });
+  }
+
+  /** The player's answer to "Which item is this?". */
+  teach(token: number, choice: string | null): void {
+    this.worker?.postMessage({ type: "teach", token, choice });
   }
 
   /** A share began: its frames go to the engine. */
@@ -154,6 +191,10 @@ export class EngineClient {
       case "history":
         for (const resolve of this.waiting.splice(0)) resolve(data.lines);
         break;
+      case "answer":
+        this.asked.get(data.id)?.(data.answer);
+        this.asked.delete(data.id);
+        break;
       case "ended":
         // The end of a share this one replaced can arrive after it was handed over.
         if (data.id === this.shareId && this.share !== null) {
@@ -176,6 +217,8 @@ export class EngineClient {
     this.feed?.stop();
     this.feed = null;
     for (const resolve of this.waiting.splice(0)) resolve([]);
+    for (const resolve of this.asked.values()) resolve(null);
+    this.asked.clear();
     if (this.recovery.failed(this.options.now()) === "restart") {
       void this.start();
       return;
