@@ -361,9 +361,9 @@ export interface Ledger {
   ob: number | null;
   /** Trusted totals read this session. */
   n: number;
-  /** Mesos picked up: rises between readings outside a shop, with no pause between them. */
+  /** Mesos picked up: rises read outside a shop's window. */
   pu: number;
-  /** Mesos shops paid: rises read in a shop, or across a pause. */
+  /** Mesos shops paid: rises read in a shop's window. */
   so: number;
   /** Mesos spent: every fall. */
   sp: number;
@@ -397,8 +397,9 @@ export interface SinceReading {
    */
   map: string | null | undefined;
   /**
-   * The session was paused since the last reading. A rise then is what a shop paid, never mesos
-   * picked up. Time in a town isn't away: a potion run passes through one.
+   * The session was paused since the last reading, so the stretch gives no map a mesos/hr. A rise
+   * is still mesos picked up: only what a shop's window shows is a sale, and a pause can come
+   * after a long grind whose pickups no total has read yet.
    */
   away: boolean;
 }
@@ -461,8 +462,8 @@ export function leftStorage(loot: LootFields): void {
 /**
  * Counts a trusted meso total read during the session. The first one of a segment only sets the
  * balance. After that a fall is spent; a rise read in a shop is what the shop paid; any other rise
- * is held when it's too big to be farming, else it's what a shop paid when a pause came between,
- * or mesos picked up, which go to the one grinding map played since the last reading.
+ * is held when it's too big to be farming, else it's mesos picked up, which go to the one grinding
+ * map played since the last reading when no pause came between.
  */
 export function addReading(loot: LootFields, total: number, source: MesoSource, atMs: number, since: SinceReading): LedgerChange {
   const ledger = (loot.lg ??= newLedger());
@@ -490,9 +491,6 @@ export function addReading(loot: LootFields, total: number, source: MesoSource, 
   } else if (tooBig(ledger, delta, atMs)) {
     ledger.ho.push([delta, atMs]);
     change = { kind: "held", amount: delta };
-  } else if (since.away) {
-    ledger.so += delta;
-    change = { kind: "sold", amount: delta };
   } else {
     ledger.pu += delta;
     change = { kind: "picked", amount: delta };
@@ -553,10 +551,11 @@ export function stopCloseOut(loot: LootFields): void {
 /**
  * Counts a trusted total read during the close-out. Selling takes several readings (the shop's
  * total before the first sale, then a rise per sale), so every total until the close-out ends
- * counts, not only the first. The time since End wasn't play: a rise is what a shop paid (held
- * when it's too big for farming and not read in a shop), a fall is spent, and Profit/hr's clock
- * doesn't move. The first total of a session that read none only sets the balance. Null when no
- * close-out is open, or its time has run out (which ends it).
+ * counts, not only the first. The time since End wasn't play: a rise read in a shop is what it
+ * paid; any other rise is held when it's too big for farming, else it's mesos picked up before End
+ * that no total had read yet (the inventory checked on the way to sell). A fall is spent, and
+ * Profit/hr's clock doesn't move. The first total of a session that read none only sets the
+ * balance. Null when no close-out is open, or its time has run out (which ends it).
  */
 export function closeOut(loot: LootFields, total: number, source: MesoSource, atMs: number): LedgerChange | null {
   const ledger = loot.lg;
@@ -580,13 +579,16 @@ export function closeOut(loot: LootFields, total: number, source: MesoSource, at
     change = { kind: "spent", amount: -delta };
   } else if (delta === 0) {
     change = { kind: "same" };
-  } else if (source !== "shop" && tooBig(ledger, delta, atMs)) {
-    ledger.ho.push([delta, atMs]);
-    change = { kind: "held", amount: delta };
-  } else {
+  } else if (source === "shop") {
     ledger.so += delta;
     ledger.cs = (ledger.cs ?? 0) + delta;
     change = { kind: "sold", amount: delta };
+  } else if (tooBig(ledger, delta, atMs)) {
+    ledger.ho.push([delta, atMs]);
+    change = { kind: "held", amount: delta };
+  } else {
+    ledger.pu += delta;
+    change = { kind: "picked", amount: delta };
   }
   rebase(ledger, total, atMs, ledger.bp, source);
   return change;

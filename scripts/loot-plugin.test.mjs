@@ -505,14 +505,14 @@ test("only the totals after a storage visit's first move the balance without cou
   const fields = {};
   loot.addReading(fields, 1_000_000, "inventory", T0, grinding(0));
   const town = (playMs) => ({ playMs, map: undefined, away: true });
-  assert.deepEqual(loot.addReading(fields, 1_000_500, "storage", T0 + 10 * MIN, town(10 * MIN)), { kind: "sold", amount: 500 });
+  assert.deepEqual(loot.addReading(fields, 1_000_500, "storage", T0 + 10 * MIN, town(10 * MIN)), { kind: "picked", amount: 500 });
   assert.deepEqual(loot.addReading(fields, 1_250_500, "storage", T0 + 11 * MIN, town(11 * MIN)), { kind: "moved", amount: 250_000 });
   assert.deepEqual(loot.addReading(fields, 1_200_500, "storage", T0 + 12 * MIN, town(12 * MIN)), { kind: "moved", amount: -50_000 });
   assert.deepEqual(loot.addReading(fields, 1_230_500, "inventory", T0 + 30 * MIN, grinding(30 * MIN)), { kind: "picked", amount: 30_000 });
   const ledger = ledgerOf(fields);
-  assert.deepEqual([ledger.pu, ledger.so, ledger.sp, ledger.ho.length], [30_000, 500, 0, 0]);
+  assert.deepEqual([ledger.pu, ledger.so, ledger.sp, ledger.ho.length], [30_500, 0, 0, 0]);
   // A storage total after another window's starts a new visit.
-  assert.deepEqual(loot.addReading(fields, 1_230_600, "storage", T0 + 40 * MIN, town(40 * MIN)), { kind: "sold", amount: 100 });
+  assert.deepEqual(loot.addReading(fields, 1_230_600, "storage", T0 + 40 * MIN, town(40 * MIN)), { kind: "picked", amount: 100 });
   assert.equal(loot.validLedger(JSON.parse(JSON.stringify(ledger))).ls, "storage", "where the last total came from is saved");
 });
 
@@ -545,7 +545,7 @@ test("storage moves count for nothing where the map name can't be read", () => {
 });
 
 // After grinding, storage opened again in the close-out counts what was picked up since. Fails if
-// it's taken for a transfer because the session's last total was read in storage.
+// it's taken for a transfer because the session's last total was read in storage, or for a sale.
 test("a storage total after End counts what was picked up since the last storage visit", () => {
   const plugin = play();
   plugin.send(total(1_000_000, plugin.now));
@@ -556,7 +556,8 @@ test("a storage total after End counts what was picked up since the last storage
   plugin.send({ type: "tick", atMs: t + 11_000 });
   plugin.send(total(1_040_000, t + 20_000, "storage"));
   plugin.send({ type: "tick", atMs: t + 30_000 });
-  assert.equal(last(plugin.sent, "save").data.history[0].lg.so, 30_000);
+  const ledger = last(plugin.sent, "save").data.history[0].lg;
+  assert.deepEqual([ledger.pu, ledger.so], [40_000, 0]);
 });
 
 // After End, storage moves during the close-out count for nothing, and a sale after them counts.
@@ -572,13 +573,14 @@ test("a storage withdrawal during the close-out counts for nothing", () => {
   assert.deepEqual([ledgerOf(fields).so, ledgerOf(fields).ho.length], [10_000, 0]);
 });
 
-// Without a shop reading, a rise across a pause is what a shop paid, not mesos picked up, so it
-// never raises a map's mesos/hr. Fails if it counts as picked up or goes to a map.
-test("a rise across a pause counts as sold", () => {
+// Only a shop's window shows a sale: a rise read in the inventory across a pause is mesos picked
+// up (before the pause, or after it while still paused), but the stretch gives no map a mesos/hr.
+// Fails if it counts as loot sold, or raises a map's rate.
+test("a rise across a pause counts as picked up, for no map", () => {
   const fields = {};
   loot.addReading(fields, 500_000, "inventory", T0, grinding(0));
-  assert.deepEqual(loot.addReading(fields, 540_000, "inventory", T0 + 40 * MIN, { playMs: 25 * MIN, map: "aaaa", away: true }), { kind: "sold", amount: 40_000 });
-  assert.equal(ledgerOf(fields).pu, 0);
+  assert.deepEqual(loot.addReading(fields, 540_000, "inventory", T0 + 40 * MIN, { playMs: 25 * MIN, map: "aaaa", away: true }), { kind: "picked", amount: 40_000 });
+  assert.deepEqual([ledgerOf(fields).pu, ledgerOf(fields).so], [40_000, 0]);
   assert.equal(fields.maps, undefined);
   assert.equal(ledgerOf(fields).pt, 25 * MIN, "the rate's clock leaves the pause out");
 });
@@ -666,10 +668,11 @@ test("a total from the five minutes before the first kill opens the session", ()
   assert.equal(stale.lg, undefined);
 });
 
-// After End, selling takes several readings, so every total in the next 30 minutes counts: in a
-// shop a rise is sold and a fall spent, elsewhere a rise is sold unless too big for farming. The
-// rate's clock doesn't move. Fails if the close-out ends at its first total, a total after it lands
-// in the old session, or a sale moves the clock.
+// After End, selling takes several readings, so every total in the close-out counts: in a shop a
+// rise is sold and a fall spent; elsewhere a rise is mesos picked up before End that no total had
+// read (the inventory checked on the way to sell), unless too big for farming. The rate's clock
+// doesn't move. Fails if the close-out ends at its first total, a total after it lands in the old
+// session, a sale moves the clock, or a rise outside a shop counts as sold.
 test("the close-out counts every total until its time runs out", () => {
   const ended = () => {
     const fields = {};
@@ -693,9 +696,10 @@ test("the close-out counts every total until its time runs out", () => {
   assert.equal(ledger.so, 50_000);
 
   const inventory = ended();
-  assert.deepEqual(loot.closeOut(inventory, 1_140_000, "inventory", T0 + 32 * MIN), { kind: "sold", amount: 40_000 });
+  assert.deepEqual(loot.closeOut(inventory, 1_140_000, "inventory", T0 + 32 * MIN), { kind: "picked", amount: 40_000 });
   assert.equal(loot.closeOut(inventory, 9_000_000, "inventory", T0 + 33 * MIN).kind, "held");
-  assert.equal(ledgerOf(inventory).cs, 40_000, "a held rise isn't a sale");
+  assert.deepEqual([ledgerOf(inventory).pu, ledgerOf(inventory).so, ledgerOf(inventory).pt], [140_000, 0, 30 * MIN]);
+  assert.equal(ledgerOf(inventory).cs, undefined, "nothing sold, so the strip still asks");
 
   const stopped = ended();
   loot.stopCloseOut(stopped);
@@ -1046,10 +1050,11 @@ test("an EXP jump starts a new ledger segment", () => {
   assert.equal(lootFigures(played.sent)["Mesos picked up"], "50,000");
 });
 
-// A rise across a pause is what a shop paid, never mesos picked up; a rise too big for farming is
-// held with Count it, and counting it can be undone. Fails if a pause's rise feeds a map's rate,
-// a held rise counts unasked, or Count it or its Undo don't reach Profit.
-test("a rise across a pause is sold, and Count it adds a held rise with Undo", () => {
+// Mesos picked up while paused and read in the inventory are picked up, not sold: only a shop's
+// window shows a sale. A rise too big for farming is held with Count it, and counting it can be
+// undone. Fails if a pause's rise counts as loot sold or feeds a map's rate, a held rise counts
+// unasked, or Count it or its Undo don't reach Profit.
+test("a rise across a pause is picked up, and Count it adds a held rise with Undo", () => {
   const played = play({ seconds: 120 });
   played.send(total(1_000_000, played.now));
   let t = grind(played, played.now, 300);
@@ -1057,7 +1062,8 @@ test("a rise across a pause is sold, and Count it adds a held rise with Undo", (
   played.send(total(1_040_000, t + 60_000));
   played.send(action("resume", t + 61_000));
   const ledger = last(played.sent, "save").data.current.lg;
-  assert.deepEqual([ledger.pu, ledger.so], [0, 40_000]);
+  assert.deepEqual([ledger.pu, ledger.so], [40_000, 0]);
+  assert.equal(lootFigures(played.sent)["Loot sold"], "—");
   assert.equal(last(played.sent, "save").data.current.maps[0].fm, undefined);
   t = grind(played, t + 61_000, 10);
   played.send(total(6_040_000, t));
