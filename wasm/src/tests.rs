@@ -21,6 +21,9 @@ struct Shared {
     /// Each doubled block's pixels a level above and below the game pixel's, as a browser shares a
     /// Retina window: video runs a pixel's color into its neighbors', so no block is one color.
     blurred: bool,
+    /// The game drawn a captured pixel right of and below the area's corner, as Wine can draw it
+    /// inside its Mac window: its blocks start at (1, 1), and its last column and row are cut.
+    off: bool,
     via: Via,
 }
 
@@ -33,6 +36,7 @@ impl Shared {
             hud: true,
             scale: 1,
             blurred: false,
+            off: false,
             via: Via::Bgra(Color::Pixels),
         }
     }
@@ -61,7 +65,26 @@ impl Shared {
                 doubled.extend_from_slice(&pixel);
             }
         }
-        (width * s, height * s, doubled)
+        let (width, height) = (width * s, height * s);
+        if self.off {
+            // The area's pixels moved one right and one down, its first column and row black.
+            let (left, top) = (self.border * s, self.title * s);
+            let (right, bottom) = (width - self.border * s, height - self.border * s);
+            for y in (top..bottom).rev() {
+                for x in (left..right).rev() {
+                    let to = ((y * width + x) * 4) as usize;
+                    let pixel = match x > left && y > top {
+                        true => {
+                            let from = (((y - 1) * width + x - 1) * 4) as usize;
+                            [doubled[from], doubled[from + 1], doubled[from + 2], 255]
+                        }
+                        false => [0, 0, 0, 255],
+                    };
+                    doubled[to..to + 4].copy_from_slice(&pixel);
+                }
+            }
+        }
+        (width, height, doubled)
     }
 
     /// One tick at `step`: the page asks what to copy, copies it from the window's picture into
@@ -449,6 +472,31 @@ fn a_retina_share_copied_as_planes_reads_exact_colors() {
     );
 }
 
+// Wine can draw the game a pixel off inside its Mac window, so the game's 2x2 blocks start one
+// pixel past the area's corner, off the video's own grid. The area is still found, each game
+// pixel averaged from its own block, and read, its colors as blurred: through video each block's
+// color is shared with its neighbors'. The picture is handed over exact here, as converted video,
+// since the test HUD's invented colors don't survive video's blur the way the game's do. Fails if
+// blocks are taken from the area's corner, which reads nothing, or if colors are called exact by
+// where the area is rather than where the game's blocks are.
+#[test]
+fn a_retina_share_drawn_a_pixel_off_reads_from_its_own_blocks() {
+    let mut engine = Engine::new();
+    engine.start_share();
+    let mut shared = Shared::new((1366, 768));
+    (shared.title, shared.border, shared.scale, shared.off) = (28, 0, 2, true);
+    shared.via = Via::Bgra(Color::Blocks);
+    let steps = GRIND.len() * 2;
+    let mut last = Value::Null;
+    for step in 0..steps {
+        last = shared.tick(&mut engine, step).0;
+        assert_eq!(last["error"], Value::Null, "tick {step}: {last}");
+    }
+    assert_eq!(last["area"], json!({"left": 0, "top": 56, "scale": 2}));
+    assert_eq!(last["exact_color"], false, "{last}");
+    assert_eq!(last["exp"]["confirmed"], true, "{last}");
+}
+
 // Windows shares the window as video at 1x, the game area at odd offsets under a one-pixel
 // border, so each 2x2 block of color spans parts of four game pixels. Strips copied as planes come
 // back exactly as the video holds them, and are read as blurred. Fails if an odd-placed strip's
@@ -497,21 +545,26 @@ fn a_share_at_1x_copied_as_planes_reads_as_blurred() {
 // Fails if a Retina picture at odd offsets, or a 1x one, is read as exact.
 #[test]
 fn colors_are_exact_only_where_game_pixels_cover_whole_blocks() {
-    let area = |left, top, scale| Area {
+    let area = |left, top, scale, blocks| Area {
         left,
         top,
         width: 1366,
         height: 768,
         scale,
+        blocks,
     };
     let mut share = Share::default();
     for (color, area, blurred) in [
-        (Color::Pixels, area(1, 31, 1), false),
-        (Color::Blended, area(0, 56, 2), true),
-        (Color::Blocks, area(0, 56, 2), false),
-        (Color::Blocks, area(1, 56, 2), true),
-        (Color::Blocks, area(0, 57, 2), true),
-        (Color::Blocks, area(0, 30, 1), true),
+        (Color::Pixels, area(1, 31, 1, (0, 0)), false),
+        (Color::Blended, area(0, 56, 2, (0, 0)), true),
+        (Color::Blocks, area(0, 56, 2, (0, 0)), false),
+        (Color::Blocks, area(1, 56, 2, (0, 0)), true),
+        (Color::Blocks, area(0, 57, 2, (0, 0)), true),
+        (Color::Blocks, area(0, 30, 1, (0, 0)), true),
+        // The game's blocks a pixel off the area's corner: off the video's grid, or back on it.
+        (Color::Blocks, area(0, 56, 2, (1, 1)), true),
+        (Color::Blocks, area(0, 56, 2, (0, 1)), true),
+        (Color::Blocks, area(1, 57, 2, (1, 1)), false),
     ] {
         share.color = color;
         assert_eq!(share.blurred(area), blurred, "{color:?} {area:?}");

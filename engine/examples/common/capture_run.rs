@@ -277,9 +277,15 @@ pub fn load(run: &Path, png_path: &Path) -> Result<Image, String> {
     }
     let blurred = browser && meta["blurred"].as_bool().unwrap_or(true);
     if browser && scale > 1 {
-        let averaged = Frame::bottom(cw, ch, ch - rows, cw as usize * 4, &bgra)
+        // The game's blocks start where their brightness says, which isn't always the area's
+        // corner: Wine can draw the game a pixel off. Their colors were exact only where they also
+        // fall on the video's own 2x2 grid, at even places in the shared picture.
+        let frame = Frame::bottom(cw, ch, ch - rows, cw as usize * 4, &bgra)
             .and_then(|f| f.with_scale(scale))
-            .and_then(|f| unstretch::average(&f))
+            .ok_or_else(|| format!("{}: not a whole number of blocks", png_path.display()))?;
+        let (ox, oy) = unstretch::block_offset_by_brightness(&frame).unwrap_or((0, 0));
+        let off_grid = (cx as u32 + ox) % 2 == 1 || (cy as u32 + oy) % 2 == 1;
+        let averaged = unstretch::average_from(&frame, (ox, oy))
             .ok_or_else(|| format!("{}: not a whole number of blocks", png_path.display()))?;
         return Ok(Image {
             width: cw / scale,
@@ -287,7 +293,7 @@ pub fn load(run: &Path, png_path: &Path) -> Result<Image, String> {
             first_row: averaged.frame().first_row(),
             scale: 1,
             bgra: averaged.into_bgra(),
-            blurred,
+            blurred: blurred || off_grid,
         });
     }
     Ok(Image {

@@ -12,9 +12,11 @@
 //! ([`letterbox`]).
 //!
 //! At a backing scale of 2 the HUD is looked for with each 2x2 block averaged into one pixel
-//! ([`unstretch::average`]), the way the browser then reads the area: a browser shares a window as
-//! video, which runs a pixel's color into its neighbors', so no block is one color and the app's
-//! exact Retina reading finds nothing.
+//! ([`unstretch::average_from`]), the way the browser then reads the area: a browser shares a
+//! window as video, which runs a pixel's color into its neighbors', so no block is one color and
+//! the app's exact Retina reading finds nothing. The blocks are found by brightness, which video
+//! keeps for each pixel ([`unstretch::block_offset_by_brightness`]): they don't always start at the
+//! area's corner, as Wine can draw the game a pixel off inside its window ([`Area::blocks`]).
 //!
 //! Nothing is found while the HUD isn't on screen: the login and character screens have none, so
 //! a caller keeps looking. Looking costs up to a few hundred small HUD checks when nothing is
@@ -46,6 +48,10 @@ pub struct Area {
     pub height: u32,
     /// Captured pixels per game pixel, each way.
     pub scale: u32,
+    /// Where the game's pixel blocks start inside the area, in captured pixels, each below the
+    /// scale: (0, 0) but when Wine draws the game a pixel off inside its Mac window. Always (0, 0)
+    /// at scale 1.
+    pub blocks: (u32, u32),
 }
 
 impl Area {
@@ -69,8 +75,8 @@ pub fn locate(window: &Frame) -> Option<Area> {
     for scale in SCALES {
         for area in candidates(window.width(), window.height(), scale) {
             match area.in_picture(window).and_then(|f| hud_row(&f)) {
-                Some(0) => return Some(area),
-                Some(_) => row_off = row_off.or(Some(area)),
+                Some((0, blocks)) => return Some(Area { blocks, ..area }),
+                Some((_, blocks)) => row_off = row_off.or(Some(Area { blocks, ..area })),
                 None => {}
             }
         }
@@ -79,11 +85,12 @@ pub fn locate(window: &Frame) -> Option<Area> {
 }
 
 /// Where the HUD shows in a game area's picture, as the browser reads the area: at a backing scale
-/// above 1, with each block of the rows the HUD takes up averaged into one pixel.
-fn hud_row(area: &Frame) -> Option<i32> {
+/// above 1, with each block of the rows the HUD takes up averaged into one pixel, from where the
+/// blocks start, which comes back with the row.
+fn hud_row(area: &Frame) -> Option<(i32, (u32, u32))> {
     let scale = area.scale();
     if scale < 2 {
-        return exp_bar::hud_row(area);
+        return shown(area).map(|row| (row, (0, 0)));
     }
     let (width, height) = (area.width() / scale, area.height() / scale);
     let rows = std::iter::once(area.source())
@@ -91,7 +98,17 @@ fn hud_row(area: &Frame) -> Option<i32> {
         .map(|source| exp_bar::rows_needed(height, source))
         .max()?;
     let strip = area.bottom_rows(unstretch::scaled_rows(rows, scale));
-    unstretch::average(&strip).and_then(|picture| exp_bar::hud_row(&picture.frame()))
+    let blocks = unstretch::block_offset_by_brightness(&strip).unwrap_or((0, 0));
+    unstretch::average_from(&strip, blocks)
+        .and_then(|picture| shown(&picture.frame()))
+        .map(|row| (row, blocks))
+}
+
+/// [`exp_bar::hud_row`], by the HUD's exact colors or else as a browser's blur leaves them: which
+/// one the picture has isn't known until the area is, since a game drawn a pixel off a Retina
+/// window shares its colors across game pixels, and one on the video's grid doesn't.
+fn shown(picture: &Frame) -> Option<i32> {
+    exp_bar::hud_row(picture).or_else(|| exp_bar::hud_row(&picture.with_blurred_color()))
 }
 
 /// The areas a `width` x `height` picture of a game window at `scale` could hold: each size the
@@ -133,6 +150,7 @@ fn candidates(width: u32, height: u32, scale: u32) -> impl Iterator<Item = Area>
             width: w,
             height: h,
             scale,
+            blocks: (0, 0),
         })
     })
 }
@@ -144,12 +162,14 @@ fn full_screen(window: &Frame) -> Option<Area> {
         let frame = window.with_scale(scale)?;
         let bar = letterbox::bottom_bar(&frame)?;
         let picture = letterbox::inside(&frame, bar)?;
-        hud_row(&picture).is_some().then_some(Area {
+        // The bars are whole game rows, so blocks found inside them start where the window's do.
+        hud_row(&picture).map(|(_, blocks)| Area {
             left: 0,
             top: 0,
             width: window.width() / scale,
             height: window.height() / scale,
             scale,
+            blocks,
         })
     })
 }
@@ -235,7 +255,8 @@ mod tests {
                     top: title,
                     width,
                     height,
-                    scale
+                    scale,
+                    blocks: (0, 0)
                 }),
                 "{width}x{height} at {scale}x, title {title}, borders {side}/{bottom}"
             );
@@ -264,7 +285,37 @@ mod tests {
                 top: 56,
                 width: 1366,
                 height: 768,
-                scale: 2
+                scale: 2,
+                blocks: (0, 0)
+            })
+        );
+    }
+
+    // Wine can also draw the game a captured pixel off inside its Retina window, so the game's
+    // 2x2 blocks start a pixel past the area's corner. The area is the window's still, with the
+    // blocks' start found by brightness. Fails if blocks are averaged from the area's corner, which
+    // mixes neighboring game pixels and hides the HUD.
+    #[test]
+    fn finds_a_retina_game_that_wine_drew_a_pixel_off() {
+        let hud = Hud::new();
+        let doubled_game = doubled(&game(&hud, 1366, 768), 2);
+        let (w, h) = (doubled_game.width, doubled_game.height);
+        let mut off = Canvas::new(w, h);
+        for y in 1..h {
+            for x in 1..w {
+                off.set(x, y, doubled_game.get(x - 1, y - 1));
+            }
+        }
+        let picture = window(&off, 56, 0, 0);
+        assert_eq!(
+            locate(&picture.frame()),
+            Some(Area {
+                left: 0,
+                top: 56,
+                width: 1366,
+                height: 768,
+                scale: 2,
+                blocks: (1, 1)
             })
         );
     }
@@ -295,7 +346,8 @@ mod tests {
                 top: 56,
                 width: 1366,
                 height: 768,
-                scale: 2
+                scale: 2,
+                blocks: (0, 0)
             })
         );
     }
@@ -330,7 +382,8 @@ mod tests {
                 top: 0,
                 width: 1512,
                 height: 982,
-                scale: 2
+                scale: 2,
+                blocks: (0, 0)
             })
         );
     }
