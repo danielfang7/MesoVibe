@@ -974,10 +974,10 @@ definePlugin({
       since = { maps: new Set(map === undefined ? [] : [map]), paused: false };
     };
     /**
-     * What the session did since its last meso total. A pause makes a rise what a shop paid, not
-     * mesos picked up. Time in a town doesn't: a potion run passes through one, and what a shop pays
-     * is read in its window. The stretch is one map's only when that map is a grinding one (the
-     * session gained EXP there), so a town never gets a mesos/hr.
+     * What the session did since its last meso total. Only what a shop's window shows is a sale, so
+     * neither a pause nor time in a town makes a rise one. The stretch is one map's only when that
+     * map is a grinding one (the session gained EXP there) and no pause came between, so a town
+     * never gets a mesos/hr.
      */
     const sinceReading = (): SinceReading => {
       const played = [...since.maps];
