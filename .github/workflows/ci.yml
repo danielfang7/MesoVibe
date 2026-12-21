@@ -60,12 +60,23 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm --filter @mesovibe/ui exec tsc -p web-test/tsconfig.json
+      # Players get the engine without the demo. The page is packed as a release carries it, and the
+      # packed file is what's checked and kept: a release attaches the copy CI built from its commit
+      # (scripts/release-manifest.mjs --web-from-ci).
       - name: Build the browser version
         run: |
+          node scripts/build-wasm.mjs
           pnpm build
           pnpm --filter @mesovibe/ui run build:web
+          node scripts/pack-web.mjs ui/dist-web target/web
       - name: Check the browser version in Chrome
-        run: node scripts/check-web-page.mjs ui/dist-web
+        run: node scripts/check-web-page.mjs target/web/mesovibe-web-*.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mesovibe-web
+          path: target/web/mesovibe-web-*.tar.gz
+          if-no-files-found: error
+          retention-days: 90
 
   node:
     name: Node (${{ matrix.os }})
