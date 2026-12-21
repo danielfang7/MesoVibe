@@ -952,8 +952,9 @@ function shell(initial: Settings): void {
     }
     booksEmpty.textContent = "";
     bookFoot.hidden = false;
-    const rows: HTMLElement[] = [row("Mesos picked up", ...gain(books.pickedUp)), row("Loot sold", ...gain(books.sold))];
-    if (books.counted > 0) rows.push(row("Big jumps counted", ...gain(books.counted)));
+    // The grind's own result first, mesos picked up less what potions cost, then what selling the
+    // loot added, which comes later, in town.
+    const rows: HTMLElement[] = [row("Mesos picked up", ...gain(books.pickedUp))];
     // Pot cost/hr is a lower bound only for maybe uses: it's over the time potions were counted.
     const atLeast = books.potionsAtLeast ? "+" : "";
     // The cost itself is also short of the session's when potions went uncounted for a while.
@@ -969,6 +970,8 @@ function shell(initial: Settings): void {
             short === null ? undefined : `At least ${formatDigits(books.potions)}: ${short}`,
           ),
     );
+    rows.push(row("Loot sold", ...gain(books.sold)));
+    if (books.counted > 0) rows.push(row("Big jumps counted", ...gain(books.counted)));
     // The net leaves the potions out, and says so, while their cost isn't known.
     const net = netCell(books, formatDigits);
     rows.push(h("div", { class: "book-total" }, h("dt", {}, net.label), h("dd", { class: net.tone, attrs: { title: net.title } }, net.text)));

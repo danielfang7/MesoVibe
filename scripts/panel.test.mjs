@@ -112,18 +112,16 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     assert.equal(await page.evaluate(row("Loot sold")), "—");
     // The net adds up the rows above it, and says when it leaves potions out.
     assert.match(await page.evaluate(`document.querySelector(".book-total").textContent`), /^Net (mesos|before potions)([+−][\d,]+|0)$/);
-    // Value: protects=the bookkeeping adds up on screen: picked up and sold (and any big jumps
-    // counted), less the potion expense, is the net, which says "Net before potions" exactly while
-    // the expense is "—"; fails_when=the panel signs a row wrong, leaves one out of the net, or
-    // labels the net after potions while their cost isn't known; why_new=the line above matches
-    // any signed net under either label; seam=none; no_claim=the tracker's own sum (loot-plugin.test,
-    // pots-plugin.test)
+    // The bookkeeping adds up on screen, in its order: mesos picked up less the potion expense,
+    // then loot sold (and any big jumps counted), is the net, which says "Net before potions"
+    // exactly while the expense is "—". Fails if a row is out of order or signed wrong, one is left
+    // out of the net, or the net is labeled after potions while their cost isn't known.
     // One read, so a meso total arriving between rows can't split the sum.
     const books = await page.evaluate(`[...document.querySelectorAll(".book-rows > div")].map((d) => [d.querySelector("dt").textContent, d.querySelector("dd").textContent])`);
     const amount = (text) => (text === "—" ? null : (text.startsWith("−") ? -1 : 1) * Number(text.replace(/\D/g, "")));
     const [netLabel, netText] = books.at(-1);
     const rows = Object.fromEntries(books.slice(0, -1));
-    assert.deepEqual(Object.keys(rows).filter((label) => label !== "Big jumps counted"), ["Mesos picked up", "Loot sold", "Potion expense"]);
+    assert.deepEqual(Object.keys(rows).filter((label) => label !== "Big jumps counted"), ["Mesos picked up", "Potion expense", "Loot sold"]);
     const sum = Object.values(rows).reduce((total, text) => total + (amount(text) ?? 0), 0);
     assert.equal(amount(netText), sum, `${netLabel} ${netText} adds up ${JSON.stringify(rows)}`);
     assert.equal(netLabel, rows["Potion expense"] === "—" ? "Net before potions" : "Net mesos");
