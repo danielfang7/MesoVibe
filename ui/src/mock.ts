@@ -10,7 +10,9 @@
 // map: level 41, mesos every few kills, a Meat or a Lemon from the quick slots when HP or MP runs
 // low, loot sold at a shop once, no deaths; it reaches 39%, the game picture's EXP, about 47
 // minutes in), `covered` (the bar read as its percent only, so the EXP to go is worked out from it,
-// with no kills; 30 seconds in, something covers the bar and nothing more is read), `updated` (an install set up before there was a choice of look: it shows Dark, and the
+// with no kills; 30 seconds in, something covers the bar and nothing more is read), `level` (a new
+// install late in a level: the bar shows only its percent and the level tiles aren't known, so the
+// strip asks for the level; 71 is taken, any other answer refused), `updated` (an install set up before there was a choice of look: it shows Dark, and the
 // strip's one-time "brighter look" line offers Light), and `lookfail` (a look that can't be saved). The panel and the mini-HUD start in the Light look, or in
 // Dark with `&look=dark`.
 // The mini-HUD page (hud.html) takes `grind`, `paused`, `learning`, `blocked`, `site` (the summary
@@ -204,6 +206,8 @@ export function mockHost(scenario: string): Host {
    * the HP or MP rise that goes with it.
    */
   const pots = { hp: 1_180, mp: 980, counts: [214, 188] as [number, number], slotsSent: false, due: [] as number[] };
+  /** The `level` scenario's answer: refused, or the level it took. */
+  let taughtLevel: "mismatch" | number | null = null;
   /** The `site` scenario sells its loot at a shop this long in, once. */
   const SALE_MS = 30 * 60_000;
   let sold = false;
@@ -230,6 +234,7 @@ export function mockHost(scenario: string): Host {
             ? ("learning" as const)
             : ("reading" as const),
       fullScreen: false,
+      askLevel: null,
     };
     if (!base.reading) return { ...base, state: "off", game: null, exp: null, unreadable: null, error: null, calibration: "learning" };
     const game = { width: 1366, height: 768, scale: 2 };
@@ -252,6 +257,17 @@ export function mockHost(scenario: string): Host {
     if (scenario === "checking") {
       const unconfirmed = { level: 42, exp: 230_640, expShown: true, pctHundredths: 6462, needed: NEEDED, confirmed: false };
       return { ...base, state: "capturing", game, exp: unconfirmed, unreadable: null, error: null, calibration: "provisional" };
+    }
+    // Late in a level the bar shows only the percent, and until the player gives the level, there's
+    // no EXP to work out from it.
+    if (scenario === "level") {
+      const pct = 7091;
+      const known = typeof taughtLevel === "number";
+      const bar = known
+        ? { level: taughtLevel as number, exp: Math.round((pct * NEEDED) / 10_000), expShown: false, pctHundredths: pct, needed: NEEDED, confirmed: true }
+        : { level: null, exp: null, expShown: false, pctHundredths: pct, needed: null, confirmed: true };
+      const askLevel = known ? null : taughtLevel === "mismatch" ? ("mismatch" as const) : ("ask" as const);
+      return { ...base, state: "capturing", game, exp: bar, unreadable: null, error: null, calibration: "confirmed", askLevel };
     }
     if (t < 4000) {
       return { ...base, state: "capturing", game, exp: null, unreadable: "learning", error: null, chat: "reading", calibration: "learning", hpMpState: "learning" };
@@ -283,7 +299,8 @@ export function mockHost(scenario: string): Host {
     const s = status();
     for (const handler of statusHandlers) handler(s);
     // `idle`: the bar is read, but nothing is killed yet.
-    if (s.exp === null || scenario === "idle" || scenario === "covered") return;
+    // `level`: nothing counts until the level is given.
+    if (s.exp === null || scenario === "idle" || scenario === "covered" || scenario === "level") return;
     if (scenario === "site") {
       const slot = (index: number) => {
         const icon = index === 0 ? "meat" : "lemon";
@@ -430,6 +447,12 @@ export function mockHost(scenario: string): Host {
       (window as unknown as { __mockPoint: (pointed: number[] | Pointed) => void }).__mockPoint = (pointed) =>
         handler(Array.isArray(pointed) ? { ids: pointed, stuck: null } : pointed);
     },
+    teachLevel: async (level) => {
+      // The panel tests read the answers sent from `window.__mockLevels`.
+      const w = window as unknown as { __mockLevels?: number[] };
+      (w.__mockLevels ??= []).push(level);
+      taughtLevel = level === 71 ? level : "mismatch";
+    },
     teachTooltipName: async (token, name) => {
       // The panel tests read the answers sent from `window.__mockTaught`.
       const w = window as unknown as { __mockTaught?: [number, string | null][] };
@@ -511,6 +534,7 @@ function darkStatus(started: number, game: Status["game"]): Status {
     reading: true,
     atMs: started + (Date.now() - started) * 20,
     stale: false,
+    askLevel: null,
     chat: "not_found",
     state: "capturing",
     game,
@@ -609,6 +633,7 @@ export function mockHudHost(scenario: string): HudHost {
       map: null,
       mesos: "reading" as const,
       slots: "reading" as const,
+      askLevel: null,
     };
     if (scenario === "dark") return darkStatus(started, base.game);
     if (scenario.startsWith("fullscreen")) return fullScreenStatus(started);

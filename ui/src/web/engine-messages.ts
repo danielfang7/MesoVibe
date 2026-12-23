@@ -67,6 +67,8 @@ export type ToEngine =
   | { type: "priceSettings"; label: boolean; world: World }
   /** The player's answer to "Which item is this?": the item's name, or null for "None of these". */
   | { type: "teach"; token: number; choice: string | null }
+  /** The level the player typed when the strip asked for it. */
+  | { type: "teachLevel"; level: number }
   /** The panel opened "What MesoVibe sees" (true) or left it. */
   | { type: "watch"; on: boolean };
 

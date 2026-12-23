@@ -17,6 +17,7 @@ const capturing = (over = {}) => ({
   error: null,
   chat: null,
   calibration: "confirmed",
+  askLevel: null,
   stale: false,
   atMs: 0,
   ...over,
@@ -46,6 +47,8 @@ test("the band says what's wrong first, then a pause, then learning or waiting, 
   // Still learning is live, so a pause outranks it.
   assert.deepEqual(view(capturing({ unreadable: "learning" }), grind({ paused: true })).band.text, "Paused");
   assert.deepEqual(view(capturing({ unreadable: "learning" }), null).band, { text: "Learning your EXP bar…", tone: "live" });
+  // Nothing counts until the player gives the level the bar doesn't show, so it outranks a pause.
+  assert.deepEqual(view(capturing({ askLevel: "ask" }), grind({ paused: true })).band, { text: "Enter your level", tone: "warn" });
   assert.deepEqual(view(capturing(), null).band, { text: "Earn more EXP to start", tone: "live" });
   assert.deepEqual(view(null, null).band.text, "Earn more EXP to start");
   // Value: protects=the card says Live only beside fresh figures; fails_when=the band stays live

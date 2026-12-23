@@ -50,7 +50,9 @@
 //! two whole percents of grinding. Until then the digits' shapes show the percent, unconfirmed,
 //! while no step of the climb goes against them; nothing else can check the percent alone. It
 //! reads the percent from then on, but the level and the EXP wait for the full field, at the next
-//! level.
+//! level, or for the player: after a couple of seconds the panel asks for the level
+//! ([`ExpBarReader::needs_level`]), and the answer teaches the tiles, checked against their shapes
+//! and later against the full field ([`ExpBarReader::teach_level`]).
 
 use super::digit_shapes;
 use super::exp_table;
@@ -498,7 +500,32 @@ pub struct ExpBarReader {
     checked: Vec<RowCheck>,
     /// Where the pixel blocks started in the last frame read at a backing scale.
     blocks: Option<(u32, u32)>,
+    /// Frames in a row whose bar showed only the percent, with the same level tiles and no level:
+    /// tiles whose digits aren't known, so only the player can say the level.
+    levelless: u32,
+    /// The level tiles' digits as they were before the player typed a level this session
+    /// ([`ExpBarReader::teach_level`]), kept until the full field shows a level the table names.
+    taught: Option<Atlas>,
+    /// Why the player's last answer wasn't taken, until they answer again or the level reads.
+    refused: Option<LevelRefused>,
 }
+
+/// Why the level the player typed wasn't taken. The tiles' digits are unchanged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LevelRefused {
+    /// No level tiles were seen on the HUD: covered, or the HUD not found yet.
+    NotSeen,
+    /// The tiles can't be that level: another number of digits, a tile whose shape is plainly
+    /// another digit, a level out of range, or digits against what the tiles learned before.
+    Mismatch,
+}
+
+/// Frames in a row the bar must show only the percent with no level before the player is asked
+/// for it: about two seconds at 4 Hz, so the game's cursor passing over the tiles doesn't ask.
+const ASK_LEVEL_AFTER: u32 = 8;
+
+/// The highest level a player can type.
+const MAX_LEVEL: u16 = 250;
 
 /// What confirmed readings of the full field said of the EXP table at one level this session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -633,6 +660,57 @@ impl ExpBarReader {
     /// Whether the HP and MP numbers' slash has been learned this session.
     pub fn knows_slash(&self) -> bool {
         self.slash.is_learned()
+    }
+
+    /// Whether only the player can say the level: the HUD shows only the percent, as it does past
+    /// a million EXP, and the level tiles' digits aren't known, so the level waits for the full
+    /// field at the next level-up. The EXP and its rate wait for the level.
+    pub fn needs_level(&self) -> bool {
+        self.levelless >= ASK_LEVEL_AFTER
+    }
+
+    /// Why the player's last answer to [`ExpBarReader::teach_level`] wasn't taken, while the level
+    /// is still needed.
+    pub fn level_refused(&self) -> Option<LevelRefused> {
+        self.refused.filter(|_| self.needs_level())
+    }
+
+    /// The player's answer while [`ExpBarReader::needs_level`]: teaches the level tiles in the last
+    /// frame read their digits, so the level reads from them, and from them on, as when the full
+    /// field taught them. Refused when the tiles can't be that level: the shapes the digit rules
+    /// name plainly ([`tile_could_be`]) catch most typing mistakes. A second answer replaces the
+    /// first. The full field checks it at the next level the table names, and drops it if it's
+    /// wrong.
+    pub fn teach_level(&mut self, level: u16) -> Result<(), LevelRefused> {
+        let result = self.learn_typed_level(level);
+        self.refused = result.err();
+        result
+    }
+
+    fn learn_typed_level(&mut self, level: u16) -> Result<(), LevelRefused> {
+        let tiles = self.last_tiles.as_ref().ok_or(LevelRefused::NotSeen)?;
+        let text = level.to_string();
+        let fits = (1..=MAX_LEVEL).contains(&level)
+            && tiles.len() == text.len()
+            && tiles
+                .iter()
+                .zip(text.chars())
+                .all(|(tile, digit)| tile_could_be(tile, digit));
+        if !fits {
+            return Err(LevelRefused::Mismatch);
+        }
+        let before = self
+            .taught
+            .clone()
+            .unwrap_or_else(|| self.level_digits.clone());
+        let mut atlas = before.clone();
+        atlas
+            .learn(tiles, &text)
+            .map_err(|_| LevelRefused::Mismatch)?;
+        self.level_digits = atlas;
+        self.taught = Some(before);
+        self.levelless = 0;
+        Ok(())
     }
 
     /// What the reader has confirmed, as text to keep on the player's device so the next session
@@ -1237,6 +1315,24 @@ impl ExpBarReader {
     fn follow_level(&mut self, frame: &Frame, layout: Layout, reading: &mut ExpReading) {
         let tiles = glyphs(frame, layout.rect(LEVEL_TEXT), level_ink(frame));
         let tiles_changed = self.last_tiles.is_some() && self.last_tiles != tiles;
+        // The player's level stands until the full field shows a level the table names and the
+        // tiles taught since can read: the same level proves it, another drops it, and the table's
+        // level teaches the tiles instead.
+        if let Some(before) = &self.taught
+            && reading.exp_shown
+            && reading.confirmed
+            && let Some(table) = reading
+                .exp
+                .and_then(|exp| table_level(exp, reading.pct_hundredths))
+            && let Some(tiles_say) = read_level(frame, layout, &self.level_digits)
+        {
+            if tiles_say != table {
+                self.level_digits = before.clone();
+                reading.level = Some(table);
+                reading.needed = table_needed(table, reading.exp, reading.pct_hundredths);
+            }
+            self.taught = None;
+        }
         if reading.confirmed && read_level(frame, layout, &self.level_digits).is_none() {
             let lesson = match self.last {
                 // A level-up: the bar fell and the tiles changed (at a death they don't).
@@ -1292,7 +1388,29 @@ impl ExpBarReader {
                 (false, _) => {}
             }
         }
+        self.levelless = match (reading.level, reading.exp_shown, &tiles) {
+            (None, false, Some(_)) if !tiles_changed => self.levelless + 1,
+            _ => 0,
+        };
+        if reading.level.is_some() {
+            self.refused = None;
+        }
         self.last_tiles = tiles;
+    }
+}
+
+/// Whether a level tile can show `digit`, by the digit its shape names ([`digit_shapes::guess`]).
+/// The tiles are another font than the EXP field's: the rules name its 3 as a 5 and its 4 as a 9,
+/// and its 8 hasn't been seen, so those pass for one another. A tile whose shape the rules don't
+/// name can show any digit.
+fn tile_could_be(tile: &Glyph, digit: char) -> bool {
+    match digit_shapes::guess(tile) {
+        None => true,
+        Some(shape) => {
+            shape == digit
+                || matches!((shape, digit), ('5', '3') | ('9', '4'))
+                || (digit == '8' && matches!(shape, '0' | '6' | '9'))
+        }
     }
 }
 
@@ -3381,6 +3499,120 @@ mod tests {
         assert_eq!(up.needed, Some(needed_59));
         assert!(reader.missing().exp.is_empty());
         assert!(!reader.missing().level.contains(&'9'));
+    }
+
+    /// A HUD whose EXP digits and level tiles the shape rules name, as the game's do, except that
+    /// the tiles' 3 and 4 are left as plain digits here.
+    fn plain_tiles() -> Hud {
+        Hud {
+            level_font: Font::plain(LEVEL_CHARS, &[]),
+            ..Hud::plain(&[])
+        }
+    }
+
+    /// A fresh reader after `frames` frames of the percent alone at level 58, climbing from
+    /// 1,007,166 EXP, and the EXP it got to.
+    fn percent_alone_at_58(hud: &Hud, frames: usize) -> (ExpBarReader, u64) {
+        let mut reader = ExpBarReader::new();
+        let mut exp = 1_007_166;
+        for i in 0..frames {
+            exp += [0, 270, 0, 310, 120, 0, 290][i % 7];
+            let _ = reader.observe(&hud.draw_pct(58, pct_of(exp, 1_087_536)).frame());
+        }
+        (reader, exp)
+    }
+
+    // A fresh reader late in a level never sees the full field, so only the player can say the
+    // level: it asks after a couple of seconds, and the answer reads the level from the tiles and
+    // the EXP from the percent at once. Fails if it never asks, asks again once answered, or the
+    // answer doesn't give the level, its EXP needed and an EXP that fits the bar.
+    #[test]
+    fn a_level_only_the_player_can_say_is_asked_for_once() {
+        let hud = plain_tiles();
+        let (reader, _) = percent_alone_at_58(&hud, ASK_LEVEL_AFTER as usize - 1);
+        assert!(!reader.needs_level(), "not on the first few frames");
+        let (mut reader, mut exp) = percent_alone_at_58(&hud, 300);
+        assert!(reader.needs_level());
+        assert_eq!(reader.level_refused(), None);
+        assert_eq!(reader.teach_level(58), Ok(()));
+        for i in 0..40 {
+            exp += [0, 270, 0, 310][i % 4];
+            let pct = pct_of(exp, 1_087_536);
+            let r = reader.observe(&hud.draw_pct(58, pct).frame()).unwrap();
+            assert_eq!(
+                (r.level, r.needed),
+                (Some(58), Some(1_087_536)),
+                "frame {i}"
+            );
+            let (lo, hi) = exp_range(pct, 1_087_536).unwrap();
+            assert!(r.exp.is_some_and(|e| (lo..=hi).contains(&e)), "{r:?}");
+            assert!(!reader.needs_level(), "frame {i}");
+        }
+        assert!(reader.calibration() == Calibration::Confirmed);
+        let kept = reader.knowledge().expect("confirmed digits are kept");
+        assert!(
+            kept.contains("\nlevel 5 ") && kept.contains("\nlevel 8 "),
+            "{kept}"
+        );
+    }
+
+    // A level the tiles can't show is refused and the tiles learn nothing: another number of
+    // digits, a tile plainly another digit, or no tiles seen. Fails if a typo is taken or a
+    // refusal lingers once the right level is given.
+    #[test]
+    fn a_level_the_tiles_cant_show_is_refused() {
+        assert_eq!(
+            ExpBarReader::new().teach_level(58),
+            Err(LevelRefused::NotSeen)
+        );
+        let hud = plain_tiles();
+        let (mut reader, _) = percent_alone_at_58(&hud, 300);
+        for typo in [85, 59, 18, 158, 5, 0, 251] {
+            assert_eq!(
+                reader.teach_level(typo),
+                Err(LevelRefused::Mismatch),
+                "{typo}"
+            );
+            assert_eq!(reader.level_refused(), Some(LevelRefused::Mismatch));
+        }
+        assert!(reader.missing().level.contains(&'5'), "nothing learned");
+        assert_eq!(reader.teach_level(58), Ok(()));
+        assert_eq!(reader.level_refused(), None);
+    }
+
+    // The rules read the game's tile 3 as a 5, so 38 passes for 58. The full field, shown again
+    // at the same level after a death, names 58 by the table: the answer is dropped and the tiles
+    // learn 58. Fails if the wrong level outlasts the full field.
+    #[test]
+    fn a_typed_level_the_full_field_disproves_is_dropped() {
+        let hud = plain_tiles();
+        let (mut reader, _) = percent_alone_at_58(&hud, 300);
+        assert_eq!(reader.teach_level(38), Ok(()), "the guard can't tell");
+        let pct = pct_of(1_050_000, 1_087_536);
+        let wrong = reader.observe(&hud.draw_pct(58, pct).frame()).unwrap();
+        assert_eq!(wrong.level, Some(38));
+        let after_death = pct_of(950_000, 1_087_536);
+        let r = reader
+            .observe(&hud.draw_values(58, 950_000, after_death).frame())
+            .unwrap();
+        assert_eq!(values(&r), (Some(58), 950_000, after_death));
+        let r = reader
+            .observe(&hud.draw_pct(58, pct_of(1_060_000, 1_087_536)).frame())
+            .unwrap();
+        assert_eq!((r.level, r.needed), (Some(58), Some(1_087_536)));
+        assert!(!reader.needs_level());
+    }
+
+    // Tiles that change from frame to frame (the cursor moving over them) never ask.
+    #[test]
+    fn changing_tiles_never_ask_for_the_level() {
+        let hud = plain_tiles();
+        let mut reader = ExpBarReader::new();
+        for i in 0..60 {
+            let tiles = if i % 2 == 0 { 58 } else { 57 };
+            let _ = reader.observe(&hud.draw_pct(tiles, 9_300 + i).frame());
+            assert!(!reader.needs_level(), "frame {i}");
+        }
     }
 
     /// The percent alone at level 58 as a recorded run climbed it, from 92.61% to 99.5%, and what

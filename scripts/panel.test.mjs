@@ -73,6 +73,37 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     page.close();
   });
 
+  // A bar showing only its percent, with the level tiles unknown, asks for the level in the strip:
+  // text that isn't a level is caught in the panel, a level the tiles can't show comes back
+  // refused, and the right one closes the question. Fails if the question is missing, typing is
+  // lost to the statuses arriving, or an answer isn't sent.
+  await t.test("a level the bar doesn't show is asked for in the strip", async () => {
+    const page = await browser.open(at("level"));
+    const status = `document.querySelector(".status-text")?.textContent`;
+    await page.until(`${status} === "Enter your level to start counting EXP."`, "the question");
+    await page.until(`document.querySelector('[data-key="level-input"]')`, "the level field");
+    assert.equal(await page.evaluate(`document.querySelector('label[for="level-input"]')?.textContent`), "Your level");
+    const save = (typed) => `(() => {
+      const input = document.querySelector('[data-key="level-input"]');
+      input.value = ${JSON.stringify(typed)};
+      document.querySelector('[data-key="level-ask"]').requestSubmit();
+    })()`;
+    await page.evaluate(save("seventy"));
+    assert.equal(await page.evaluate(textOf("level-error")), "Type your level as a number, like 71.");
+    assert.equal(await page.evaluate(`window.__mockLevels`), undefined, "nothing sent");
+    await page.evaluate(save("17"));
+    await page.until(`${textOf("level-error")} === "That doesn't match the level on your status bar. Check it and try again."`, "refused");
+    // Statuses keep arriving: the field and what's typed in it stay.
+    await page.evaluate(`document.querySelector('[data-key="level-input"]').value = "7"`);
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    assert.equal(await page.evaluate(`document.querySelector('[data-key="level-input"]').value`), "7");
+    await page.evaluate(save("71"));
+    await page.until(`document.querySelector('[data-key="level-ask"]') === null && ${status} !== "Enter your level to start counting EXP."`, "the question closed");
+    assert.deepEqual(await page.evaluate(`window.__mockLevels`), [17, 71]);
+    assert.deepEqual(page.errors, []);
+    page.close();
+  });
+
   // About also says how the last check went. Fails if the update line is missing, the click isn't
   // sent, a failure is hidden, or Check now does nothing.
   await t.test("a ready update is offered in the strip and installs only when clicked", async () => {

@@ -120,6 +120,7 @@ fn main() {
             set_price_world,
             set_price_label,
             teach_tooltip_name,
+            teach_level,
             open_price_page,
         ])
         .build(tauri::generate_context!());
@@ -308,6 +309,13 @@ fn teach_tooltip_name(token: u64, name: Option<String>, engine: State<'_, Engine
         token,
         choice: name,
     });
+}
+
+/// The level the player typed when the strip asked for it: the EXP bar shows only the percent
+/// and the level tiles' digits aren't known. Whether it was taken shows in the next status.
+#[tauri::command]
+fn teach_level(level: u16, engine: State<'_, Engine>) {
+    engine.send(Command::TeachLevel(level));
 }
 
 /// The "What MesoVibe sees" view opened or closed: thumbnails only flow while it's open.

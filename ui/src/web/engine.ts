@@ -129,6 +129,11 @@ export class EngineClient {
     this.worker?.postMessage({ type: "teach", token, choice });
   }
 
+  /** The level the player typed when the strip asked for it. */
+  teachLevel(level: number): void {
+    this.worker?.postMessage({ type: "teachLevel", level });
+  }
+
   /** The panel opened "What MesoVibe sees" (true) or left it: ticks bring its picture while it's open. */
   watch(on: boolean): void {
     this.watching = on;
