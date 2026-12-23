@@ -30,6 +30,8 @@ export function problem(status: Status | null, longDark: boolean, fullScreenUnre
   }
   // Kept through ticks that brought no new frame, which say nothing either way (dark.ts).
   if (fullScreenUnread) return { text: "Can't read Full Screen", tone: "warn", hint: "Try windowed or 1366×768" };
+  // Nothing counts until the player gives the level the bar doesn't show; the panel asks for it.
+  if (status.askLevel) return { text: "Enter your level", tone: "warn", hint: "In the MesoVibe panel" };
   if (longDark) return { text: "Can't see the EXP bar", tone: "warn" };
   switch (status.unreadable) {
     case "learning":

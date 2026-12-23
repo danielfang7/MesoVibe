@@ -515,6 +515,13 @@ impl Engine {
             .teach(runner, token.max(0.0) as u64, choice.as_deref());
     }
 
+    /// The level the player typed when the panel asked for it: the EXP bar shows only the
+    /// percent and the level tiles' digits aren't known. Whether it was taken shows in the next
+    /// tick's status.
+    pub fn teach_level(&mut self, level: u16) {
+        self.host.teach_level(level);
+    }
+
     /// A new share began: another game window.
     pub fn start_share(&mut self) {
         self.host.runner_mut().backend_mut().start();

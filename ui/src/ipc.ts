@@ -299,6 +299,12 @@ export interface Status {
   /** The chat box this tick, while capturing. */
   chat: "reading" | "not_found" | "scrolled_back" | "unsupported" | null;
   calibration: "learning" | "provisional" | "confirmed";
+  /**
+   * `ask` while the EXP bar shows only the percent and the level tiles aren't known yet, so the
+   * strip asks for the player's level; `not_seen` or `mismatch` while it asks again because the
+   * last answer wasn't taken.
+   */
+  askLevel: "ask" | "not_seen" | "mismatch" | null;
   stale: boolean;
   /** The HP and MP numbers this tick, when they were read. */
   hpMp: { hp: number; maxHp: number; mp: number; maxMp: number } | null;
@@ -369,6 +375,8 @@ export interface Host {
   onPricePointed(handler: (pointed: Pointed) => void): Promise<unknown>;
   /** The answer to "Which item is this?": the item's name, or `null` for "None of these". */
   teachTooltipName(token: number, name: string | null): Promise<void>;
+  /** The level the player typed when the strip asked for it; the next status says if it was taken. */
+  teachLevel(level: number): Promise<void>;
   /** Opens the item's page on Cozy Markets, or with no item Cozy's front page, in the browser. */
   openPricePage(id: number | null, world: World): Promise<void>;
   /** In a browser: sharing the game window, which the status strip asks for and explains. */
@@ -432,6 +440,7 @@ const tauri: Host = {
   setPriceLabel: (on) => invoke<Settings>("set_price_label", { on }),
   onPricePointed: (handler) => hear<Pointed>("prices://pointed", handler),
   teachTooltipName: (token, name) => invoke<void>("teach_tooltip_name", { token, name }),
+  teachLevel: (level) => invoke<void>("teach_level", { level }),
   openPricePage: (id, world) => invoke<void>("open_price_page", { id, world }),
 };
 

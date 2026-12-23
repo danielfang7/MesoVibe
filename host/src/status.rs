@@ -5,7 +5,7 @@ use mesovibe_engine::capture::{Backend, CaptureState};
 use mesovibe_engine::events::Event;
 use mesovibe_engine::hp_mp_health::HpMpState;
 use mesovibe_engine::recognizers::chat::ChatUnreadable;
-use mesovibe_engine::recognizers::exp_bar::{Calibration, Unreadable};
+use mesovibe_engine::recognizers::exp_bar::{Calibration, ExpBarReader, LevelRefused, Unreadable};
 use mesovibe_engine::recognizers::meso_total::MesoState;
 use mesovibe_engine::recognizers::quick_slots::QuickSlotState;
 use mesovibe_engine::runner::{Runner, Tick};
@@ -35,6 +35,10 @@ pub struct Status {
     pub chat: Option<&'static str>,
     /// `learning`, `provisional` or `confirmed`.
     pub calibration: &'static str,
+    /// `ask` while the EXP bar shows only the percent and the level tiles' digits aren't known,
+    /// so the panel asks the player for their level; `not_seen` or `mismatch` while it still asks
+    /// because the last answer wasn't taken. `None` otherwise.
+    pub ask_level: Option<&'static str>,
     /// This tick brought no new frame.
     pub stale: bool,
     /// The HP and MP numbers this tick, when they were read.
@@ -117,6 +121,7 @@ pub fn off_status(at_ms: u64) -> Status {
         error: None,
         chat: None,
         calibration: "learning",
+        ask_level: None,
         stale: false,
         hp_mp: None,
         hp_mp_state: HpMpState::Off,
@@ -183,6 +188,7 @@ pub fn status<B: Backend>(
             Calibration::Provisional => "provisional",
             Calibration::Confirmed => "confirmed",
         },
+        ask_level: ask_level(runner.exp_reader()),
         stale: tick.stale,
         hp_mp: match tick.hp_mp {
             Some(Ok(r)) => Some(HpMpReading {
@@ -206,6 +212,18 @@ pub fn status<B: Backend>(
         },
         at_ms,
     }
+}
+
+/// Whether the panel asks for the player's level, and why it asks again ([`Status::ask_level`]).
+fn ask_level(reader: &ExpBarReader) -> Option<&'static str> {
+    if !reader.needs_level() {
+        return None;
+    }
+    Some(match reader.level_refused() {
+        None => "ask",
+        Some(LevelRefused::NotSeen) => "not_seen",
+        Some(LevelRefused::Mismatch) => "mismatch",
+    })
 }
 
 /// A stable name for why the EXP bar wasn't read, for the panel.
@@ -337,6 +355,7 @@ mod tests {
                 "error": null,
                 "chat": "not_found",
                 "calibration": "learning",
+                "askLevel": null,
                 "stale": true,
                 "hpMp": {"hp": 900, "maxHp": 1200, "mp": 300, "maxMp": 450},
                 "hpMpState": "off",
@@ -454,6 +473,7 @@ mod tests {
                 "error": null,
                 "chat": null,
                 "calibration": "learning",
+                "askLevel": null,
                 "stale": false,
                 "hpMp": null,
                 "hpMpState": "off",

@@ -256,6 +256,12 @@ impl<B: Backend> Runner<B> {
         &self.exp
     }
 
+    /// The level the player typed while the HUD shows only the percent and the level tiles'
+    /// digits aren't known ([`ExpBarReader::teach_level`]).
+    pub fn teach_level(&mut self, level: u16) -> Result<(), exp_bar::LevelRefused> {
+        self.exp.teach_level(level)
+    }
+
     pub fn meso_reader(&self) -> &MesoReader {
         &self.meso
     }

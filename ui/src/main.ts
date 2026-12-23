@@ -252,6 +252,9 @@ function statusLine(panel: Panel): { text: string; tone: "live" | "idle" | "paus
     case "unsupported_scale":
       return { text: "MesoVibe can't read the game at this size yet. Try windowed, up to 1366×768.", tone: "warn" };
   }
+  // Past a million EXP the bar shows only the percent, so a new install can't tell the level until
+  // the next level-up, and nothing counts until then. The help row under the strip asks for it.
+  if (status.askLevel) return { text: "Enter your level to start counting EXP.", tone: "warn" };
   // On a new install the digits' shapes read the bar before any EXP gain, but the session counts a
   // reading only once the bar's own changes confirm it: a few gains, or late in a level a percent
   // or two. Say so, rather than "Reading game" with no level or rate showing.
@@ -397,6 +400,62 @@ function shell(initial: Settings): void {
   const noticeSlot = h("div", { class: "notice", attrs: { role: "status", "aria-live": "polite" } });
   const updateSlot = h("div", { class: "notice", attrs: { role: "status", "aria-live": "polite", "data-key": "strip-update" } });
   const closeOutSlot = h("div", { class: "notice", attrs: { role: "status", "aria-live": "polite", "data-key": "strip-close-out" } });
+  // The level question, built once so what the player types survives the statuses that arrive
+  // four times a second; only its error line changes with them.
+  const levelInput = h("input", {
+    class: "field level-input",
+    attrs: { id: "level-input", type: "text", inputmode: "numeric", autocomplete: "off", maxlength: "3", "aria-describedby": "level-error", "data-key": "level-input" },
+  }) as HTMLInputElement;
+  const levelError = h("p", { class: "level-error", attrs: { id: "level-error", role: "alert", "data-key": "level-error" } });
+  /** The player's own words for a level that isn't a number, until they save again. */
+  let levelTyped: string | null = null;
+  const levelForm = h(
+    "form",
+    {
+      class: "help-body level-ask",
+      attrs: { "data-key": "level-ask", novalidate: "" },
+      on: {
+        submit: (event: Event) => {
+          event.preventDefault();
+          const level = Number(levelInput.value.trim());
+          if (!/^\d{1,3}$/.test(levelInput.value.trim()) || level < 1 || level > 250) {
+            levelTyped = "Type your level as a number, like 71.";
+          } else {
+            levelTyped = null;
+            void host.teachLevel(level).catch(() => {});
+          }
+          paintLevelError(true);
+        },
+      },
+    },
+    h("p", {}, "Past a million EXP, the status bar in the game shows only the percent, so MesoVibe can't tell your level until you level up. Enter it once and MesoVibe learns it from there."),
+    h(
+      "div",
+      { class: "level-field" },
+      h("label", { class: "label", attrs: { for: "level-input" } }, "Your level"),
+      h(
+        "div",
+        { class: "level-row" },
+        levelInput,
+        h("button", { class: "button primary", attrs: { type: "submit", "data-key": "level-save" } }, "Save"),
+      ),
+    ),
+    levelError,
+  );
+  /** Why the last answer wasn't taken; `saved` clears it until the next status says. */
+  function paintLevelError(saved = false): void {
+    const why = panel.status?.askLevel;
+    levelError.textContent =
+      levelTyped ??
+      (saved
+        ? ""
+        : why === "mismatch"
+          ? "That doesn't match the level on your status bar. Check it and try again."
+          : why === "not_seen"
+            ? "MesoVibe can't see the level on your status bar. Move the mouse away from it and try again."
+            : "");
+    levelError.hidden = levelError.textContent === "";
+  }
   const lookSlot = h("div", { class: "notice", attrs: { role: "status", "aria-live": "polite", "data-key": "strip-look" } });
   const helpSlot = h("div", { class: "help" });
   const strip = h(
@@ -843,6 +902,7 @@ function shell(initial: Settings): void {
       panel.info?.os ?? null,
       can(panel, "privacySettings"),
       share === null ? null : [share.body, share.actions.map((action) => action.key)],
+      status?.state === "capturing" && Boolean(status.askLevel),
     ]);
     if (helpKey !== paintedHelp) {
       paintedHelp = helpKey;
@@ -887,11 +947,14 @@ function shell(initial: Settings): void {
                         ),
                       ),
                 )
-              : null,
+              : status?.state === "capturing" && Boolean(status.askLevel)
+                ? levelForm
+                : null,
       );
       // Start reading removes itself; keep the keyboard place in the strip, as End and Reset do.
       if (helpHadFocus && !helpSlot.contains(document.activeElement)) strip.focus({ preventScroll: true });
     }
+    paintLevelError();
 
     const summary = panel.summary;
     const stale = panel.lastReadAt !== null && (status?.atMs ?? Date.now()) - panel.lastReadAt > STALE_MS;

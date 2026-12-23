@@ -82,6 +82,14 @@ impl<B: Backend> HostCore<B> {
         self.blocked = None;
     }
 
+    /// The level the player typed when the panel asked for it ([`Status::ask_level`]). Whether
+    /// it was taken shows in the next tick's status: the question goes, or says why not.
+    ///
+    /// [`Status::ask_level`]: crate::status::Status::ask_level
+    pub fn teach_level(&mut self, level: u16) {
+        let _ = self.runner.teach_level(level);
+    }
+
     /// One tick at `now_ms` on a steady clock.
     pub fn tick(&mut self, now_ms: u64) -> TickOut {
         let tick = self.runner.tick(now_ms);

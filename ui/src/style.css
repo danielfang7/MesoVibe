@@ -701,6 +701,33 @@ dl {
   font-size: 13px;
 }
 
+/* The level the bar doesn't show: a short field with Save beside it. */
+.level-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.level-row {
+  display: flex;
+  gap: var(--space-sm);
+}
+
+.level-input {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+}
+
+.level-error {
+  padding: var(--space-xs) var(--space-sm);
+  background: var(--danger-tint);
+  border-radius: var(--radius-sm);
+}
+
+.level-error[hidden] {
+  display: none;
+}
+
 /* MARK: the Session overview: the map, the recent pace, the session's rate, then its bookkeeping. */
 
 .overview[hidden],

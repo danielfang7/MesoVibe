@@ -215,6 +215,7 @@ function webHost(store: Store): Host {
     setPriceLabel: (on) => change({ priceLabel: on }),
     onPricePointed: (handler) => Promise.resolve(pointedHandlers.push(handler)),
     teachTooltipName: (token, name) => Promise.resolve(engine.teach(token, name)),
+    teachLevel: (level) => Promise.resolve(engine.teachLevel(level)),
     openPricePage: async (id, world) => {
       const url = (await engine.ask({ kind: "page", id, world })) as string | null;
       if (url === null) throw new Error("Cozy Markets has no page for this item.");

@@ -65,6 +65,8 @@ pub enum Command {
     /// The player's answer in the Prices tab for the name being learned with this token: the item
     /// it is, or none of the listed ones (`None`).
     TeachTooltip { token: u64, choice: Option<String> },
+    /// The level the player typed when the panel asked for it.
+    TeachLevel(u16),
 }
 
 /// The handle the app keeps to its engine thread.
@@ -131,6 +133,11 @@ fn run(app: &AppHandle, inbox: &Receiver<Command>, mut reading: bool) {
                     Command::TeachTooltip { token, choice } => {
                         if let Some(host) = host.as_mut() {
                             label.teach(app, host.runner_mut(), token, choice.as_deref());
+                        }
+                    }
+                    Command::TeachLevel(level) => {
+                        if let Some(host) = host.as_mut() {
+                            host.teach_level(level);
                         }
                     }
                 }

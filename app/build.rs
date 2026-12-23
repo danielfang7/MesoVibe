@@ -34,6 +34,7 @@ fn main() {
             "set_price_world",
             "set_price_label",
             "teach_tooltip_name",
+            "teach_level",
             "open_price_page",
         ]),
     ))
