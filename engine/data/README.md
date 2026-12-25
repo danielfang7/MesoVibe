@@ -9,7 +9,7 @@ and leaves the sell price blank for items shops won't buy. MapleStory names and 
 are © Nexon and not covered by that license. MesoVibe is not affiliated with Nexon or OSMS Data
 Explorer.
 
-Game build `02576acaad3c1500e01ac72bb0418b0f2f822b36`, data last changed 2026-12-09T19:02:58Z.
+Game build `fc4e96e4b9c33ffa29f31f0ef4214fc7748bf162`, data last changed 2026-12-17T17:41:38Z.
 
 ## Files
 
