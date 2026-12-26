@@ -148,6 +148,9 @@ export async function launch() {
       let timer;
       await Promise.race([exited, new Promise((resolve) => (timer = setTimeout(resolve, 5_000)))]);
       clearTimeout(timer);
+      // Chrome's updater and crash reporter outlive it with its output still open, which would keep
+      // a finished script waiting for them.
+      for (const pipe of chrome.stdio) pipe?.destroy();
       removeProfile();
     },
   };
