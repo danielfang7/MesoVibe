@@ -358,7 +358,7 @@ dl {
 
 .view > .block + .block,
 .session-rest > .block,
-.prices-tab > .block + .block {
+.price-side > .block {
   border-top: 1px solid var(--line-soft);
   padding-top: 14px;
 }
@@ -1851,7 +1851,8 @@ dl {
 
 /* MARK: the Prices tab (prices.ts) */
 
-.prices-tab {
+.prices-tab,
+.price-side {
   display: flex;
   flex-direction: column;
   gap: var(--space-lg);
@@ -2803,19 +2804,234 @@ html.label-page body {
   color: var(--label-muted);
 }
 
-/* MARK: the browser version's page: the panel at the app window's width, down the middle of the tab,
-   so the page reads as the app does beside the game. */
+/* MARK: the browser version's page. A narrow tab, beside the game on one screen, shows the panel
+   as the app does, across the tab. From 760px wide it's a dashboard: the views as named tabs in a
+   top bar, the strip's status beside Pause, Reset and End, and the Session view in columns (two,
+   then three from 1180px), all in a 1280px column down the middle of the tab. */
 
 body.web {
-  background: var(--rail);
+  /* The side gutter that keeps a wide tab's content in its column: at least 24px. */
+  --dash-gutter: max(var(--space-xl), calc((100vw - 1280px) / 2));
 }
 
-body.web #app {
-  max-width: 480px;
-  margin: 0 auto;
-  border-left: 1px solid var(--line);
-  border-right: 1px solid var(--line);
-  background: var(--surface);
+/* The browser version's Session view: the bookkeeping, Potions and Loot, one after the other. */
+.session-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+}
+
+/* The page's name, shown only in a wide tab's top bar. */
+.rail-brand {
+  display: none;
+}
+
+@media (min-width: 760px) {
+  body.web .app {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  body.web .main {
+    grid-row: 2;
+  }
+
+  /* The rail becomes the top bar: the name, the views by name, then Settings and What MesoVibe sees
+     at the far end, the current view underlined. */
+  body.web .rail {
+    grid-row: 1;
+    flex-direction: row;
+    align-items: stretch;
+    gap: var(--space-xs);
+    padding: 0 var(--dash-gutter);
+    border-left: 0;
+    border-bottom: 1px solid var(--line);
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  body.web .rail-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-sm);
+    flex: none;
+    margin-right: var(--space-lg);
+    font-family: var(--font-num);
+    font-size: 17px;
+    font-weight: 800;
+    color: var(--text);
+  }
+
+  body.web .rail-brand img {
+    width: 22px;
+    height: 22px;
+    image-rendering: pixelated;
+  }
+
+  body.web .rail-item {
+    flex-direction: row;
+    gap: var(--space-sm);
+    min-height: 52px;
+    padding: 0 var(--space-md);
+    font-size: 14px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  body.web .rail-item[data-view="settings"] {
+    margin-left: auto;
+  }
+
+  body.web .rail-item[aria-current="page"]::before {
+    top: auto;
+    right: 0;
+    width: auto;
+    height: 2px;
+  }
+
+  body.web .rail-label {
+    overflow-wrap: normal;
+  }
+
+  /* The unread count after Chat's name, in line with it. */
+  body.web .rail-badge {
+    position: static;
+  }
+
+  /* The strip across the tab: the status, with Pause, Reset and End at its right end, then any
+     notice or help under them. */
+  body.web .strip {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    padding-left: var(--dash-gutter);
+    padding-right: var(--dash-gutter);
+  }
+
+  body.web .strip > * {
+    grid-column: 1 / -1;
+  }
+
+  /* Each row under the first is spaced by its own margin, as a grid keeps the gap before an empty
+     notice row that the narrow strip takes back. */
+  body.web .strip {
+    row-gap: 0;
+  }
+
+  body.web .strip > :not(.strip-status, .strip-actions) {
+    margin-top: 10px;
+  }
+
+  body.web .strip > .notice:empty {
+    margin-top: 0;
+  }
+
+  body.web .strip > .strip-status {
+    grid-column: 1;
+  }
+
+  /* Spaced by a margin, not a column gap, so before a session the status reaches the right edge. */
+  body.web .strip > .strip-actions {
+    grid-column: 2;
+    grid-row: 1;
+    grid-template-columns: repeat(3, minmax(96px, auto));
+    margin-left: var(--space-xl);
+  }
+
+  body.web .strip > .help {
+    max-width: 720px;
+  }
+
+  body.web .view {
+    padding: var(--space-lg) var(--dash-gutter) var(--space-xl);
+  }
+
+  /* Session: the overview, then the bookkeeping with Potions and Loot, side by side, and Past
+     sessions across both. */
+  body.web .view[data-view="session"] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-lg) 40px;
+    align-content: start;
+    align-items: start;
+  }
+
+  body.web .view[data-view="session"] > .session-below {
+    grid-column: 1 / -1;
+  }
+
+  /* Loot: Past sessions, with All time beside it. */
+  body.web .view[data-view="loot"] {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    gap: var(--space-lg) 40px;
+    align-content: start;
+    align-items: start;
+  }
+
+  body.web .view[data-view="loot"] > .splitter {
+    grid-column: 1 / -1;
+  }
+
+  body.web .view[data-view="loot"] > .block + .block {
+    border-top: 0;
+    padding-top: 0;
+  }
+
+  /* Prices: the item, with Recently checked and Biggest moves beside it. */
+  body.web .prices-tab {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    gap: var(--space-lg) 40px;
+    align-items: start;
+  }
+
+  body.web .prices-tab > .price-credit {
+    grid-column: 1 / -1;
+  }
+
+  body.web .price-side > .block {
+    border-top: 0;
+    padding-top: 0;
+  }
+
+  body.web .price-side > .block:not([hidden]) ~ .block {
+    border-top: 1px solid var(--line-soft);
+    padding-top: 14px;
+  }
+
+  /* Chat, Settings and What MesoVibe sees are read down the page, at a reading width. */
+  body.web .view[data-view="chat"] > *,
+  body.web .view[data-view="settings"] > *,
+  body.web .view[data-view="sees"] > * {
+    width: 100%;
+    max-width: 720px;
+  }
+}
+
+/* A tab too narrow for every name in the top bar: Settings and What MesoVibe sees keep their icons,
+   and their names stay for screen readers and the pointer. */
+@media (min-width: 760px) and (max-width: 939px) {
+  body.web .rail-item[data-view="settings"] .rail-label,
+  body.web .rail-item[data-view="sees"] .rail-label {
+    display: none;
+  }
+}
+
+@media (min-width: 1180px) {
+  /* Three columns: the overview, the bookkeeping, then Potions and Loot. */
+  body.web .view[data-view="session"] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  body.web .view[data-view="session"] > .session-side {
+    display: contents;
+  }
+
+  body.web .view[data-view="session"] .session-side > .session-rest > .block:first-child {
+    border-top: 0;
+    padding-top: 0;
+  }
 }
 
 /* Another tab reads: the words and the button to read here instead, alone on the page. */

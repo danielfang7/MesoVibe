@@ -256,8 +256,8 @@ export class PricesTab {
         this.note,
         this.main,
       ),
-      this.recentBlock,
-      this.moversBlock,
+      // Together, so a wide browser tab can put them in a column beside the item.
+      h("div", { class: "price-side" }, this.recentBlock, this.moversBlock),
       h(
         "p",
         { class: "text muted price-credit" },

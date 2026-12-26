@@ -21,6 +21,9 @@ import { readersOf } from "./readers.js";
 
 type ViewName = "session" | "loot" | "prices" | "chat" | "sees" | "settings";
 
+/** The Session Tracker's history table, which the browser version lays across a wide tab. */
+const isPastSessions = (node: ViewNode | undefined) => node?.kind === "section" && node.title === "Past sessions";
+
 /** Each view's name and icon, in the rail and over the view. */
 const VIEWS: Record<ViewName, [string, IconName]> = {
   session: ["Session", "session"],
@@ -30,6 +33,13 @@ const VIEWS: Record<ViewName, [string, IconName]> = {
   settings: ["Settings", "settings"],
   sees: ["What MesoVibe sees", "sees"],
 };
+
+/**
+ * The browser version's page. A wide tab lays the panel out as a dashboard (style.css, "the
+ * browser version's page"), so its Session view keeps the bookkeeping and Past sessions apart from
+ * the overview to give them columns of their own. The app's panel is unchanged.
+ */
+const WEB = import.meta.env.MODE === "web";
 
 const CHANNELS: ChatChannel[] = ["whisper", "party", "friend"];
 const TAB_NAME: Record<ChatChannel, string> = { whisper: "Whispers", party: "Party", friend: "Friends" };
@@ -561,6 +571,14 @@ function shell(initial: Settings): void {
   );
   const booksEmpty = h("p", { class: "books-empty" });
   const booksBody = h("div", { class: "books", attrs: { id: "session-books-body" } }, bookRemind, bookRows, booksEmpty, bookFoot);
+  // In the app the bookkeeping sits inside the overview, under its own smaller heading. In the
+  // browser version it's a section of its own, so a wide tab can give it a column.
+  const booksHead = h(
+    "div",
+    { class: "splitter" },
+    h(WEB ? "h2" : "h3", { class: "splitter-heading", attrs: WEB ? { id: "session-books-title" } : {} }, icon("book"), "Session bookkeeping"),
+    booksToggle.button,
+  );
   const overviewBody = h(
     "div",
     { class: "overview-body", attrs: { id: "session-overview-body" } },
@@ -568,8 +586,7 @@ function shell(initial: Settings): void {
     pace,
     overall,
     overallExtra,
-    h("div", { class: "splitter" }, h("h3", { class: "splitter-heading" }, icon("book"), "Session bookkeeping"), booksToggle.button),
-    booksBody,
+    ...(WEB ? [] : [booksHead, booksBody]),
   );
   const overview = h(
     "section",
@@ -584,6 +601,20 @@ function shell(initial: Settings): void {
   );
   /** The Session Tracker's own view, under the overview. */
   const sessionRest = h("div", { class: "session-rest" });
+  /**
+   * The browser version's Session view: the overview, then a column with the bookkeeping and the
+   * tracker's Potions and Loot, then Past sessions across the whole width. In order, so a narrow
+   * tab reads the same as the app.
+   */
+  const sessionSide = WEB
+    ? h(
+        "div",
+        { class: "session-side" },
+        h("section", { class: "books-section", attrs: { "aria-labelledby": "session-books-title" } }, booksHead, booksBody),
+        sessionRest,
+      )
+    : sessionRest;
+  const sessionBelow = h("div", { class: "session-rest session-below" });
 
   /** Opens and closes the overview's two sections, as the player last chose. */
   function paintOpen(): void {
@@ -612,7 +643,7 @@ function shell(initial: Settings): void {
       "button",
       {
         class: "rail-item",
-        attrs: { type: "button", "aria-label": label, title: label },
+        attrs: { type: "button", "aria-label": label, title: label, "data-view": name },
         on: { click: () => show(name) },
       },
       icon(glyph),
@@ -626,6 +657,15 @@ function shell(initial: Settings): void {
   const rail = h(
     "nav",
     { class: "rail", attrs: { "aria-label": "Views" } },
+    // The browser version's name at the start of its top bar, when a wide tab puts the rail there.
+    WEB
+      ? h(
+          "span",
+          { class: "rail-brand", attrs: { "aria-hidden": "true" } },
+          h("img", { attrs: { src: `${import.meta.env.BASE_URL}logo.svg`, alt: "", width: "22", height: "22" } }),
+          "MesoVibe",
+        )
+      : null,
     railItem("session"),
     railItem("loot"),
     railItem("prices"),
@@ -1220,13 +1260,26 @@ function shell(initial: Settings): void {
   }
 
   function paintView(): void {
+    // Which view is showing, for the browser version's wide layouts.
+    view.dataset.view = panel.view;
     switch (panel.view) {
-      case "session":
+      case "session": {
         // The overview is kept whole, its sections open or closed as the player left them; only the
         // tracker's view under it is drawn again.
+        if (WEB) {
+          if (!view.contains(overview)) replace(view, overview, sessionSide, sessionBelow);
+          // Drawn in one go, so each section keeps the key it has in the app, then Past sessions
+          // goes under the columns.
+          const drawn = trackerView(tracker.view);
+          const below = panel.crashed === null ? drawn.filter((_, i) => isPastSessions(tracker.view[i])) : [];
+          replace(sessionRest, ...drawn.filter((node) => !below.includes(node)));
+          replace(sessionBelow, ...below);
+          break;
+        }
         if (!view.contains(overview)) replace(view, overview, sessionRest);
         replace(sessionRest, ...trackerView(tracker.view));
         break;
+      }
       case "loot":
         replace(view, viewTitle("loot"), ...trackerView(tracker.pages.loot ?? []));
         break;

@@ -4,6 +4,8 @@
 // `pnpm --filter @mesovibe/ui build:web`), or the release file packed from it
 // (scripts/pack-web.mjs), so CI checks exactly what ships:
 // - the page opens on the panel and asks the player to share their game window;
+// - a tab beside the game keeps the app's panel, and a wider one lays it out as a dashboard: a
+//   top bar, then the Session view in two columns, three in a wider tab;
 // - a share reaches the engine: a stand-in window with no game in it ends, after the wait, in the
 //   strip's "Waiting for the game's status bar", which only the engine's ticks can bring;
 // - Pop out opens the mini-HUD card in a window of its own, in the page's look, and Pop in closes it;
@@ -125,6 +127,25 @@ const blocked = `
 const text = (page) => page.evaluate("document.body.innerText");
 const strip = (page) => page.evaluate(`document.querySelector(".strip")?.innerText ?? ""`);
 
+/** Where the top bar, the strip and the Session view's sections sit, at the tab's width. */
+const layout = (page) =>
+  page.evaluate(`(() => {
+    const box = (selector) => {
+      const r = document.querySelector(selector)?.getBoundingClientRect();
+      return r ? { left: Math.round(r.left), top: Math.round(r.top), right: Math.round(r.right), bottom: Math.round(r.bottom) } : null;
+    };
+    const columns = getComputedStyle(document.querySelector(".view")).gridTemplateColumns;
+    return {
+      width: innerWidth,
+      columns: columns === "none" ? 1 : columns.split(" ").length,
+      rail: box(".rail"),
+      strip: box(".strip"),
+      overview: box(".overview"),
+      books: box(".books-section"),
+    };
+  })()`);
+const resize = (page, width) => page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: false });
+
 /** Fails with `what` when `ok` isn't so. */
 function expect(ok, what) {
   if (!ok) throw new Error(what);
@@ -136,6 +157,18 @@ try {
   const first = await browser.open(url, { width: 900, height: 800, init: blocked + standIn });
   await first.until(`document.querySelector(".strip")?.innerText.includes("Share your game window to start reading.")`, "the share prompt");
   expect(await first.evaluate(`!!document.querySelector('[data-key="share-start"]')`), "the strip offers to share the game window");
+
+  // A tab beside the game shows the panel as the app does; a wider one lays it out as a dashboard.
+  let at = await layout(first);
+  expect(at.rail.top === 0 && at.rail.bottom <= at.strip.top + 1 && at.rail.right - at.rail.left === at.width, "a wide tab puts the views in a bar across the top");
+  expect(at.columns === 2 && Math.abs(at.books.top - at.overview.top) <= 1 && at.books.left >= at.overview.right, "a wide tab puts the bookkeeping beside the Session overview");
+  await resize(first, 1280);
+  at = await layout(first);
+  expect(at.columns === 3 && Math.abs(at.books.top - at.overview.top) <= 1, "a wider tab lays the Session view in three columns");
+  await resize(first, 600);
+  at = await layout(first);
+  expect(at.rail.top === 0 && at.rail.left >= at.overview.right && at.books.top >= at.overview.bottom, "a narrow tab keeps the app's panel, its rail at the side");
+  await resize(first, 900);
 
   expect(await first.click("Share your game window"), "the share button can be pressed");
   await first.until(`document.querySelector(".strip")?.innerText.includes("Waiting for the game's status bar.")`, "the engine's ticks to say no game was found", 30_000);

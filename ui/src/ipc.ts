@@ -524,13 +524,15 @@ function mockScenario(): string | null {
 
 /** The host to use: the real one, or in development the stand-in when the URL asks for it. */
 export async function connect(): Promise<Host> {
-  // The browser version's host. Decided when building, so the app never carries it and the
-  // browser page never carries the app's.
-  if (import.meta.env.MODE === "web") return (await import("./web/host.js")).connectWeb();
+  // The stand-in first, so the browser version's page can be laid out with its sessions too
+  // (`pnpm dev:web`, then web.html?mock=...).
   if (import.meta.env.DEV) {
     const scenario = mockScenario();
     if (scenario !== null) return (await import("./mock.js")).mockHost(scenario);
   }
+  // The browser version's host. Decided when building, so the app never carries it and the
+  // browser page never carries the app's.
+  if (import.meta.env.MODE === "web") return (await import("./web/host.js")).connectWeb();
   return tauri;
 }
 
