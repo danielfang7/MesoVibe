@@ -12,7 +12,7 @@
 //! ```
 //!
 //! A look fetches the static `latest.json` of the newest release and sends nothing about the
-//! player or the game, only the plugin's user agent. Settings > About says so. Debug builds
+//! player or the game, only the plugin's user agent. Settings says so. Debug builds
 //! never look: an update would replace the development build.
 
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -49,7 +49,7 @@ pub enum State {
     Checking,
     UpToDate,
     Downloading,
-    /// Downloaded and checked: "Restart to update".
+    /// Downloaded and checked: "Restart".
     Ready,
     Installing,
     Failed,
@@ -73,7 +73,7 @@ pub struct UpdateStatus {
 
 struct Inner {
     status: UpdateStatus,
-    /// The downloaded, checked update, waiting for "Restart to update".
+    /// The downloaded, checked update, waiting for "Restart".
     ready: Option<(Update, Vec<u8>)>,
 }
 
@@ -127,7 +127,7 @@ impl Updates {
         }
     }
 
-    /// "Restart to update": installs the ready update and restarts into it. Returns only when it
+    /// "Restart": installs the ready update and restarts into it. Returns only when it
     /// couldn't, with the reason in the player's words; the update stays ready.
     pub fn install(&self, app: &AppHandle) -> Result<(), String> {
         // A Mac copy run from the disk image can't replace itself.
@@ -460,7 +460,7 @@ mod tests {
         assert_eq!(status.state, State::Ready);
     }
 
-    // "Restart to update" stays up once offered. Fails if a later failed or empty look hides a
+    // "Restart" stays up once offered. Fails if a later failed or empty look hides a
     // downloaded update.
     #[test]
     fn a_ready_update_stays_offered_through_later_looks() {

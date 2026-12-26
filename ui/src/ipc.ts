@@ -108,7 +108,7 @@ export interface PriceDetail extends PriceRow {
   page: boolean;
 }
 
-/** How the panel and the mini-HUD look (Settings > Display). */
+/** How the panel and the mini-HUD look (Settings). */
 export type Look = "light" | "dark";
 
 export interface Settings {
@@ -117,7 +117,7 @@ export interface Settings {
   /** Light or Dark; null on an install set up before there was a choice and none picked since. */
   look: Look | null;
   safeMode: boolean;
-  /** Keep MesoVibe with the game: docked beside it, or the mini-HUD. */
+  /** Stay beside the game: docked beside it, or the mini-HUD. */
   dock: boolean;
   /** The mini-HUD may sit over the game when the panel has no room. */
   miniHud: boolean;
@@ -129,7 +129,7 @@ export interface Settings {
   chatOverlayPosition: ChatPosition;
   /** The world whose Free Market prices the Prices tab and the price label show. */
   priceWorld: World;
-  /** "Prices next to item tooltips": the price label over the game. */
+  /** "Item prices": the price label over the game. */
   priceLabel: boolean;
 }
 
@@ -265,8 +265,10 @@ export interface Features {
 
 /** What the status strip says about sharing the game window in a browser, with the button that comes next. */
 export interface ShareHelp {
-  /** The strip's status line; null leaves the panel's own. */
+  /** A few words for the strip; null leaves the panel's own. */
   text: string | null;
+  /** The headline over it in the Session view, when it says more than `text`. */
+  title?: string;
   tone: "idle" | "warn" | "danger";
   /** More lines under it. */
   body: string[];
@@ -354,7 +356,7 @@ export interface Host {
   onUpdateStatus(handler: (status: UpdateStatus) => void): Promise<unknown>;
   /** "Check now": a look at GitHub at once. */
   checkForUpdates(): Promise<void>;
-  /** "Restart to update": installs the ready update and restarts; rejects with the reason when it can't. */
+  /** "Restart": installs the ready update and restarts; rejects with the reason when it can't. */
   installUpdate(): Promise<void>;
   priceStatus(): Promise<PriceStatus>;
   onPriceStatus(handler: (status: PriceStatus) => void): Promise<unknown>;
@@ -369,7 +371,7 @@ export interface Host {
   priceRecent(): Promise<number[]>;
   setPriceRecent(ids: number[]): Promise<void>;
   setPriceWorld(world: World): Promise<Settings>;
-  /** "Prices next to item tooltips" on or off. */
+  /** "Item prices" on or off. */
   setPriceLabel(on: boolean): Promise<Settings>;
   /** The item the player points at in game (a few when the game names them alike). */
   onPricePointed(handler: (pointed: Pointed) => void): Promise<unknown>;

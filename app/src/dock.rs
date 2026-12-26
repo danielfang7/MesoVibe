@@ -246,10 +246,10 @@ pub struct Display {
     pub scale: f64,
 }
 
-/// The player's display choices (Settings > Display).
+/// The player's display choices (Settings).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Choice {
-    /// Keep MesoVibe with the game: the panel docks beside it, or the mini-HUD stands in.
+    /// Stay beside the game: the panel docks beside it, or the mini-HUD stands in.
     pub dock: bool,
     /// The mini-HUD may sit over the game when the panel has no room.
     pub mini_hud: bool,

@@ -12,11 +12,11 @@ starts and then once a day (an hour after a failed look). That URL always serves
 of the release marked **Latest**; drafts and prereleases are invisible to it. When `latest.json`
 names a higher version than the copy's own, the copy downloads that platform's update package in
 the background, checks its signature against the public key built into it, and shows
-"MesoVibe <version> is ready." with **Restart to update**. Nothing installs until the player clicks.
+"Version <version> is ready" with **Restart**. Nothing installs until the player clicks.
 
 The check sends nothing about the player or the game: a GET of a static file with the user agent
 `tauri-plugin-updater/<version>`. GitHub sees the IP address, as for any web request. This is what
-Settings > About says.
+Settings says.
 
 ```
  CI:   every push to main ──► MesoVibe_<v>_x64-setup.exe ("Windows app" run's artifact)
@@ -52,7 +52,7 @@ app version N.
 ## The version
 
 Cargo.toml's `[workspace.package] version` is the app's only version: `app/tauri.conf.json` has
-none, so the bundles, Settings > About and the updater all read the same number. An installed copy
+none, so the bundles, Settings and the updater all read the same number. An installed copy
 offers an update only for a **higher** version. Bump it in its own commit before building.
 
 ## The update key
@@ -136,13 +136,13 @@ test the installer on.
    then keeps the one `web/browser.json` names.
 6. **Test the draft's installers** (required: a release that breaks at start can't update itself
    away). On each machine, install the draft's `MesoVibe.dmg` or `MesoVibe-Setup.exe` by hand: it
-   starts, reads the game, and Settings > About shows the new version. Then reinstall the previous
+   starts, reads the game, and Settings shows the new version. Then reinstall the previous
    release on one machine for step 7.
 7. **Publish** the draft, marked **Latest**, and test the update itself at once: on the machine with
-   the previous release, Settings > About > **Check now** shows "ready", and **Restart to update**
+   the previous release, Settings > **Check now** shows "ready", and **Restart**
    comes back as the new version with the panel open (on Windows, "Open with MapleStory Classic"
    still on). If anything fails, mark the previous release Latest again (see Rolling back) and fix.
-   Within a day, installed copies show "Restart to update"; watch bug reports for the first hours.
+   Within a day, installed copies show **Restart**; watch bug reports for the first hours.
 8. **Website:** the site deploys whenever a change to `web/` merges to `main`, so anything that
    describes the new version goes in one pull request merged right after publishing. If the panel,
    the mini-HUD or the Prices tab changed, run `node scripts/site-pictures.mjs` (it needs Chrome;
@@ -168,7 +168,7 @@ players get. Build it after step 5, since it reuses the release's build folder:
   `pnpm tauri build --bundles nsis --config $env:TEMP\test-copy.json`, and run
   `target\release\bundle\nsis\MesoVibe_0.1.1_x64-setup.exe`.
 
-Settings > About in the test copy says 0.1.1. After step 7 publishes the release, **Check now**
+Settings in the test copy says 0.1.1. After step 7 publishes the release, **Check now**
 there finds it. Every later release tests from the release before it.
 
 ## Rolling back

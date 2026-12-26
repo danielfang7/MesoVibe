@@ -56,23 +56,18 @@ export function replace(parent: Element, ...children: Child[]): void {
 /** A small line icon, drawn with SVG elements (no markup strings). */
 export type IconName =
   | "session"
-  | "loot"
   | "prices"
   | "chat"
   | "sees"
   | "settings"
   | "reset"
   | "end"
-  | "delete"
   | "pause"
   | "resume"
-  | "book"
   | "chevron"
-  | "clock"
-  | "potion"
-  | "level-up"
   | "history"
-  | "pop-out";
+  | "pop-out"
+  | "search";
 
 export function icon(name: IconName): SVGSVGElement {
   const ns = "http://www.w3.org/2000/svg";
@@ -83,15 +78,14 @@ export function icon(name: IconName): SVGSVGElement {
   const shapes: Record<typeof name, [string, Record<string, string>][]> = {
     // A pulse line: the session's pace.
     session: [["path", { d: "M2.5 12h4l2.5-7 5 14 2.5-7h5" }]],
-    // Two coins, one behind the other: Loot.
-    loot: [
-      ["circle", { cx: "9", cy: "9", r: "6" }],
-      ["path", { d: "M17.6 10.4a6 6 0 1 1-7.2 7.2M8 7h1.5v4" }],
-    ],
     // A price tag with its hole: Prices.
     prices: [
       ["path", { d: "M3 4v7l10 10 8-8L11 3H4z" }],
       ["circle", { cx: "7.5", cy: "7.5", r: "1.5" }],
+    ],
+    search: [
+      ["circle", { cx: "10.5", cy: "10.5", r: "6.5" }],
+      ["path", { d: "M15.5 15.5L21 21" }],
     ],
     // A speech bubble with a tail: the Chat Hub.
     chat: [["path", { d: "M4 5h16v11H10l-5 4v-4H4z" }]],
@@ -106,26 +100,14 @@ export function icon(name: IconName): SVGSVGElement {
       ["circle", { cx: "9", cy: "17", r: "2" }],
     ],
     reset: [["path", { d: "M4 12a8 8 0 1 0 2.3-5.7M4 4v4h4" }]],
-    // A cross: End the session (it's saved to Past sessions).
+    // A cross: End the session (it's saved to History).
     end: [["path", { d: "M6.5 6.5l11 11M17.5 6.5l-11 11" }]],
     // Two bars, and a play triangle: pause and resume the session.
     pause: [["path", { d: "M9 5v14M15 5v14" }]],
     resume: [["path", { d: "M8 5l11 7-11 7z" }]],
-    // A bin with its lid: delete one row.
-    delete: [["path", { d: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" }]],
-    // An open book: the session's bookkeeping.
-    book: [["path", { d: "M3 5.5h5.5A3.5 3.5 0 0 1 12 9v10.5a3 3 0 0 0-3-3H3zM21 5.5h-5.5A3.5 3.5 0 0 0 12 9v10.5a3 3 0 0 1 3-3h6z" }]],
     // A chevron pointing down; turned up while its section is open.
     chevron: [["path", { d: "M6 9l6 6 6-6" }]],
-    clock: [
-      ["circle", { cx: "12", cy: "12", r: "8.5" }],
-      ["path", { d: "M12 7.5V12l3 2" }],
-    ],
-    // A flask with its liquid line: Potions.
-    potion: [["path", { d: "M9 3h6M10 3v5.5L5.3 16.8A2.8 2.8 0 0 0 7.7 21h8.6a2.8 2.8 0 0 0 2.4-4.2L14 8.5V3M7.2 14h9.6" }]],
-    // An arrow up and to the right: on to the next level.
-    "level-up": [["path", { d: "M7 17L17 7M9 7h8v8" }]],
-    // A clock turning back: Past sessions.
+    // A clock turning back: History.
     history: [["path", { d: "M3.5 12a8.5 8.5 0 1 0 2.5-6M3.5 4v4h4M12 8v4l2.8 1.8" }]],
     // A window with an arrow leaving it: the mini-HUD in a window of its own.
     "pop-out": [["path", { d: "M11 5H5v14h14v-6M14 4h6v6M20 4l-8 8" }]],

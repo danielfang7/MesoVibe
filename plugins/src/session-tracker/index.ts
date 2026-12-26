@@ -2,8 +2,8 @@
  * Session Tracker: EXP/hr for the session and the last 5 minutes, time to level, the map, the
  * mesos picked up and what shops paid for the loot (from the meso totals read in the inventory and
  * shop windows), and a history of past sessions kept on this computer. It feeds the session strip
- * and draws the Session view and the Loot tab. Pause stops the session counting until Resume. End
- * saves the session to Past sessions, Reset throws it away and a past session's delete button
+ * and draws the Session view's notes and History. Pause stops the session counting until Resume. End
+ * saves the session to History, Reset throws it away and a past session's delete button
  * removes it, each one click with Undo; deleting all history asks first. For 10 minutes after End,
  * what's sold at a shop still counts for the session just ended. Unless the player turns it off in
  * Settings, a session pauses on its own after a minute with no EXP on its map, from the last kill,
@@ -11,7 +11,7 @@
  */
 
 import { definePlugin, formatCompact, formatDigits, formatDuration, formatExpRate } from "@mesovibe/sdk";
-import type { CaptureState, Cell, Readers, RowAction, SectionIcon, SessionBooks, SessionSummary, ViewNode } from "@mesovibe/sdk";
+import type { CaptureState, Cell, Readers, SessionBooks, SessionSummary, ViewNode } from "@mesovibe/sdk";
 import { wiredSource } from "./count-source.js";
 import type { PotUse } from "./count-source.js";
 import {
@@ -53,10 +53,10 @@ import {
   waitForCloseOut,
 } from "./loot.js";
 import type { Catalog, ItemEntry, Ledger, LootFields, MapEntry, MesoSource, PotTime, SinceReading } from "./loot.js";
-import { COUNT_HELD, heldLines, lootSection, mesosStale, signed } from "./loot-view.js";
-import { costAtLeast, potRate, potTotals } from "./pot-cost.js";
+import { COUNT_HELD, heldLines, mesosStale, notes, signed } from "./loot-view.js";
+import { costAtLeast, pastPotTotals, potRate, potTotals } from "./pot-cost.js";
 import type { PotTotals } from "./pot-cost.js";
-import { allTimePotCost, potionsSection, potsLine } from "./potions-view.js";
+import { allTimePotCost } from "./potions-view.js";
 import {
   advance,
   compare,
@@ -76,7 +76,7 @@ import type { PastSession, Reading, SessionState } from "./session.js";
 const UNDO_MS = 10_000;
 /** What a press of Undo after its ten seconds says. */
 const TOO_LATE = {
-  "undo-end": "Too late to undo: it's saved in Past sessions.",
+  "undo-end": "Too late to undo: it's in History.",
   "undo-reset": "Too late to undo the reset.",
   "undo-delete": "Too late to undo: the session is deleted.",
   "undo-count": "Too late to undo: it's counted in Profit.",
@@ -99,7 +99,7 @@ const LEAD_MS = 60_000;
 const AUTO_MS = 60_000;
 /** Past sessions kept. */
 const MAX_HISTORY = 500;
-/** Past sessions shown in the table, and with "Show more". */
+/** Past sessions shown in History, and with "Show more". */
 const SHOWN_HISTORY = 20;
 const SHOWN_MORE = 50;
 
@@ -274,11 +274,11 @@ interface StripExtras {
   books: SessionBooks | null;
 }
 
-/** How old the meso total gets before the bookkeeping asks for the inventory again. */
+/** How old the meso total gets before the panel asks for the inventory again. */
 const MESOS_DUE_MS = 2 * 60_000;
 /**
  * Play time potions may go uncounted (the HP and MP numbers' first readings, a moment covered)
- * before the bookkeeping says its potion cost covers only part of the session.
+ * before the sum says its potion cost covers only part of the session.
  */
 const POTS_MISSED_MS = 60_000;
 
@@ -295,11 +295,17 @@ function mesosDue(session: Session, readers: Readers, atMs: number): boolean {
 }
 
 /**
- * The Session overview's bookkeeping: the meso ledger's figures and the potions' cost, as a sum
+ * The session's mesos as a sum: the meso ledger's figures and the potions' cost, as a sum
  * that adds up. Null before the first gain, and with no meso total read from a host that reads
  * none and no potions counted. A figure not known yet is null, never 0: the net waits for mesos
  * read, and leaves the potions out (and says so) while their cost isn't known.
  */
+/** Net mesos per hour: what came in over the time between meso totals, less potions over the time they were counted. */
+function netRate(ledger: Ledger | undefined, pots: PotTotals | null): number | null {
+  const income = ledger === undefined ? null : profitRate(ledger);
+  return income === null ? null : income - ((pots === null ? null : potRate(pots)) ?? 0);
+}
+
 function books(session: Session, readers: Readers, pots: PotTotals | null, atMs: number): SessionBooks | null {
   const ledger = session.lg;
   if (session.expGained <= 0 || (ledger === undefined && readers.mesos === undefined && pots === null)) return null;
@@ -314,12 +320,14 @@ function books(session: Session, readers: Readers, pots: PotTotals | null, atMs:
     sold,
     counted,
     potions,
+    ...(pots === null ? {} : { potionLines: pots.lines.map((line) => ({ name: line.potion.name, used: line.used, cost: line.cost })) }),
     potionsAtLeast: pots !== null && costAtLeast(pots),
     // Income counts all play, potions only while they could be counted: more than a minute
     // uncounted makes the cost a lower bound for the session, and the net an upper one.
     potionsPartial: pots !== null && potions !== null && session.activeMs - pots.readMs > POTS_MISSED_MS,
     potionsPerHour: pots === null ? null : potRate(pots),
     net: read ? income - (potions ?? 0) : null,
+    netPerHour: netRate(ledger, pots),
     netAfterPotions: read && potions !== null,
     mesosStale: ledger !== undefined && mesosStale(ledger, atMs),
     mesosDue: mesosDue(session, readers, atMs),
@@ -361,7 +369,7 @@ function summary(session: Session, atMs: number, extras: StripExtras): SessionSu
 function saleNotice(amount: number, ledger: Ledger): string {
   const rate = profitRate(ledger);
   const pace = rate === null ? "" : ` (${formatCompact(rate)}/hr)`;
-  return `Added +${formatCompact(amount)} sold. Session profit ${formatCompact(ledgerProfit(ledger))}${pace}.`;
+  return `Sold +${formatCompact(amount)}. Profit ${formatCompact(ledgerProfit(ledger))}${pace}`;
 }
 
 /**
@@ -443,22 +451,9 @@ function levels(past: PastSession): string | null {
   return `Lv ${start} → ${end}`;
 }
 
-/**
- * What End says about the session it saved: "Saved: 41,667 EXP in 30m (81.3K/hr).", with its mesos
- * once two meso totals were read: "Saved: 41,667 EXP and 57.8K mesos so far in 30m (83.3K EXP/hr).",
- * "so far" since what's sold after End can still be added.
- */
+/** What End says about the session it saved: "Saved: 41.7K EXP in 30m". The rest is in History. */
 function recap(session: Session): string {
-  const rate = sessionRate(session);
-  const ledger = session.lg;
-  const mesos = ledger !== undefined && ledger.n >= 2 ? ledgerProfit(ledger) : 0;
-  const gained = `${formatDigits(session.expGained)} EXP`;
-  if (mesos <= 0) {
-    const pace = rate === null ? "" : ` (${formatExpRate(rate)}/hr)`;
-    return `Saved: ${gained} in ${formatDuration(session.activeMs)}${pace}.`;
-  }
-  const pace = rate === null ? "" : ` (${formatExpRate(rate)} EXP/hr)`;
-  return `Saved: ${gained} and ${formatCompact(mesos)} mesos so far in ${formatDuration(session.activeMs)}${pace}.`;
+  return `Saved: ${formatCompact(session.expGained)} EXP in ${formatDuration(session.activeMs)}`;
 }
 
 /** EXP left to the next level, when the level's size is known. */
@@ -528,33 +523,19 @@ function allTimeView(session: Session, history: Past[], allTime: AllTime, catalo
   }
   const pot = pots ? allTimePotCost(sessions, catalog, running[0] ?? null) : null;
   if (picked <= 0 && sold <= 0 && counted <= 0 && pot === null) {
-    return [{ kind: "empty", text: "Mesos you pick up and sell add up here, over every session." }];
+    return [{ kind: "empty", text: "No mesos counted yet." }];
   }
   const amount = (n: number) => (n > 0 ? formatCompact(n) : "—");
-  const rows: [string, Cell][] = [
-    ["Mesos picked up", amount(picked)],
-    ["Loot sold", amount(sold)],
-  ];
+  // The same order as the session's own sum: what the grind made, then what selling the loot added.
+  const rows: [string, Cell][] = [["Picked up", amount(picked)]];
+  // "+": maybe uses make the cost a lower bound.
+  if (pot !== null) rows.push(["Potions", pot.cost > 0 ? `−${formatCompact(pot.cost)}${pot.atLeast ? "+" : ""}` : "0"]);
+  rows.push(["Sold", amount(sold)]);
   if (counted > 0) rows.push(["Big jumps counted", formatCompact(counted)]);
   const income = picked + sold + counted;
-  if (pot === null) {
-    rows.push(["Profit", signed(income)]);
-  } else {
-    // "+": maybe uses make the cost a lower bound.
-    rows.push(["Pot cost", pot.cost > 0 ? `−${formatCompact(pot.cost)}${pot.atLeast ? "+" : ""}` : "0"]);
-    // With no mesos read at all, the pot cost alone isn't a profit.
-    rows.push(["Profit after pots", income > 0 ? signed(income - pot.cost) : "—"]);
-  }
+  // With no mesos read at all, the pot cost alone isn't a profit.
+  rows.push(["Net mesos", pot === null ? signed(income) : income > 0 ? signed(income - pot.cost) : "—"]);
   return [{ kind: "keyValue", items: rows }];
-}
-
-/**
- * Profit per hour an older session's pickup notices counted, as if it sold everything, over the
- * time they were in view (as its mesos/hr is); null under a minute of it.
- */
-function noticeProfitRate(loot: LootFields, catalog: Catalog): number | null {
-  const read = (loot.maps ?? []).reduce((sum, m) => sum + m.l, 0);
-  return read < MESOS_RATE_MS ? null : (lootValue(loot, catalog) * 3_600_000) / read;
 }
 
 /** A past session's map: its longest map's name, "+N maps" after it when it played more. */
@@ -566,45 +547,54 @@ function pastMap(past: Past, first: Map<string, number>): { cell: Cell; main: Ma
   return { cell: mapCell(main.k, first, suffix), main };
 }
 
-/** The day, play time and levels under a past session's map. */
-function pastLines(past: Past): string[] {
-  return [dayAndTime(past), levels(past)].filter((line): line is string => line !== null);
-}
-
 /**
- * A past session's delete button, the same in the Session view and the Loot tab: either one deletes
- * the whole session, with Undo.
+ * What a past session opens to in History: its EXP and level, then its mesos as a sum that reads
+ * top to bottom, its potions, and Delete (with Undo).
  */
-function deleteButton(past: Past): RowAction {
-  return { icon: "delete", label: `Delete the session from ${when(past.startedAtMs)}`, action: `${DELETE_SESSION}${past.startedAtMs}` };
-}
-
-/** A Past sessions row: [cells, detail lines, its delete button]. */
-function pastRow(past: Past, first: Map<string, number>): [Cell[], string[], RowAction] {
-  const gained = formatCompact(past.expGained);
-  const remove = deleteButton(past);
-  const { cell, main } = pastMap(past, first);
-  // No map's name read, or a session from before maps were tracked: its own EXP/hr.
-  if (main === null) {
-    const rate = past.activeMs >= MIN_RATE_MS ? formatExpRate((past.expGained * 3_600_000) / past.activeMs) : null;
-    return [[cell, gained, rate], pastLines(past), remove];
+function pastMore(past: Past, catalog: Catalog, pots: boolean, atMs: number): ViewNode[] {
+  const ledger = past.lg;
+  const rows: [string, Cell][] = [["EXP", `+${formatDigits(past.expGained)}`]];
+  const level = levels(past);
+  if (level !== null) rows.push(["Level", level.replace(/^Lv\u00a0|^Lv /, "")]);
+  const pot = pots ? pastPotTotals(past, catalog) : null;
+  const cost = pot !== null && pot.readMs > 0 ? pot.cost : null;
+  // "+": maybe uses make the cost a lower bound.
+  const potions: [string, Cell][] = pot !== null && cost !== null && cost > 0 ? [["Potions", `−${formatDigits(cost)}${costAtLeast(pot) ? "+" : ""}`]] : [];
+  if (ledger !== undefined) {
+    const income = ledgerProfit(ledger);
+    if (ledger.n >= 2) rows.push(["Picked up", `+${formatDigits(ledger.pu)}`]);
+    rows.push(...potions);
+    if (ledger.so > 0) rows.push(["Sold", `+${formatDigits(ledger.so)}`]);
+    if (ledger.ct > 0) rows.push(["Big jumps counted", `+${formatDigits(ledger.ct)}`]);
+    if (income > 0) rows.push(["Net mesos", signedDigits(income - (cost ?? 0))]);
+    const perHour = income > 0 ? netRate(ledger, pot) : null;
+    if (perHour !== null) rows.push(["Net per hour", signed(perHour)]);
+    if (ledger.sp > 0) rows.push(["Spent", formatDigits(ledger.sp)]);
+    if (ledger.ho.length > 0) rows.push(["Not counted", ledger.ho.map(([amount]) => `+${formatCompact(amount)}`).join(", ")]);
+    if (ledger.co !== undefined && ledger.co > atMs) rows.push(["Sales count until", clockTime(ledger.co)]);
+  } else {
+    // Saved before mesos came from meso totals: what its pickup notices counted, an estimate.
+    const noticed = lootValue(past, catalog);
+    if (noticed > 0) rows.push(["Loot, estimated", `≈${formatCompact(noticed)}`]);
+    rows.push(...potions);
   }
-  // The row is named for one map, so its rate is that map's own; EXP gained is the whole session's,
-  // over the time played under it.
-  const rate = mapRates(main, MIN_RATE_MS).exp;
-  return [[cell, gained, rate === null ? null : formatExpRate(rate)], pastLines(past), remove];
+  return [
+    { kind: "keyValue", items: rows },
+    { kind: "button", label: "Delete", action: `${DELETE_SESSION}${past.startedAtMs}`, style: "danger-link", spoken: `Delete the session from ${when(past.startedAtMs)}` },
+  ];
+}
+
+/** A figure in full digits with its sign: "+63,004", "−1,200". */
+function signedDigits(n: number): string {
+  return n < 0 ? `−${formatDigits(-n)}` : `+${formatDigits(n)}`;
 }
 
 /**
- * The Loot tab: each past session's loot, laid out like Past sessions, then All time under it. A
- * session's row gives its mesos/hr and profit/hr from the meso totals read, "—" where there's none
- * (profit waits for a sale), and its profit in all on the line under it.
- * Under each: what it spent, any rise not counted, until when sales still count for it, and with
- * potions counted (`pots`) a line of its potions. A session saved before mesos came from meso
- * totals keeps what its pickup notices counted, marked "≈" and said so. Sessions from before loot
- * tracking aren't listed. Each row has the Session view's delete button.
+ * History: each past session with its map, EXP/hr and mesos/hr side by side, which is what players
+ * compare between maps, then All time under it. A row opens to the rest of its session. A session
+ * saved before mesos came from meso totals shows what its pickup notices counted, marked "≈".
  */
-function lootView(
+function historyView(
   session: Session,
   history: Past[],
   allTime: AllTime,
@@ -614,123 +604,36 @@ function lootView(
   atMs: number,
 ): ViewNode[] {
   const first = firstPlayed(history, session);
-  const tracked = history.filter((past) => past.maps !== undefined);
-  const rows = tracked.slice(0, showMore ? SHOWN_MORE : SHOWN_HISTORY).map((past): [Cell[], string[], RowAction] => {
-    const map = pastMap(past, first).cell;
-    const lines = pastLines(past);
+  const listed = history.slice(0, showMore ? SHOWN_MORE : SHOWN_HISTORY);
+  const rows = listed.map((past): Cell[] => {
+    const { cell, main } = pastMap(past, first);
+    // The row is named for one map, so its EXP/hr is that map's own; with no map's name read, or a
+    // session from before maps were tracked, it's the session's.
+    const own = past.activeMs >= MIN_RATE_MS ? (past.expGained * 3_600_000) / past.activeMs : null;
+    const exp = main === null ? own : mapRates(main, MIN_RATE_MS).exp;
     const ledger = past.lg;
-    const noticed = ledger === undefined ? lootValue(past, catalog) : 0;
-    let cells: Cell[];
-    if (noticed > 0) {
-      const rate = noticeMesosRate(past);
-      const profit = noticeProfitRate(past, catalog);
-      const about = (n: number | null) => (n === null ? "—" : `≈${formatCompact(n)}`);
-      cells = [map, about(rate), about(profit)];
-      lines.push("Estimated from pickup notices");
-    } else {
-      const rate = ledger === undefined ? null : mesosRate(ledger);
-      const counted = ledger !== undefined && (ledger.so > 0 || ledger.ct > 0);
-      const profit = counted ? profitRate(ledger) : null;
-      cells = [map, rate === null ? "—" : formatCompact(rate), profit === null ? "—" : formatCompact(profit)];
-      // The total too: a session with sales but no stretch of play between totals has no rate.
-      if (counted) lines.push(`Profit ${formatCompact(ledgerProfit(ledger))}`);
-      if (ledger !== undefined && ledger.sp > 0) lines.push(`Spent ${formatCompact(ledger.sp)}`);
-    }
-    if (ledger !== undefined && ledger.ho.length > 0) {
-      lines.push(`Not counted: ${ledger.ho.map(([amount]) => `+${formatCompact(amount)}`).join(", ")}`);
-    }
-    if (ledger?.co !== undefined && ledger.co > atMs) lines.push(`Sales count until ${clockTime(ledger.co)}`);
-    const line = pots ? potsLine(past, catalog) : null;
-    if (line !== null) lines.push(line);
-    return [cells, lines, deleteButton(past)];
+    const noticed = ledger === undefined && lootValue(past, catalog) > 0;
+    const mesos = noticed ? noticeMesosRate(past) : ledger === undefined ? null : mesosRate(ledger);
+    return [cell, exp === null ? "—" : formatExpRate(exp), mesos === null ? "—" : `${noticed ? "≈" : ""}${formatCompact(mesos)}`];
   });
   // Rises the session just ended held out of Profit can still be counted until its close-out ends.
   const closing = history[0]?.lg;
-  const countable: ViewNode[] =
-    closing?.co !== undefined && closing.co > atMs && closing.ho.length > 0
-      ? [{ kind: "text", text: "From the session you just ended, while its sales still count:", variant: "muted" }, ...heldLines(closing)]
-      : [];
-  const past: ViewNode[] =
-    tracked.length === 0
-      ? [{ kind: "empty", text: "Sessions show up here when you end them or close MesoVibe." }]
-      : [
-          {
-            kind: "table",
-            columns: ["Map", "Mesos/hr", "Profit/hr"],
-            numeric: [false, true, true],
-            rows: rows.map(([cells]) => cells),
-            details: rows.map(([, lines]) => lines),
-            rowActions: rows.map(([, , remove]) => remove),
-          },
-          ...countable,
-          ...(tracked.length > SHOWN_HISTORY
-            ? [{ kind: "button", label: showMore ? "Show fewer" : "Show more", action: "toggle-loot-history", style: "secondary" } as const]
-            : []),
-        ];
+  const countable = closing?.co !== undefined && closing.co > atMs && closing.ho.length > 0 ? heldLines(closing) : [];
+  if (history.length === 0) return [{ kind: "empty", text: "Ended sessions show up here." }];
   return [
-    { kind: "section", title: "Past sessions", children: past },
+    {
+      kind: "table",
+      columns: ["Map", "EXP/hr", "Mesos/hr"],
+      numeric: [false, true, true],
+      rows,
+      details: listed.map(dayAndTime),
+      more: listed.map((past) => ({ key: String(past.startedAtMs), children: pastMore(past, catalog, pots, atMs) })),
+    },
+    ...countable,
+    ...(history.length > SHOWN_HISTORY
+      ? [{ kind: "button", label: showMore ? "Show fewer" : "Show more", action: "toggle-history", style: "secondary" } as const]
+      : []),
     { kind: "section", title: "All time", children: allTimeView(session, history, allTime, catalog, pots) },
-  ];
-}
-
-/**
- * The Session view, under the panel's Session overview. The overview draws the running session
- * from the summary (its map, both EXP/hr, time to level, EXP to go, EXP gained and the
- * bookkeeping), so this view holds only what it doesn't: the Potions and Loot notes, then Past
- * sessions.
- */
-function view(
-  session: Session,
-  history: Past[],
-  readers: Readers,
-  atMs: number,
-  showMore: boolean,
-  potions: ViewNode | null,
-  potsPerHour: number | null,
-): ViewNode[] {
-  const first = firstPlayed(history, session);
-  const rows = history.slice(0, showMore ? SHOWN_MORE : SHOWN_HISTORY).map((s) => pastRow(s, first));
-  const table: ViewNode = {
-    kind: "table",
-    columns: ["Map", "EXP gained", "EXP/hr"],
-    numeric: [false, true, true],
-    rows: rows.map(([cells]) => cells),
-    details: rows.map(([, lines]) => lines),
-    rowActions: rows.map(([, , remove]) => remove),
-  };
-  const more: ViewNode[] =
-    history.length > SHOWN_HISTORY
-      ? [{ kind: "button", label: showMore ? "Show fewer" : "Show more", action: "toggle-history", style: "secondary" }]
-      : [];
-  const past: ViewNode[] =
-    history.length === 0
-      ? [{ kind: "empty", text: "Sessions show up here when you end them or close MesoVibe." }]
-      : [
-          table,
-          ...more,
-          {
-            kind: "button",
-            label: "Delete all session history…",
-            action: "delete-history",
-            style: "danger-link",
-            confirm: {
-              title: "Delete all session history?",
-              deletes: ["Every past session on this computer: EXP gained, time played, rates, mesos and items, and the All time totals."],
-              keeps: ["The session running now, your settings, item names and NPC prices, map name pictures, and everything outside the Session Tracker."],
-              confirmLabel: "Delete session history",
-            },
-          },
-        ];
-
-  const loot = lootSection(session, { readers, atMs, started: session.expGained > 0, paused: session.paused === true, playMs: session.activeMs, potsPerHour });
-  // Each a divider heading with its icon, like the overview's own sections: Potions, then Loot, open,
-  // then Past sessions under the running session, folded away until the player opens it.
-  const divided = (section: ViewNode | null, icon: SectionIcon): ViewNode[] =>
-    section?.kind === "section" ? [{ ...section, icon, fold: "open" }] : [];
-  return [
-    ...divided(potions, "potion"),
-    ...divided(loot, "loot"),
-    { kind: "section", title: "Past sessions", children: past, icon: "history", fold: "closed" },
   ];
 }
 
@@ -777,8 +680,6 @@ definePlugin({
     /** The map the player is on: undefined until the engine says. */
     let map: string | null | undefined;
     let showMore = false;
-    /** The Loot tab's Past sessions shows more. */
-    let lootMore = false;
     let undo: Undo | null = null;
     /** The last trusted meso total read with no session running: it can open the next one. */
     let pre: { total: number; source: MesoSource; atMs: number } | null = null;
@@ -788,8 +689,6 @@ definePlugin({
     let saleLater = 0;
     /** What happened since the session's last meso total: the maps played, and any pause. */
     let since = { maps: new Set<string | null>(), paused: false };
-    /** "Mesos read" was said for this session, or the wait before it. */
-    let readSaid = false;
     let savedAt = Number.NEGATIVE_INFINITY;
     // An EXP change the 5 s cap held back; the next tick past the cap saves it.
     let unsaved = false;
@@ -853,10 +752,9 @@ definePlugin({
           books: books(session, readers, pots, atMs),
         }),
       );
-      const potions = source === null || pots === null ? null : potionsSection(session, catalog, source, readers, atMs);
-      context.render(view(session, history, readers, atMs, showMore, potions, potsPerHour));
-      // Saved potions show in the Loot tab whenever a source is wired in, reading or not.
-      context.render(lootView(session, history, allTime, catalog, lootMore, source !== null, atMs), "loot");
+      context.render(notes(session, readers, source, pots !== null));
+      // Saved potions show in History whenever a source is wired in, reading or not.
+      context.render(historyView(session, history, allTime, catalog, showMore, source !== null, atMs), "loot");
     };
     const remember = (kind: Undo["kind"], atMs: number) => {
       undo = { kind, session: structuredClone(session), history: history.slice(), allTime, until: atMs + UNDO_MS };
@@ -927,7 +825,7 @@ definePlugin({
       // A meso total read in that time keeps its play time as read: the next total's stretch is
       // measured from it, so it leaves out the time taken back.
     };
-    /** Saves the session to Past sessions and starts the next one at the next gain; `why` opens its notice. */
+    /** Saves the session to History and starts the next one at the next gain; `why` opens its notice. */
     const endSession = (atMs: number, why = "") => {
       const past = finishWithLoot(session, atMs, catalog);
       if (past === null) return;
@@ -940,7 +838,6 @@ definePlugin({
       session = newSession(atMs, session.last);
       quiet = null;
       forgetHeld();
-      readSaid = false;
       pre = null;
       persist(atMs, 0);
       context.notice(`${why}${said}`, "undo-end");
@@ -961,7 +858,7 @@ definePlugin({
         takeBack(left.played);
         // The session ends when its time stopped: when the player left, or when it paused.
         session.lastAtMs = Math.min(session.lastAtMs, session.idle ? quiet.atMs + quiet.played : left.atMs);
-        endSession(atMs, "Ended when you left the map. ");
+        endSession(atMs, "You left the map. ");
       } else if (!session.paused && quiet.ms >= AUTO_MS) {
         takeBack(quiet.keepMs);
         session.paused = true;
@@ -1007,7 +904,7 @@ definePlugin({
         return true;
       }
       if (change?.kind === "held") {
-        context.notice(`+${formatCompact(change.amount)} not counted: too big a jump for farming (a trade or a misread)`);
+        context.notice(`+${formatCompact(change.amount)} not counted: too big for farming`);
         return true;
       }
       return false;
@@ -1015,14 +912,13 @@ definePlugin({
     /**
      * A trusted meso total. With no session running it goes to the close-out of the one just ended
      * (after End's Undo window) and is kept to open the next; during a session the ledger counts
-     * the change since the last total. The first total of a session says it was read.
+     * the change since the last total.
      */
     const countMesos = (total: number, source: MesoSource, atMs: number) => {
-      let said = false;
       if (session.expGained <= 0) {
         // During End's Undo window the close-out waits, then counts the last total read in it.
         if (undo?.kind === "end" && atMs <= undo.until) closeLater = history[0]?.lg?.co !== undefined;
-        else said = closeOutWith(total, source, atMs);
+        else closeOutWith(total, source, atMs);
         pre = { total, source, atMs };
       } else {
         addReading(session, total, source, atMs, sinceReading());
@@ -1030,10 +926,6 @@ definePlugin({
         unsaved = true;
         persist(atMs, EXP_SAVE_EVERY_MS);
       }
-      // Never over another notice's Undo (End's, a count's, a sale's): it would take that Undo away.
-      const undoOpen = undo !== null && atMs <= undo.until;
-      if (!readSaid && !said && !undoOpen) context.notice(`Mesos read: ${formatDigits(total)}`);
-      if (said || !undoOpen) readSaid = true;
     };
     persist(startedAtMs, leftOver !== null ? 0 : SAVE_EVERY_MS);
     show(startedAtMs);
@@ -1192,7 +1084,6 @@ definePlugin({
             session = newSession(atMs, session.last);
             quiet = null;
             forgetHeld();
-            readSaid = false;
             pre = null;
             persist(atMs, 0);
             context.notice("Session reset.", "undo-reset");
@@ -1250,7 +1141,6 @@ definePlugin({
               // The session runs again: nothing waits to close out, and its meso notes start afresh.
               closeLater = false;
               pre = null;
-              readSaid = session.lg !== undefined;
               resetSince();
             }
             undo = null;
@@ -1313,8 +1203,6 @@ definePlugin({
           }
         } else if (action === "toggle-history") {
           showMore = !showMore;
-        } else if (action === "toggle-loot-history") {
-          lootMore = !lootMore;
         } else if (action === "delete-history") {
           history = [];
           allTime = { mesos: 0, playedMs: 0 };

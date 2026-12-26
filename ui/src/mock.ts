@@ -3,7 +3,7 @@
 // `safe`, `levelup`, and `moved` (run from a disk image, where "Open with MapleStory Classic"
 // can't be turned on),
 // `loginfail` (the OS refuses the login item), `update` (MesoVibe 0.2.0 downloaded and ready:
-// Restart to update), `updatefail` (GitHub couldn't be reached; Check now then finds nothing)
+// Restart), `updatefail` (GitHub couldn't be reached; Check now then finds nothing)
 // `unreadable` (the Session Tracker's saved data can't be opened the first time it's read), and
 // `loot` (play with pickups: a map read from the minimap, mesos every few kills, a second map
 // after a while), and `site` (a steady session for the website's pictures, on the game picture's
@@ -135,7 +135,7 @@ function noticeEraSession(startedAtMs: number): unknown {
 
 /**
  * What the `loot` scenario starts with saved: one session from a build that counted loot from the
- * pickup notices, which the Loot tab still shows, as an estimate. `count` sessions an hour apart,
+ * pickup notices, which History still shows, as an estimate. `count` sessions an hour apart,
  * newest first, for the `history` scenario.
  */
 function noticeEraSave(now: number, count = 1): unknown {
@@ -187,7 +187,7 @@ export function mockHost(scenario: string): Host {
   };
   const statusHandlers: ((status: Status) => void)[] = [];
   const eventHandlers: ((event: GameEvent, atMs: number) => void)[] = [];
-  // `history`: 30 past sessions, more than Past sessions shows before Show more.
+  // `history`: 30 past sessions, more than History shows before Show more.
   const saved = scenario === "loot" ? 1 : scenario === "history" ? 30 : 0;
   const stored = new Map<string, unknown>(saved === 0 ? [] : [["session-tracker", noticeEraSave(Date.now(), saved)]]);
   /** Plugin reads and saves, for the panel tests (`window.__mockStorage`). */

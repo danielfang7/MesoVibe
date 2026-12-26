@@ -1,4 +1,4 @@
-// Unit tests for the Session bookkeeping's net (ui/src/books.ts). Run with `pnpm test`.
+// Unit tests for the session's net mesos (ui/src/books.ts). Run with `pnpm test`.
 import assert from "node:assert/strict";
 import test from "node:test";
 

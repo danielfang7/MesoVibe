@@ -628,7 +628,7 @@ export function ledgerProfit(ledger: Ledger): number {
 }
 
 /**
- * Mesos picked up per hour, over play time between readings: the Loot section's headline. Null
+ * Mesos picked up per hour, over play time between readings, as the Session view shows it. Null
  * without two readings a minute of play apart.
  */
 export function mesosRate(ledger: Ledger): number | null {

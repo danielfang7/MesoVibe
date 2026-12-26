@@ -5,7 +5,7 @@
 //! version (`mesovibe_host::label`); this places the label window over the game, which also hides
 //! while the game isn't in front.
 //!
-//! The tooltip reader is on only while the player has "Prices next to item tooltips" on; off, no
+//! The tooltip reader is on only while the player has "Item prices" on; off, no
 //! tooltip is read and no whole frame is grabbed for one. What it learned of the name font is
 //! kept on this computer (`tooltip-font.txt`), the names the player said aren't items in their
 //! own file (`tooltip-dismissed.txt`), and the price file's cash items (names the game's item list

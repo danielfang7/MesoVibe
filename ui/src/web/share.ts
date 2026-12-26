@@ -169,71 +169,60 @@ export class Sharing {
     const help = this.sharingHelp();
     if (this.options.kept) return help;
     // Reading works without storage; the player should know their sessions end with the tab.
-    const note = "This browser won't keep your sessions: they're gone when this tab closes.";
+    const note = "This browser won't keep your sessions after you close the tab.";
     return help === null ? { text: null, tone: "idle", body: [note], actions: [] } : { ...help, body: [...help.body, note] };
   }
 
   private sharingHelp(): ShareHelp | null {
     const state = this.current;
     const { mac, browser } = this.options.place;
-    const share = (label = "Share your game window", key = "share-start") => ({
+    const share = (label = "Share game window", key = "share-start") => ({
       label,
       key,
       primary: true,
       act: () => void this.start(),
     });
-    const screenRecording = `Open System Settings > Privacy & Security > Screen Recording, turn on ${browser}, then quit and reopen it.`;
+    const screenRecording = `In System Settings > Privacy & Security > Screen Recording, turn on ${browser}, then reopen it.`;
     switch (state.kind) {
       case "unsupported":
-        return { text: "MesoVibe in the browser needs a computer with Chrome, Edge, Firefox or Safari.", tone: "warn", body: [], actions: [] };
+        return { text: "Can't run here", title: "Open this on a computer", tone: "warn", body: ["In Chrome, Edge, Firefox or Safari."], actions: [] };
       case "idle":
         return {
-          text: "Share your game window to start reading.",
+          text: "Not sharing",
+          title: "Pick your MapleStory window",
           tone: "idle",
-          body: [
-            "Your browser lists your windows: pick MapleStory Classic. What MesoVibe reads stays in this browser.",
-            ...(mac && state.cancelled ? [`No windows in the list? ${screenRecording}`] : []),
-          ],
+          body: ["What MesoVibe reads stays in this browser.", ...(mac && state.cancelled ? [`No windows in the list? ${screenRecording}`] : [])],
           actions: [share()],
         };
       case "asking":
-        return { text: "Pick the MapleStory Classic window in your browser's list.", tone: "idle", body: [], actions: [] };
+        return { text: "Pick a window…", title: "Pick MapleStory Classic", tone: "idle", body: ["It's in your browser's list."], actions: [] };
       case "sharing":
         if (!this.waited(state, this.options.now())) return null;
         return {
-          text: "Waiting for the game's status bar.",
+          text: "Looking for the game…",
+          title: "Log in and enter the game",
           tone: "idle",
-          body: ["Log in and enter the game. If this isn't the MapleStory Classic window, share that one instead."],
-          actions: [{ ...share("Share a different window", "share-other"), primary: false }],
+          body: ["Wrong window? Share another."],
+          actions: [{ ...share("Share another window", "share-other"), primary: false }],
         };
       case "ended":
-        return {
-          text: "Sharing stopped. Your session is saved.",
-          tone: "idle",
-          body: ["Share the window again to keep going."],
-          actions: [share()],
-        };
+        return { text: "Sharing stopped", tone: "idle", body: ["Your session is saved."], actions: [share("Share again")] };
       case "wrongSurface":
-        return { text: "Share the MapleStory Classic window itself, not the whole screen or a tab.", tone: "warn", body: [], actions: [share()] };
+        return { text: "Wrong window", title: "Share the game window itself", tone: "warn", body: ["Not the whole screen or a tab."], actions: [share()] };
       case "denied":
-        return {
-          text: "Your browser isn't allowed to record the screen.",
-          tone: "danger",
-          body: [screenRecording],
-          actions: [share("Try again", "share-retry")],
-        };
+        return { text: "Can't see your screen", title: "Allow screen recording", tone: "danger", body: [screenRecording], actions: [share("Try again", "share-retry")] };
       case "failed":
         return {
-          text: "Couldn't share the window.",
+          text: "Couldn't share the window",
           tone: "danger",
           body: [state.message, ...(mac ? [`No windows in the list? ${screenRecording}`] : [])],
           actions: [share("Try again", "share-retry")],
         };
       case "stopped":
         return {
-          text: state.message,
+          text: "Reading stopped",
           tone: "danger",
-          body: [],
+          body: [state.message],
           actions: [
             {
               label: "Retry",

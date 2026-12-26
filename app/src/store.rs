@@ -70,7 +70,7 @@ pub struct Settings {
     pub first_run_done: bool,
     /// Capture off: MesoVibe reads nothing.
     pub safe_mode: bool,
-    /// Keep MesoVibe with the game: the panel docks beside it, or the mini-HUD stands in.
+    /// Stay beside the game: the panel docks beside it, or the mini-HUD stands in.
     pub dock: bool,
     /// The mini-HUD may sit over the game when there's no room for the panel.
     pub mini_hud: bool,
@@ -96,7 +96,7 @@ pub struct Settings {
     /// The price label: the Free Market price under the game's tooltip for the item the player
     /// points at (label.rs). Off, no tooltip is read.
     pub price_label: bool,
-    /// Light or Dark, for the panel and the mini-HUD (Settings > Display). None until the player
+    /// Light or Dark, for the panel and the mini-HUD (Settings). None until the player
     /// picks one or a first start sets Light. An install set up before there was a choice shows
     /// Dark, the look it had, until then ([`Settings::shown_look`]).
     /// The panel says "MesoVibe has a brighter look." once while `first_run_done` is set and this

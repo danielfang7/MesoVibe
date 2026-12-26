@@ -75,34 +75,19 @@ export interface Confirm {
 }
 
 /**
- * An icon button at the right end of a table row, like Past sessions' delete. Its label names the
- * row ("Delete the session from Nov 10, 5:15 PM"): screen readers read it and the pointer shows it.
+ * What a table row opens to when the player presses it: more about that row, drawn under it. The
+ * panel keeps which rows are open, by `key`.
  */
-export interface RowAction {
-  icon: "delete";
-  label: string;
-  /** Sent back to the plugin as an action when pressed. */
-  action: string;
+export interface RowMore {
+  key: string;
+  children: ViewNode[];
 }
 
-/**
- * An icon before a section's title, as the panel's own sections have: a clock turning back, coins,
- * or a potion flask.
- */
-export type SectionIcon = "history" | "loot" | "potion";
-
-/**
- * A section: its title over its children. With `fold`, its title is a divider heading with a Hide
- * details / Show details button, open or closed at first ("closed" for something the player looks
- * at now and then, like Past sessions); the panel keeps the player's choice after that, by title.
- * Folding only hides: the plugin carries on as before.
- */
+/** A section: its title over its children. */
 export interface SectionNode {
   kind: "section";
   title: string;
   children: ViewNode[];
-  icon?: SectionIcon;
-  fold?: "open" | "closed";
 }
 
 export type ViewNode =
@@ -122,8 +107,8 @@ export type ViewNode =
        * none.
        */
       details?: (string | string[] | null)[];
-      /** An icon button at the end of each row, by row, or null for none. */
-      rowActions?: (RowAction | null)[];
+      /** What each row opens to when pressed, by row, or null for a row with nothing more. */
+      more?: (RowMore | null)[];
     }
   | { kind: "keyValue"; items: [string, Cell][] }
   | { kind: "text"; text: string; variant?: Variant }
@@ -235,8 +220,8 @@ export interface SessionSummary {
   /** EXP lost this session (a death), never taken from EXP gained. */
   expLost?: number;
   /**
-   * The session's mesos in and out, for the Session overview's bookkeeping; null before the
-   * session's first gain, and from a host that reads no meso total while none was read.
+   * The session's mesos in and out, for the Session view; null before the session's
+   * first gain, and from a host that reads no meso total while none was read.
    *
    * @experimental May change as more of the session's mesos are counted.
    */
@@ -262,6 +247,8 @@ export interface SessionBooks {
    * time was counted.
    */
   potions: number | null;
+  /** Each potion used, with its count and cost: what `potions` adds up from. */
+  potionLines?: { name: string; used: number; cost: number }[];
   /** `potions` is a lower bound: some uses were only maybe potions. */
   potionsAtLeast: boolean;
   /**
@@ -277,6 +264,8 @@ export interface SessionBooks {
   potionsPerHour: number | null;
   /** Picked up, sold and counted, less `potions` when known; null before any mesos were read. */
   net: number | null;
+  /** Mesos picked up, sold and counted per hour, less potions per hour when known; null before a rate. */
+  netPerHour?: number | null;
   /** `net` has the potions taken out; false when their cost isn't known. */
   netAfterPotions: boolean;
   /**
@@ -286,8 +275,8 @@ export interface SessionBooks {
   mesosStale: boolean;
   /**
    * MesoVibe reads the meso total, the session is running, and none was read for two minutes (or
-   * another character's first is awaited): the bookkeeping asks the player to open their inventory
-   * so Mesos picked up catches up.
+   * another character's first is awaited): the Session view asks the player to open their
+   * inventory so the mesos catch up.
    */
   mesosDue?: boolean;
 }
@@ -355,7 +344,7 @@ export type QuickSlotState = "reading" | "not_found" | "unsupported";
 
 /**
  * A page a plugin draws besides its main view, in a rail tab of its own. First-party Session
- * Tracker only, for now: `loot` is the Loot tab.
+ * Tracker only, for now: `loot` is the History tab.
  *
  * @experimental May change before the Loot Tracker's first release.
  */

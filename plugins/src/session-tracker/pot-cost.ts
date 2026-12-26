@@ -35,8 +35,6 @@ export interface PotTotals {
   cost: number;
   /** Time potions were counted. */
   readMs: number;
-  /** Part of `readMs` while heals that aren't potions may have hidden some. */
-  healMs: number;
   maybe: number;
 }
 
@@ -59,7 +57,6 @@ export function potTotals(loot: LootFields, catalog: Catalog): PotTotals {
     lines: [],
     cost: 0,
     readMs: maps.reduce((sum, m) => sum + (m.h ?? 0), 0),
-    healMs: maps.reduce((sum, m) => sum + (m.hm ?? 0), 0),
     maybe: 0,
   };
   for (const potion of POTIONS) {

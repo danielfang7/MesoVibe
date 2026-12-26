@@ -65,8 +65,8 @@ export interface HudInput {
 
 export interface HudView {
   /**
-   * The band: `text` null with tone "live" says Live, beside a dot in `tone`; null with tone
-   * "idle" says nothing, as before the first reading or while the readings are stale.
+   * The band: `text` is what it says, or null for no band, and only a dot in `tone` by the level:
+   * "live" while the readings are fresh, "idle" before the first one or once they're stale.
    */
   band: { text: string | null; tone: Tone };
   /** Said on its own line under the level row. */
@@ -95,7 +95,7 @@ const clock = (ms: number) => new Date(ms).toLocaleTimeString(undefined, { hour:
 export function hudView({ status, summary, longDark, fullScreenUnread, stale, time = clock }: HudInput): HudView {
   const issue = problem(status, longDark, fullScreenUnread);
   const started = (summary?.expGained ?? 0) > 0 || summary?.expPerHour != null;
-  // The band: what's wrong, then a pause, then still learning or waiting for a gain, then the name.
+  // The band: what's wrong, then a pause, then still learning or waiting for a gain, else no band.
   const band =
     issue !== null && issue.tone !== "live"
       ? { text: issue.text, tone: issue.tone }
@@ -104,7 +104,7 @@ export function hudView({ status, summary, longDark, fullScreenUnread, stale, ti
         : issue !== null
           ? { text: issue.text, tone: issue.tone }
           : started
-            ? // Live only while the figures are: none before the first status, nor once they're stale.
+            ? // A live dot only while the figures are: none before the first status, nor once they're stale.
               { text: null, tone: status === null || stale ? ("idle" as const) : ("live" as const) }
             : { text: "Earn more EXP to start", tone: "live" as const };
   // Under the level row, what the player can do: the problem's fix, then selling after End, then

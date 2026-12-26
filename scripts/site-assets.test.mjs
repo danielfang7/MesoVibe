@@ -237,7 +237,7 @@ test("the website's copies of app colors match the app", () => {
   const siteDark = colors(site.slice(darkStart), "  :root");
   const copies = [
     // [website color, app color] in the light page and the app's Light look
-    [siteLight, appLight, [["page", "surface"], ["band", "surface-raised"], ["text", "text"], ["text-muted", "text-muted"], ["line", "line"], ["action", "accent"], ["action-hover", "accent-hover"], ["action-edge", "accent-edge"], ["on-action", "on-accent"], ["exp", "exp"], ["meso", "meso"], ["pace-rule", "pace-rule"]]],
+    [siteLight, appLight, [["page", "surface"], ["band", "surface-raised"], ["text", "text"], ["text-muted", "text-muted"], ["line", "line"], ["action", "accent"], ["action-hover", "accent-hover"], ["action-edge", "accent-edge"], ["on-action", "on-accent"], ["exp", "exp"], ["meso", "meso"]]],
     // the forest bands and the mini-HUD's card
     [siteLight, appLight, [["ink-ground", "hud-surface"], ["ink-line", "hud-rule"]]],
     // the graphite page under a dark system setting and the app's Dark look

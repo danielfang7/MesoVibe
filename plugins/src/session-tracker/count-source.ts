@@ -53,8 +53,6 @@ export interface CountSource {
    * resource's potion now, so its count is a lower bound.
    */
   healing(resource: "hp" | "mp", atMs: number): boolean;
-  /** The amounts the potion is counted at, the base first: [160], or [160, 240] with a boost. */
-  amounts(item: number): number[];
   /** What the source learned, to keep with the tracker's data and hand back next time. */
   saved?(): unknown;
   /**
@@ -322,10 +320,6 @@ export function slotSource(saved?: unknown): CountSource {
     },
     // A heal from a skill raises HP or MP with no slot changing, so it never hides a use.
     healing: () => false,
-    amounts: (item) => {
-      const potion = POTIONS.find((p) => p.id === item);
-      return potion === undefined ? [] : [potion.amount];
-    },
     saved: () => ({ icons: [...icons] }),
     forget: () => {
       waiting = [];

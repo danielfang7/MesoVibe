@@ -120,7 +120,7 @@ test("a minute off the map with no EXP ends the session from when the player lef
     "the map left for isn't one it played",
   );
   const notice = last(game.sent, "notice");
-  assert.match(notice.text, /^Ended when you left the map\. Saved: /);
+  assert.match(notice.text, /^You left the map\. Saved: /);
   assert.equal(notice.undo, "undo-end");
   game.grind(30);
   assert.equal(history(game.sent).length, 1);

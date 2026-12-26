@@ -1,4 +1,4 @@
-// The Session bookkeeping's net, in words: what it's called, how it reads and its tone. Kept apart
+// The session's net mesos, in words: what it's called, how it reads and its tone. Kept apart
 // from main.ts so a test can read it without a panel; it loads nothing from the SDK at run time
 // (only its types), so a test runs it before the SDK is built.
 import type { SessionBooks } from "@mesovibe/sdk";
