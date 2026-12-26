@@ -540,12 +540,12 @@
         <p class="doc-lede">The mesos you pick up per hour, what shops pay for your loot, and your profit after potions.</p>
 
         <figure class="doc-figure narrow">
-          <img src="../img/loot-block.webp" width="312" height="244" loading="lazy" decoding="async" alt="The panel's session bookkeeping: 54,544 mesos picked up and 8,460 from loot sold, less 13,470 on potions, for 49,534 net mesos; 70.2K mesos per hour and 17.3K per hour on potions.">
+          <img src="../img/loot-block.webp" width="312" height="244" loading="lazy" decoding="async" alt="The panel's session bookkeeping: 54,544 mesos picked up, less 13,470 on potions, and 8,460 from loot sold, for 49,534 net mesos; 70.2K mesos per hour and 17.3K per hour on potions.">
           <figcaption>The session bookkeeping, in the Session overview.</figcaption>
         </figure>
 
         <h2 id="loot-mesos">How it reads your mesos</h2>
-        <p>MesoVibe reads your meso total whenever your inventory, an NPC shop or storage is open. From the changes between readings, it works out the mesos you pick up and what shops pay when you sell your loot. It reads only the mesos you carry, never what's in storage.</p>
+        <p>MesoVibe reads your meso total whenever your inventory, an NPC shop or storage is open. From the changes between readings, it works out the mesos you pick up and what shops pay when you sell your loot. Only a rise it reads in an NPC shop's window counts as loot sold; any other rise counts as mesos picked up, even while a session is paused. It reads only the mesos you carry, never what's in storage.</p>
         <div class="callout tip">
           <svg class="i"><use href="#i-tip"/></svg>
           <p>Open your inventory now and then while you hunt. Once your meso total is two minutes old, the session bookkeeping asks you to, with a quiet pulse, and the <a href="#mini-hud">mini-HUD</a> says "Open inventory to start tracking meso rate" until it has read your mesos, then "Open inventory to show new meso rate" when that reading is old.</p>
@@ -556,7 +556,7 @@
 
         <h2 id="loot-numbers">The numbers</h2>
         <ul>
-          <li><strong>Mesos picked up</strong> and <strong>Loot sold</strong>, less the <a href="#potions">Potion expense</a>, add up to your <strong>Net mesos</strong>. A big jump you chose to count shows as a line of its own. Until potions are counted, the total says <strong>Net before potions</strong>.</li>
+          <li><strong>Mesos picked up</strong>, less the <a href="#potions">Potion expense</a>, plus <strong>Loot sold</strong>, add up to your <strong>Net mesos</strong>. A big jump you chose to count shows as a line of its own. Until potions are counted, the total says <strong>Net before potions</strong>.</li>
           <li><strong>Mesos pace</strong>: the mesos you pick up, per hour of the session.</li>
           <li>Under the overview, the <strong>Loot</strong> notes say how fresh your meso total is, what you spent at shops, and your profit per hour after pot cost.</li>
         </ul>
