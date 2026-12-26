@@ -2,7 +2,7 @@
 
 # MesoVibe ![CI](https://github.com/danielfang7/MesoVibe/actions/workflows/ci.yml/badge.svg) ![Latest release](https://img.shields.io/github/v/release/danielfang7/MesoVibe)
 
-MesoVibe is a free, open-source companion for MapleStory Classic World. It reads the game window the way a stream viewer sees it and shows your EXP per hour, time to level, the mesos you pick up and what shops pay for your loot, what you spend on potions, your sessions map by map and your chat, in a panel beside the game or a small overlay on it.
+MesoVibe is a free, open-source companion for MapleStory Classic World. It reads the game window the way a stream viewer sees it and shows your EXP per hour, time to level, the mesos you pick up and what shops pay for your loot, what you spend on potions, your sessions map by map and your chat, in a panel beside the game or a small overlay on it. It also runs in Chrome or Edge, with nothing to install.
 
 A session pauses on its own after a minute with no EXP, from your last kill, and your next kill picks it up again. Leave the map and gain no EXP for a minute, and it ends from when you left, so a session you forgot to end doesn't count the time after it. You can turn this off in Settings.
 
@@ -13,11 +13,13 @@ Get the installer from the [latest release](https://github.com/danielfang7/MesoV
 - **macOS** 12.3 or later, Apple silicon: open `MesoVibe.dmg` and drag MesoVibe to Applications.
 - **Windows** 10 (1903) or later: run `MesoVibe-Setup.exe`. It isn't code-signed yet, so Windows may warn first: choose "More info", then "Run anyway".
 
+**In your browser:** open [mesovibe.com/web](https://mesovibe.com/web/) in Chrome or Edge on a Windows PC or a Mac, and share the game window. It reads the game the same way the app does; the app adds the price label and chat over the game, and the mini-HUD in Full Screen. See [In your browser](https://mesovibe.com/docs/#browser) in the Docs.
+
 Every release lists its files' checksums in `SHA256SUMS`. Step-by-step setup for both, including the Mac's Screen Recording permission, and a guide to each feature are in the [Docs](https://mesovibe.com/docs/).
 
 ## Fair play
 
-MesoVibe only looks at the game window, through the operating system's screen capture. It never sends input to the game, never reads or writes the game's memory or files, never injects code, and never touches its network traffic. Changes that would do any of these are not accepted.
+MesoVibe only looks at the game window, through the operating system's screen capture. In a browser, it sees only the window you share with it, reads it inside the tab and sends it nowhere. It never sends input to the game, never reads or writes the game's memory or files, never injects code, and never touches its network traffic. Changes that would do any of these are not accepted.
 
 MesoVibe reads your HP and MP numbers and your quick slots to count the potions you drink, and never drinks one for you.
 
@@ -32,12 +34,13 @@ MesoVibe is not affiliated with or endorsed by Nexon. MapleStory is a trademark 
 - [engine](engine/) - screen capture and the recognizers that read the game's EXP bar, HP and MP numbers, chat, map name and the meso total in the inventory, shop and storage windows and the quick slots (a pickup-notice reader is in the code but not used at present), plus the bundled item and map data in [engine/data](engine/data/)
 - [host](host/) - the parts around the engine that don't need the desktop app: the status the panel shows, the chat log, prices and the price label's decisions
 - [app](app/) - the Tauri desktop app: windows, tray, settings, session storage and updates
-- [ui](ui/) - the panel, the mini-HUD and the chat overlay
+- [wasm](wasm/) - the engine and host built to WebAssembly for the browser version
+- [ui](ui/) - the panel, the mini-HUD and the chat overlay, and the browser version's page
 - [sdk](sdk/) - the plugin API, `@mesovibe/sdk`
 - [plugins](plugins/) - first-party plugins, starting with the Session Tracker
 - [tools](tools/) - capture helpers for developing recognizers, and the icon generator
 - [scripts](scripts/) - build checks, tests and release scripts
-- [web](web/) - the project website at mesovibe.com: static files with no build step, deployed by Vercel from `main` (the Vercel project's Root Directory is `web`; headers and the price job's schedule are in [web/vercel.json](web/vercel.json)). [web/api](web/api/) is the price service: every 6 hours it fetches Free Market prices from [Cozy Markets](https://cozy.markets), keeps the last good copy if anything looks wrong, and serves one price file at `/api/prices`. The Cozy key stays on the server.
+- [web](web/) - the project website at mesovibe.com: static files deployed by Vercel from `main`. Its build only adds the browser version at `/web/`, unpacked from the release [web/browser.json](web/browser.json) names (the Vercel project's Root Directory is `web`; headers and the price job's schedule are in [web/vercel.json](web/vercel.json)). [web/api](web/api/) is the price service: every 6 hours it fetches Free Market prices from [Cozy Markets](https://cozy.markets), keeps the last good copy if anything looks wrong, and serves one price file at `/api/prices`. The Cozy key stays on the server.
 
 ## Building from source
 

@@ -28,6 +28,17 @@ body:
     validations:
       required: true
   - type: dropdown
+    id: where
+    attributes:
+      label: App or browser
+      options:
+        - The MesoVibe app
+        - In Chrome
+        - In Edge
+        - In another browser (say which below)
+    validations:
+      required: true
+  - type: dropdown
     id: os
     attributes:
       label: Operating system
@@ -39,7 +50,7 @@ body:
   - type: input
     id: os-version
     attributes:
-      label: OS version, game size, and windowed or Full Screen
+      label: OS version, browser version, game size, and windowed or Full Screen
       placeholder: macOS 26.1, game in Full Screen at 1366x768 on a 14-inch MacBook Pro
   - type: textarea
     id: screenshots

@@ -57,7 +57,7 @@
         "name": "What can MesoVibe see?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Only the MapleStory window. It can't see your other apps, your browser or your desktop. Inside the game, it reads a few spots: the EXP bar, the HP and MP numbers, the quick slots, the chat box, the map's name on the minimap, and your meso total while your inventory, an NPC shop or storage is open. With \"Prices next to item tooltips\" on, it also reads the name in the tooltip of the item you point at. It doesn't record video of your game. You can check this yourself: open \"What MesoVibe sees\" in the app to see exactly what it's reading right now."
+          "text": "Only the MapleStory window. It can't see your other apps, your browser or your desktop. In your browser, it sees only the window you share with it. Inside the game, it reads a few spots: the EXP bar, the HP and MP numbers, the quick slots, the chat box, the map's name on the minimap, and your meso total while your inventory, an NPC shop or storage is open. With \"Prices next to item tooltips\" on, it also reads the name in the tooltip of the item you point at. It doesn't record video of your game. You can check this yourself: open \"What MesoVibe sees\" in the app to see exactly what it's reading right now."
         }
       },
       {
@@ -74,6 +74,14 @@
         "acceptedAnswer": {
           "@type": "Answer",
           "text": "Never. MesoVibe doesn't need your account, email or password. If something calling itself MesoVibe asks for your login, it's a fake trying to steal your account. Only download MesoVibe from this site or from our GitHub page."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Can I use MesoVibe without installing it?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Yes. Open MesoVibe in your browser, in Chrome or Edge on a Windows PC or a Mac, and share the game window with it. It reads the game the same way the app does, and what it reads stays in your browser. The app does more over the game: the price label under item tooltips, chat over the game and the mini-HUD in Full Screen. In the browser, the Prices tab shows the item you point at instead, and a pop-out window keeps your EXP per hour on top of the game. In your browser in the Docs has the steps."
         }
       },
       {
@@ -168,16 +176,17 @@
               Download for macOS
             </a>
           </div>
+          <p class="browser-option">Rather not install anything? <a href="/web/">Use MesoVibe in your browser</a> by sharing the game window in Chrome or Edge. The app adds the price label and chat over the game.</p>
         </div>
         <!-- The version and date are written in at each release; web/main.js checks /api/release
              and updates them if a newer release is out. -->
-        <p class="facts"><span data-release-version>0.13.0</span>, released <time data-release-date datetime="2026-12-13">Dec 13</time> · <a href="https://github.com/danielfang7/MesoVibe">Free and open source</a> · Windows 10/11, macOS 12.3+</p>
+        <p class="facts"><span data-release-version>0.14.0</span>, released <time data-release-date datetime="2026-12-26">Dec 26</time> · <a href="https://github.com/danielfang7/MesoVibe">Free and open source</a> · Windows 10/11, macOS 12.3+</p>
 
         <!-- What a download area shows on a phone or tablet, and after a download starts. web/main.js
              copies these in; the text lives here so it can change without touching the script. -->
         <template id="phone-note">
           <div class="download-phone">
-            <p>MesoVibe runs on a Windows PC or a Mac. Open mesovibe.com there to download.</p>
+            <p>MesoVibe runs on a Windows PC or a Mac. Open mesovibe.com there to download it, or to use it in your browser.</p>
             <button type="button" class="button" data-copy-link>Copy link</button>
             <p class="phone-links">Or download for <a href="https://github.com/danielfang7/MesoVibe/releases/latest/download/MesoVibe-Setup.exe">Windows</a> or <a href="https://github.com/danielfang7/MesoVibe/releases/latest/download/MesoVibe.dmg">macOS</a>.</p>
             <p class="sr-only" aria-live="polite" data-copy-status></p>
@@ -248,7 +257,7 @@
             <div class="beside-panel">
               <picture>
                 <source media="(prefers-color-scheme: dark)" srcset="img/panel-360-dark.webp 360w, img/panel-720-dark.webp 720w" sizes="(max-width: 720px) 100vw, (max-width: 1248px) calc((100vw - 48px) * 0.21), 250px">
-                <img src="img/panel-720.webp" srcset="img/panel-360.webp 360w, img/panel-720.webp 720w" sizes="(max-width: 720px) 100vw, (max-width: 1248px) calc((100vw - 48px) * 0.21), 250px" width="360" height="768" loading="lazy" decoding="async" alt="The MesoVibe panel beside the game, for an example session on East Rocky Mountain V, 46 minutes in: 150k EXP per hour over the last 5 minutes and 149k over the session, level 41 to 42 in 1 hour 27 minutes with 216,310 EXP to go, 116,006 EXP gained. Its bookkeeping: 54,544 mesos picked up and 8,460 from loot sold, less 13,470 on potions, for 49,534 net mesos; 70.2K mesos per hour and 17.3K per hour on potions.">
+                <img src="img/panel-720.webp" srcset="img/panel-360.webp 360w, img/panel-720.webp 720w" sizes="(max-width: 720px) 100vw, (max-width: 1248px) calc((100vw - 48px) * 0.21), 250px" width="360" height="768" loading="lazy" decoding="async" alt="The MesoVibe panel beside the game, for an example session on East Rocky Mountain V, 46 minutes in: 150k EXP per hour over the last 5 minutes and 149k over the session, level 41 to 42 in 1 hour 27 minutes with 216,310 EXP to go, 116,006 EXP gained. Its bookkeeping: 54,544 mesos picked up, less 13,470 on potions, and 8,460 from loot sold, for 49,534 net mesos; 70.2K mesos per hour and 17.3K per hour on potions.">
               </picture>
             </div>
           </div>
@@ -299,7 +308,7 @@
           <div class="feature-media">
             <picture>
               <source srcset="img/loot-block-dark.webp" media="(prefers-color-scheme: dark)">
-              <img src="img/loot-block.webp" width="312" height="244" loading="lazy" decoding="async" alt="The panel's session bookkeeping: 54,544 mesos picked up and 8,460 from loot sold, less 13,470 on potions, for 49,534 net mesos; 70.2K mesos per hour and 17.3K per hour on potions.">
+              <img src="img/loot-block.webp" width="312" height="244" loading="lazy" decoding="async" alt="The panel's session bookkeeping: 54,544 mesos picked up, less 13,470 on potions, and 8,460 from loot sold, for 49,534 net mesos; 70.2K mesos per hour and 17.3K per hour on potions.">
             </picture>
           </div>
           <div class="feature-text">
@@ -370,7 +379,7 @@
             <details id="what-it-sees">
               <summary><span>What can MesoVibe see?</span><svg class="faq-marker" viewBox="0 0 16 16" aria-hidden="true"><rect class="h" x="2" y="7" width="12" height="2"/><rect class="v" x="7" y="2" width="2" height="12"/></svg></summary>
               <div class="answer">
-                <p>Only the MapleStory window. It can't see your other apps, your browser or your desktop.</p>
+                <p>Only the MapleStory window. It can't see your other apps, your browser or your desktop. In your browser, it sees only the window you share with it.</p>
                 <p>Inside the game, it reads a few spots: the EXP bar, the HP and MP numbers, the quick slots, the chat box, the map's name on the minimap, and your meso total while your inventory, an NPC shop or storage is open. With "Prices next to item tooltips" on, it also reads the name in the tooltip of the item you point at. It doesn't record video of your game.</p>
                 <p>You can check this yourself: open "What MesoVibe sees" in the app to see exactly what it's reading right now.</p>
               </div>
@@ -386,6 +395,13 @@
               <div class="answer">
                 <p>Never. MesoVibe doesn't need your account, email or password. If something calling itself MesoVibe asks for your login, it's a fake trying to steal your account.</p>
                 <p>Only download MesoVibe from this site or from our <a href="https://github.com/danielfang7/MesoVibe">GitHub page</a>.</p>
+              </div>
+            </details>
+            <details id="in-browser">
+              <summary><span>Can I use MesoVibe without installing it?</span><svg class="faq-marker" viewBox="0 0 16 16" aria-hidden="true"><rect class="h" x="2" y="7" width="12" height="2"/><rect class="v" x="7" y="2" width="2" height="12"/></svg></summary>
+              <div class="answer">
+                <p>Yes. <a href="/web/">Open MesoVibe in your browser</a>, in Chrome or Edge on a Windows PC or a Mac, and share the game window with it. It reads the game the same way the app does, and what it reads stays in your browser.</p>
+                <p>The app does more over the game: the price label under item tooltips, chat over the game and the mini-HUD in Full Screen. In the browser, the Prices tab shows the item you point at instead, and a pop-out window keeps your EXP per hour on top of the game. <a href="/docs/#browser">In your browser</a> in the Docs has the steps.</p>
               </div>
             </details>
             <details id="safe-to-install">
@@ -485,6 +501,7 @@
               Download for macOS
             </a>
           </div>
+          <p class="browser-option">Rather not install anything? <a href="/web/">Use MesoVibe in your browser</a> by sharing the game window in Chrome or Edge. The app adds the price label and chat over the game.</p>
         </div>
       </div>
     </section>
