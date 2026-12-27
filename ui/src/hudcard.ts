@@ -1,8 +1,8 @@
 // The mini-HUD card: a small dark forest card with the session's figures, drawn in the app's
 // mini-HUD window over a corner of the game (hud.ts) and in the browser version's pop-out window
-// (web/pip.ts). A band on top with MesoVibe's name and the reading's status, the level and its
-// progress under it (with a tip under that when there's something to do), then six figures from
-// the panel's Session Tracker in two rows of three. The hero row has what players compare between
+// (web/pip.ts). The level and its progress, with a live dot (a band over it says what's up when
+// something is, and a tip under it what to do), then six figures from the panel's Session Tracker in
+// two rows of three, once one is known. The hero row has what players compare between
 // maps at a glance: EXP/hr over the last 5 minutes, mesos/hr, and the time to level. A quieter row
 // has EXP/hr over the session, the session's EXP and pot cost/hr. What each part says is worked out
 // in hudview.ts. Every word is a text node, never parsed HTML.
@@ -37,13 +37,14 @@ function potsHintBox(): HTMLElement {
   );
 }
 
-function levelRow(view: HudView): HTMLElement {
+function levelRow(view: HudView, dot: HTMLElement | null): HTMLElement {
   const pct = view.pctHundredths;
   const progress: Record<string, string> = { role: "progressbar", "aria-label": "Level progress", "aria-valuemin": "0", "aria-valuemax": "100" };
   if (pct !== null) progress["aria-valuenow"] = String(Math.round(pct / 100));
   return h(
     "div",
     { class: "hud-level" },
+    dot,
     h("span", { class: view.level === null ? "number hud-lv none" : "number hud-lv" }, view.level === null ? "Lv —" : `Lv ${view.level}`),
     h("div", { class: "progress", attrs: progress }, fill((pct ?? 0) / 10_000)),
     h("span", { class: pct === null ? "number hud-pct none" : "number hud-pct" }, pct === null ? "—" : formatPercent(pct)),
@@ -52,37 +53,28 @@ function levelRow(view: HudView): HTMLElement {
 
 /** The card for `view`, in its frame. */
 function card(view: HudView): HTMLElement {
-  // MesoVibe's name always, and beside it the reading's status: "Live" while all is well and the
-  // figures are fresh, or what's wrong in its place, always with the dot.
-  const band = h(
-    "div",
-    { class: `hud-band ${view.band.tone}` },
-    h("span", { class: "hud-brand" }, h("img", { attrs: { src: `${import.meta.env.BASE_URL}logo.svg`, alt: "", width: "14", height: "14" } }), "MesoVibe"),
-    h(
-      "span",
-      { class: "hud-status" },
-      h("span", { class: `dot ${view.band.tone}`, attrs: { "aria-hidden": "true" } }),
-      view.band.text !== null
-        ? h("span", { class: `hud-note ${view.band.tone}` }, view.band.text)
-        : view.band.tone === "live" && h("span", { class: "hud-note hud-live" }, "Live"),
-    ),
-  );
+  const dot = h("span", { class: `dot ${view.band.tone}`, attrs: { "aria-hidden": "true" } });
+  // While all is well the dot sits by the level and nothing else is said; else a band says what's up.
+  const well = view.band.text === null;
+  const band = well ? null : h("div", { class: `hud-band ${view.band.tone}` }, dot, h("span", { class: `hud-note ${view.band.tone}` }, view.band.text));
   const compact = (n: number | null) => (n === null ? null : formatCompact(n));
   // EXP/hr with a lowercase k ("150k"); mesos and pot cost keep their "K".
   const expRate = (n: number | null) => (n === null ? null : formatExpRate(n));
   const grid = h(
     "div",
     { class: "hud-grid" },
-    box("hero", "EXP/hr · 5m", expRate(view.recent), "exp"),
+    box("hero", "EXP/hr", expRate(view.recent), "exp"),
     box("hero", "Mesos/hr", compact(view.loot), "meso"),
     box("hero", view.level === null ? "To level up" : `To Lv ${view.level + 1}`, view.minutesToLevel === null ? null : boxMinutes(view.minutesToLevel)),
     h("div", { class: "hud-rule", attrs: { "aria-hidden": "true" } }),
-    box("quiet", "Overall", expRate(view.session)),
-    box("quiet", "Session", view.gained === null ? null : `+${formatCompact(view.gained)}`),
+    box("quiet", "Overall/hr", expRate(view.session)),
+    box("quiet", "EXP gained", view.gained === null ? null : `+${formatCompact(view.gained)}`),
     view.potsHint ? potsHintBox() : box("quiet", "Potions/hr", compact(view.pots)),
   );
+  // Before there's a figure to show, the card is only its words and the level: no row of dashes.
+  const known = [view.recent, view.session, view.loot, view.pots, view.gained].some((n) => n !== null);
   const tip = view.tip === null ? null : h("p", { class: "hud-tip" }, view.tip);
-  const face = h("div", { class: view.dim ? "hud dim" : "hud", attrs: { role: "status", "aria-label": "MesoVibe" } }, band, levelRow(view), tip, grid);
+  const face = h("div", { class: view.dim ? "hud dim" : "hud", attrs: { role: "status", "aria-label": "MesoVibe" } }, band, view.level === null && !well ? null : levelRow(view, well ? dot : null), tip, known ? grid : null);
   return h("div", { class: "hud-frame" }, h("div", { class: "hud-edge" }, face));
 }
 

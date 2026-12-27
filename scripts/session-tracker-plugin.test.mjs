@@ -19,7 +19,6 @@ const exp = (value, atMs) => ({
   atMs,
   event: { type: "ExpChanged", level: 42, exp: value, pct_hundredths: Math.round((value * 10_000) / NEEDED), needed: NEEDED },
 });
-const text = (view) => JSON.stringify(view);
 
 /** Starts a plugin and plays a minute of grinding: 63 EXP every 10 s. */
 function grind() {
@@ -34,36 +33,37 @@ function grind() {
   return { ...plugin, t0, now: t0 + 60_000 };
 }
 
-/** The last Session view drawn (not the Loot tab's page), and one of its sections by title. */
-const sessionView = (sent) => sent.filter((m) => m.type === "render" && m.page === undefined).at(-1).view;
-const section = (sent, title) => sessionView(sent).find((node) => node.title === title);
-const pastSessions = (sent) => section(sent, "Past sessions").children;
-/** The section titles of the last Session view. */
-const titles = (sent) => sessionView(sent).map((node) => node.title);
+/** The last view drawn: the Session view's notes, or History, whose page id is "loot". */
+const view = (sent, page) => sent.filter((m) => m.type === "render" && m.page === page).at(-1).view;
+const historyTable = (sent) => view(sent, "loot").find((node) => node.kind === "table");
+/** What row `r` of History opens to, by label, and its Delete button. */
+const opened = (sent, r = 0) => Object.fromEntries(historyTable(sent).more[r].children.find((n) => n.kind === "keyValue").items);
+const deleteButton = (sent, r) => historyTable(sent).more[r].children.find((n) => n.kind === "button");
+const EMPTY_HISTORY = [{ kind: "empty", text: "Ended sessions show up here." }];
 
-// The panel's Session overview draws the running session from the summary, so the Session view
-// holds only Past sessions before the first gain. Fails if a "This session" list comes back, or the
-// summary claims a rate or bookkeeping before there's a session.
-test("the plugin introduces itself, and before the first gain the Session view holds only Past sessions", () => {
+// The panel draws the running session from the summary, so the Session view has nothing of its own
+// before the first gain. Fails if it lists something then, or the summary claims a rate or a meso
+// sum before there's a session.
+test("the plugin introduces itself, and before the first gain the Session view is empty", () => {
   const { send, sent } = run();
   assert.deepEqual(sent[0], { type: "ready", manifest: { id: "session-tracker", name: "Session Tracker" } });
   send({ type: "start", saved: null, atMs: 1_000, capture: "capturing" });
-  assert.deepEqual(titles(sent), ["Past sessions"], "nothing else to show yet");
-  assert.doesNotMatch(text(sessionView(sent)), /first gain/);
+  assert.deepEqual(view(sent), []);
+  assert.deepEqual(view(sent, "loot"), EMPTY_HISTORY);
   const summary = last(sent, "summary").summary;
   assert.equal(summary.expPerHour, null);
   assert.equal(summary.recentExpPerHour, null);
-  assert.equal(summary.books, null, "no bookkeeping before the first gain");
+  assert.equal(summary.books, null, "no meso sum before the first gain");
   send({ type: "capture", state: "no_game", atMs: 2_000 });
   send({ type: "tick", atMs: 3_000 });
-  assert.deepEqual(titles(sent), ["Past sessions"], "the panel says it's waiting, not the view");
+  assert.deepEqual(view(sent), [], "the panel says it's waiting, not the view");
 });
 const saves = (sent) => sent.filter((m) => m.type === "save").length;
 
-// The summary carries everything the Session overview shows, and the Session view repeats none of
-// it. Fails if the overview loses a figure (both rates, the time played, EXP gained and to go,
-// level-ups and EXP lost), or the view lists them again.
-test("a minute of grinding feeds the Session overview, and the Session view repeats none of it", () => {
+// The summary carries every figure the panel shows for the running session, and the Session view
+// repeats none of it. Fails if a figure is lost (both rates, the time played, EXP gained and to go,
+// level-ups and EXP lost), or the view lists one again.
+test("a minute of grinding fills the summary, and the Session view repeats none of it", () => {
   const { sent } = grind();
   const summary = last(sent, "summary").summary;
   assert.equal(summary.expGained, 378);
@@ -77,23 +77,10 @@ test("a minute of grinding feeds the Session overview, and the Session view repe
   assert.equal(summary.expToGo, NEEDED - 230_378);
   assert.equal(summary.levelUps, 0);
   assert.equal(summary.expLost, 0);
-  assert.deepEqual(titles(sent), ["Past sessions"]);
-  // Past sessions folds under the running session, closed at first, with its icon; the Loot tab's
-  // own list, its main content, doesn't fold.
-  const past = section(sent, "Past sessions");
-  assert.deepEqual([past.icon, past.fold], ["history", "closed"]);
-  const lootPast = sent.filter((m) => m.type === "render" && m.page === "loot").at(-1).view.find((n) => n.title === "Past sessions");
-  assert.deepEqual([lootPast.icon, lootPast.fold], [undefined, undefined]);
-  const view = text(sessionView(sent));
-  for (const repeat of ["Time to level", "Reset session", "EXP this level needs", "Last 5 min", "Time played", "EXP gained", "EXP to go"]) {
-    assert.doesNotMatch(view, new RegExp(repeat));
-  }
-  assert.match(text(pastSessions(sent)), /Sessions show up here when you end them or close MesoVibe/);
+  assert.deepEqual(view(sent), []);
+  assert.deepEqual(view(sent, "loot"), EMPTY_HISTORY);
 });
 
-// Value: protects=EXP to go worked out from the percent is shown as approximate; fails_when=it
-// reads as an exact figure in the summary the Session overview draws; why_new=no test sent
-// exp_shown false; seam=none; no_claim=the panel's own rendering of the strip (panel.test)
 // Late in a level the HUD shows only the percent, and the engine works the EXP out from it
 // (exp_shown false). Fails if EXP to go then reads as exact, or stays marked once the EXP shows.
 test("EXP to go worked out from the percent alone is marked approximate", () => {
@@ -112,9 +99,9 @@ test("EXP to go worked out from the percent alone is marked approximate", () => 
   assert.equal(last(sent, "summary").summary.expToGo, NEEDED - 230_563);
 });
 
-// A death is EXP lost, for the Session overview, never taken from EXP gained. Fails if the summary
+// A death is EXP lost, never taken from EXP gained. Fails if the summary
 // drops it, or the loss comes out of the gain.
-test("a death shows EXP lost in the Session overview", () => {
+test("a death is EXP lost, not less EXP gained", () => {
   const { send, sent, now } = grind();
   send(exp(230_300, now + 1_000));
   const summary = last(sent, "summary").summary;
@@ -128,21 +115,15 @@ test("End saves the session with a recap, and Undo within ten seconds takes it b
   send({ type: "action", action: "end", atMs: now });
   const notice = last(sent, "notice");
   assert.equal(notice.undo, "undo-end");
-  assert.match(notice.text, /^Saved: 378 EXP in 1m \(.+\/hr\)\.$/);
-  // Value: protects=the recap's EXP/hr in the overview's own words, a whole lowercase k;
-  // fails_when=the recap goes back to formatCompact ("22.7K/hr") while the overview says "23k";
-  // why_new=the line above accepts any rate; seam=none; no_claim=the recap with mesos (loot-plugin.test)
-  assert.equal(notice.text, "Saved: 378 EXP in 1m (23k/hr).", "378 EXP in a minute is 22,680/hr");
+  assert.equal(notice.text, "Saved: 378 EXP in 1m");
   assert.equal(last(sent, "summary").summary.expGained, 0);
   assert.equal(last(sent, "save").data.history.length, 1);
-  // The next session waits for its first gain: the overview has the EXP to go, so the view has
-  // nothing but Past sessions, not a list of zeros or a waiting line.
-  assert.deepEqual(titles(sent), ["Past sessions"]);
+  // The next session waits for its first gain, with only the EXP to go to show.
+  assert.deepEqual(view(sent), []);
   assert.equal(last(sent, "summary").summary.expToGo, NEEDED - 230_378);
-  // Under its map: the day and time played, then its levels.
-  const [lines] = pastSessions(sent)[0].details;
-  assert.match(lines[0], /· 1m$/);
-  assert.equal(lines[1], "Lv\u00a042");
+  // Under its map: the day and time played. Its level is in the opened row.
+  assert.match(historyTable(sent).details[0], /· 1m$/);
+  assert.equal(opened(sent).Level, "42");
 
   send({ type: "action", action: "undo-end", atMs: now + 5_000 });
   assert.equal(last(sent, "notice").text, "Session restored.");
@@ -157,7 +138,7 @@ test("End saves the session with a recap, and Undo within ten seconds takes it b
   send({ type: "action", action: "undo-end", atMs: now + 20_000 });
   assert.equal(last(sent, "save").data.history.length, 1);
   // A late Undo says so instead of silently doing nothing.
-  assert.equal(last(sent, "notice").text, "Too late to undo: it's saved in Past sessions.");
+  assert.equal(last(sent, "notice").text, "Too late to undo: it's in History.");
 
   // End with nothing gained does nothing.
   const notices = sent.filter((m) => m.type === "notice").length;
@@ -166,7 +147,9 @@ test("End saves the session with a recap, and Undo within ten seconds takes it b
   assert.equal(last(sent, "save").data.history.length, 1);
 });
 
-test("End's recap leaves out the rate when the session is too short for one", () => {
+// A big first gain ended seconds later can't read as "90M/hr". Fails if History gives a rate to a
+// session too short for one, or loses its EXP gained.
+test("a session of a few seconds has no EXP/hr in History", () => {
   const { send, sent } = run();
   const t0 = 1_800_000_000_000;
   send({ type: "start", saved: null, atMs: t0, capture: "capturing" });
@@ -175,10 +158,9 @@ test("End's recap leaves out the rate when the session is too short for one", ()
   send(exp(230_063, t0 + 5_000));
   for (let s = 6; s <= 7; s++) send({ type: "tick", atMs: t0 + s * 1000 });
   send({ type: "action", action: "end", atMs: t0 + 7_000 });
-  assert.match(last(sent, "notice").text, /^Saved: 63 EXP in [^(]+\.$/);
-  // Past sessions keeps no rate for it either, so a big first gain ended seconds later can't
-  // read as "90M/hr"; its EXP gained still shows.
-  assert.deepEqual(pastSessions(sent)[0].rows[0].slice(1), ["63", null]);
+  assert.equal(last(sent, "notice").text, "Saved: 63 EXP in 7s");
+  assert.deepEqual(historyTable(sent).rows[0].slice(1), ["—", "—"]);
+  assert.equal(opened(sent).EXP, "+63");
 });
 
 // Fails if Reset writes the session to history again.
@@ -188,7 +170,7 @@ test("Reset throws the session away, and Undo within ten seconds brings it back"
   assert.deepEqual(last(sent, "notice"), { type: "notice", text: "Session reset.", undo: "undo-reset" });
   assert.equal(last(sent, "summary").summary.expGained, 0);
   assert.equal(last(sent, "save").data.history.length, 0, "Reset keeps nothing in history");
-  assert.match(text(pastSessions(sent)), /Sessions show up here when you end them or close MesoVibe/);
+  assert.deepEqual(view(sent, "loot"), EMPTY_HISTORY);
 
   send({ type: "action", action: "undo-reset", atMs: now + 5_000 });
   assert.equal(last(sent, "notice").text, "Session restored.");
@@ -224,13 +206,10 @@ test("a past session's delete button removes it, and Undo within ten seconds bri
   send({ type: "action", action: "end", atMs: now + 70_000 });
   const before = last(sent, "save").data.history.map((past) => past.startedAtMs);
   assert.equal(before.length, 2);
-  const table = pastSessions(sent)[0];
-  assert.deepEqual(table.columns, ["Map", "EXP gained", "EXP/hr"]);
-  // Each row has its own delete, named for when its session started.
-  assert.equal(table.rowActions.length, 2);
-  const [newer, older] = table.rowActions;
-  assert.equal(newer.icon, "delete");
-  assert.match(older.label, /^Delete the session from /);
+  // Each opened row has its own Delete, named for when its session started.
+  const [newer, older] = [deleteButton(sent, 0), deleteButton(sent, 1)];
+  assert.equal(newer.label, "Delete");
+  assert.match(older.spoken, /^Delete the session from /);
   assert.notEqual(newer.action, older.action);
 
   send(exp(231_000, now + 75_000));
@@ -238,7 +217,7 @@ test("a past session's delete button removes it, and Undo within ten seconds bri
   send({ type: "action", action: older.action, atMs: now + 76_000 });
   assert.deepEqual(last(sent, "notice"), { type: "notice", text: "Session deleted.", undo: "undo-delete" });
   assert.deepEqual(last(sent, "save").data.history.map((past) => past.startedAtMs), [before[0]], "only the older one goes");
-  assert.equal(pastSessions(sent)[0].rows.length, 1);
+  assert.equal(historyTable(sent).rows.length, 1);
   assert.equal(last(sent, "summary").summary.expGained, running, "the running session carries on");
 
   send({ type: "action", action: "undo-delete", atMs: now + 80_000 });
@@ -359,7 +338,7 @@ test("Pause waits for the first gain, a level-up while paused keeps the levels, 
   });
   played.send({ type: "action", action: "end", atMs: played.now + 6_000 });
   assert.equal(last(played.sent, "summary").summary.paused, false, "the next session isn't paused");
-  assert.equal(pastSessions(played.sent)[0].details[0][1], "Lv\u00a042 →\u00a043");
+  assert.equal(opened(played.sent).Level, "42 →\u00a043");
 });
 
 // Fails if the 30 s throttle returns for EXP changes, or every gain writes.
@@ -413,12 +392,12 @@ test("a session that starts on another character after End takes that character'
   assert.ok(last(sent, "summary").summary.expGained > 0);
   assert.equal(last(sent, "summary").summary.expLost, 0, "a death before the first gain isn't this session's loss");
   send({ type: "action", action: "end", atMs: now + 20_000 });
-  assert.deepEqual(pastSessions(sent)[0].details[0][1], "Lv\u00a030 →\u00a031");
+  assert.equal(opened(sent).Level, "30 →\u00a031");
 });
 
-// At the 300px width each first cell breaks only between its parts. Fails if a wrong or blank level
-// line shows, "Lv" parts from its number, or a date splits mid-part.
-test("Past sessions shows each session's levels under its date", () => {
+// Fails if an opened row shows a wrong or blank level, or a date can split between its month and day
+// on the narrowest panel.
+test("a row in History opens to its session's levels", () => {
   const session = (startLevel, endLevel) => ({
     startedAtMs: 1_800_000_000_000,
     endedAtMs: 1_800_000_600_000,
@@ -432,14 +411,11 @@ test("Past sessions shows each session's levels under its date", () => {
   // The last row is a falling range saved before finish() checked level-ups: another character.
   const saved = { version: 1, history: [session(41, 43), session(null, null), session(43, 43), session(120, 35)], current: null };
   send({ type: "start", saved, atMs: 1_800_001_000_000, capture: "no_game" });
-  // Under each row's map: the day and time played, then the levels.
-  const details = pastSessions(sent)[0].details;
   assert.deepEqual(
-    details.map((lines) => lines.slice(1)),
-    [["Lv\u00a041 →\u00a043"], [], ["Lv\u00a043"], ["Lv\u00a035"]],
+    saved.history.map((_, r) => opened(sent, r).Level),
+    ["41 →\u00a043", undefined, "43", "35"],
   );
-  // The day never splits: "Nov 3" stays whole at the 300px width.
-  assert.match(details[0][0], /^\w{3}\u00a0\d+ · 10m$/);
+  assert.match(historyTable(sent).details[0], /^\w{3}\u00a0\d+ · 10m$/);
 });
 
 test("a session left running when the app closed is kept as history", () => {
@@ -451,12 +427,12 @@ test("a session left running when the app closed is kept as history", () => {
   const history = last(sent, "save").data.history;
   assert.equal(history.length, 1);
   assert.equal(history[0].expGained, 378);
-  // A new session with no reading yet: the panel's overview says it's waiting for the game.
+  // A new session with no reading yet: the panel says it's waiting for the game.
   const summary = last(sent, "summary").summary;
   assert.equal(summary.expGained, 0);
   assert.equal(summary.level, null);
-  // The past session's EXP/hr in Past sessions, with EXP/hr's lowercase k.
-  assert.match(pastSessions(sent)[0].rows[0][2], /^[\d.]+k$/);
+  // The past session's EXP/hr in History, with EXP/hr's lowercase k.
+  assert.match(historyTable(sent).rows[0][1], /^[\d.]+k$/);
 });
 
 test("time doesn't count while capture is paused", () => {

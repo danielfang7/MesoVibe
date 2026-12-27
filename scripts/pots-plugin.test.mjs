@@ -1,6 +1,6 @@
 // The Session Tracker's potion accounting and views, with a stand-in count source wired in
 // (scripts/fixtures/synthetic-count-source.mjs): uses per map, their cost, pot cost/hr, the
-// Potions section, the net after potions in Loot, the Loot tab's pots lines, saves and Undo. Also
+// session's potion lines, the net after potions, History's potion cost, saves and Undo. Also
 // checks that the plugin as shipped counts and shows no potions on a host that doesn't read the
 // quick slots (scripts/quick-slot-source.test.mjs checks it on one that does).
 import { test } from "node:test";
@@ -30,29 +30,27 @@ const action = (name, atMs) => ({ type: "action", action: name, atMs });
 const tick = (atMs) => ({ type: "tick", atMs });
 
 const last = (sent, type) => sent.filter((m) => m.type === type).at(-1);
-/** A section of the last view drawn: the Session view, or with `page` that page ("loot"). */
-const section = (sent, title, page) =>
-  sent
-    .filter((m) => m.type === "render" && m.page === page)
-    .at(-1)
-    .view.find((node) => node.title === title);
-const potions = (sent) => section(sent, "Potions");
-/**
- * Pot cost/hr and the potions' cost as the Session overview's bookkeeping shows them, from the
- * summary: "+" after a lower bound, null while not known.
- */
+const books = (sent) => last(sent, "summary").summary.books;
+/** The last view drawn: the Session view's notes, or History, whose page id is "loot". */
+const view = (sent, page) => sent.filter((m) => m.type === "render" && m.page === page).at(-1).view;
+/** What the Session view says about mesos and potions it can't read. */
+const notes = (sent) => view(sent).map((node) => node.text);
+/** The session's potion cost per hour and in all: "+" after a lower bound, null while not known. */
 const headline = (sent) => {
-  const books = last(sent, "summary").summary.books;
-  const atLeast = books.potionsAtLeast ? "+" : "";
+  const { potionsAtLeast, potionsPerHour, potions } = books(sent);
+  const atLeast = potionsAtLeast ? "+" : "";
   return {
-    perHour: books.potionsPerHour === null ? null : `${formatCompact(books.potionsPerHour)}${atLeast}`,
-    cost: books.potions === null ? null : `${formatDigits(books.potions)}${atLeast}`,
+    perHour: potionsPerHour === null ? null : `${formatCompact(potionsPerHour)}${atLeast}`,
+    cost: potions === null ? null : `${formatDigits(potions)}${atLeast}`,
   };
 };
-const potTable = (sent) => potions(sent).children.find((n) => n.kind === "table");
-const potLines = (sent) => potions(sent).children.filter((n) => n.kind === "partial" || n.kind === "empty").map((n) => n.text);
-const lootTable = (sent) => section(sent, "Past sessions", "loot").children.find((n) => n.kind === "table");
-const allTime = (sent) => Object.fromEntries(section(sent, "All time", "loot").children.find((n) => n.kind === "keyValue").items);
+/** What the Potions line opens to: each potion used, its count and its cost. */
+const potRows = (sent) => books(sent)?.potionLines?.map(({ name, used, cost }) => [name, used, cost]);
+const historyTable = (sent) => view(sent, "loot").find((node) => node.kind === "table");
+/** What row `r` of History opens to, by label. */
+const opened = (sent, r = 0) => Object.fromEntries(historyTable(sent).more[r].children.find((n) => n.kind === "keyValue").items);
+const allTimeChildren = (sent) => view(sent, "loot").find((node) => node.title === "All time").children;
+const allTime = (sent) => Object.fromEntries(allTimeChildren(sent).find((n) => n.kind === "keyValue").items);
 const renders = (sent) => sent.filter((m) => m.type === "render").length;
 /** Seconds from `start` to `end`, `step` apart. */
 const every = (start, step, end) => Array.from({ length: Math.floor((end - start) / step) + 1 }, (_, i) => start + i * step);
@@ -117,16 +115,15 @@ const startWith = (saved) => {
 };
 
 // As shipped, potions are counted from the quick slots, so from a host that doesn't read them
-// nothing about potions shows or is saved. Fails if the Potions section appears with nothing to
-// count from, or a session saves read time that would later read as "no potions used".
+// nothing about potions shows or is saved. Fails if a potion cost appears with nothing to count
+// from, or a session saves read time that would later read as "no potions used".
 test("as shipped, no potions are counted or shown without the quick slots", () => {
   const { send, sent, now } = play({ bundle: shipped, meat: every(30, 60, 600) });
-  assert.equal(potions(sent), undefined);
+  assert.equal(books(sent).potions, null);
+  assert.equal(potRows(sent), undefined);
   send(action("end", now));
-  assert.deepEqual(lootTable(sent).columns, ["Map", "Mesos/hr", "Profit/hr"]);
-  assert.deepEqual(section(sent, "All time", "loot").children, [
-    { kind: "empty", text: "Mesos you pick up and sell add up here, over every session." },
-  ]);
+  assert.equal(opened(sent).Potions, undefined);
+  assert.deepEqual(allTimeChildren(sent), [{ kind: "empty", text: "No mesos counted yet." }]);
   const past = last(sent, "save").data.history[0];
   assert.equal(past.maps[0].h, undefined);
   assert.equal(past.maps[0].u, undefined);
@@ -137,82 +134,59 @@ test("as shipped, no potions are counted or shown without the quick slots", () =
 // read. Fails if a use is lost, priced wrong, the rate uses the wrong time, or All time leaves out
 // the running session's potions.
 test("potions cost their shop price, and pot cost/hr is over the time they were counted", () => {
-  const { sent } = grind();
+  // One session from the day before, with ten Meat.
+  const { sent } = grind({ saved: { version: 1, history: [pastSession(T0 - 86_400_000)], current: null } });
   assert.deepEqual(headline(sent), { perHour: "9.3K", cost: "1,550" });
-  const table = potTable(sent);
-  assert.deepEqual(table.columns, ["Item", "Used", "Cost"]);
-  assert.deepEqual(table.rows, [
-    ["Meat", "×10", "800"],
-    ["Lemon", "×5", "750"],
+  assert.deepEqual(potRows(sent), [
+    ["Meat", 10, 800],
+    ["Lemon", 5, 750],
   ]);
-  assert.deepEqual(table.details, [["+160 HP each · 60/hr"], ["+150 MP each · 30/hr"]]);
-  assert.deepEqual(potions(sent).children.at(-1), {
-    kind: "text",
-    text: "Counted from your HP and MP numbers going up. Only Meat, Lemon, Orange Potion, White Potion and Blue Potion are counted.",
-    variant: "muted",
-  });
-  const view = sent.filter((m) => m.type === "render" && m.page === undefined).at(-1).view;
-  assert.deepEqual(view.slice(-3).map((node) => node.title), ["Potions", "Loot", "Past sessions"], "Potions sits above Loot");
-  // Each with its icon on a divider heading, open, as the overview's own sections are.
-  assert.deepEqual(view.slice(-3).map((node) => [node.icon, node.fold]), [["potion", "open"], ["loot", "open"], ["history", "closed"]]);
-  assert.equal(allTime(sent)["Pot cost"], "−1.55K", "All time counts the running session's potions");
+  assert.deepEqual(notes(sent), [], "nothing to say while all is well");
+  assert.equal(allTime(sent).Potions, "−2.35K", "All time counts the running session's potions too");
 });
 
-// With potions counted and two meso totals read, Loot gives the net after potions: Mesos/hr less
-// pot cost/hr. Fails if the net is missing once both rates are known, or takes the wrong cost.
-test("Loot gives mesos/hr after potions once both are known", () => {
-  const net = (sent) => section(sent, "Loot").children.find((n) => n.kind === "text" && n.text.includes("on potions"))?.text;
+// With potions counted and two meso totals read, the net and the net per hour both take the
+// potions out. Fails if either leaves them in, takes them out twice, or shows without a meso rate.
+test("the net and net per hour take the potions out once both are known", () => {
   const { sent } = grind({ also: { 60: (at) => [total(1_000_000, at)], 600: (at) => [total(1_018_000, at)] } });
   // 18,000 mesos over nine minutes of play is 120K/hr, less 9.3K/hr on potions.
-  assert.equal(net(sent), "111K/hr after 9.3K/hr on potions");
-  // Value: protects=the Session overview's bookkeeping takes the potions' cost out of the net once
-  // it's known, and says so; fails_when=the net leaves the potions in, takes them out twice, or
-  // keeps reading "before potions"; why_new=the loot tests' nets have no potion cost (null), and
-  // the panel's mock counts none (0); seam=none; no_claim=how the panel draws the sum (panel.test)
-  const books = last(sent, "summary").summary.books;
-  assert.deepEqual([books.pickedUp, books.sold, books.potions, books.net, books.netAfterPotions], [18_000, null, 1_550, 16_450, true]);
-  const unread = grind();
-  assert.equal(net(unread.sent), undefined, "no net without a mesos rate");
+  assert.equal(Math.round(books(sent).netPerHour), 110_700);
+  const { pickedUp, sold, potions, net, netAfterPotions } = books(sent);
+  assert.deepEqual([pickedUp, sold, potions, net, netAfterPotions], [18_000, null, 1_550, 16_450, true]);
+  assert.equal(books(grind().sent).netPerHour, null, "no net per hour without a mesos rate");
 });
 
-// The Loot tab lists Past sessions first and All time under it, whose rows add up from top to
-// bottom: mesos picked up plus loot sold, less pot cost, is the profit after pots. Fails if the
-// sections swap back, a row goes missing, or the profit leaves out a line above it.
-test("All time sits under Past sessions and adds up to the profit after pots", () => {
+// History lists the sessions first and All time under them. Both read as a sum from top to bottom:
+// picked up, less potions, plus sold, is the net. Fails if a line goes missing or out of order, or
+// a net leaves out a line above it.
+test("a session's row and All time each add up to the net after potions", () => {
   const { send, sent, now } = grind({ also: { 60: (at) => [total(1_000_000, at)], 600: (at) => [total(1_018_000, at)] } });
   send(action("end", now));
   send(tick(now + 11_000));
   send(event({ type: "MesoChanged", total: 1_030_000, source: "shop" }, now + 20_000));
-  const page = sent.filter((m) => m.type === "render" && m.page === "loot").at(-1);
   assert.deepEqual(
-    page.view.map((node) => node.title),
-    ["Past sessions", "All time"],
+    view(sent, "loot").map((node) => node.title ?? node.kind),
+    ["table", "All time"],
   );
   // 18,000 picked up and 12,000 sold, less 1,550 on potions.
-  assert.deepEqual(allTime(sent), { "Mesos picked up": "18K", "Loot sold": "12K", "Pot cost": "−1.55K", "Profit after pots": "28.4K" });
-  // 30,000 over the nine minutes of play between totals.
-  assert.equal(lootTable(sent).rows[0][2], "200K");
-  assert.ok(lootTable(sent).details[0].includes("Profit 30K"));
+  assert.deepEqual(Object.entries(allTime(sent)), [["Picked up", "18K"], ["Potions", "−1.55K"], ["Sold", "12K"], ["Net mesos", "28.4K"]]);
+  assert.equal(historyTable(sent).rows[0][2], "120K", "Mesos/hr is what was picked up");
+  const row = Object.entries(opened(sent)).filter(([label]) => ["Picked up", "Potions", "Sold", "Net mesos", "Net per hour"].includes(label));
+  // Per hour: 30,000 over the nine minutes of play between totals, less 9.3K/hr on potions.
+  assert.deepEqual(row, [["Picked up", "+18,000"], ["Potions", "−1,550"], ["Sold", "+12,000"], ["Net mesos", "+28,450"], ["Net per hour", "191K"]]);
 });
 
-// Pot cost/hr is in the bookkeeping in every state, and the Potions section opens with a visible
-// line saying why there's no rate yet. Fails if a rate shows early, or the line is missing, hidden
-// or untrue.
-test("pot cost/hr is in the bookkeeping in every state, with or without loot/hr", () => {
+// Pot cost/hr needs a minute of counting, not a meso rate. Fails if it shows early, waits for
+// mesos, or an unknown cost and a real 0 read the same.
+test("pot cost/hr shows after a minute, with or without mesos/hr", () => {
   const early = play({ seconds: 40, meat: [20] });
   assert.equal(headline(early.sent).perHour, null);
-  assert.deepEqual(potions(early.sent).children[0], { kind: "empty", text: "Pot cost/hr shows after a minute." });
-  // While HP and MP aren't read the minute never comes, and the reading line says why.
-  const unread = play({ seconds: 40, meat: [20], readers: { ...READING, hpMp: "learning" } });
-  assert.deepEqual(potLines(unread.sent), ["Learning your HP and MP digits from your EXP gains."]);
-  assert.deepEqual(potTable(early.sent).details, [["+160 HP each"]], "no uses/hr before a minute either");
+  assert.deepEqual(potRows(early.sent), [["Meat", 1, 80]], "the potion itself shows at once");
   const learning = grind({ readers: { ...READING, mesos: "learning" } });
   assert.equal(headline(learning.sent).perHour, "9.3K");
-  assert.equal(potions(learning.sent).children[0].kind, "table", "no waiting line once there's a rate");
   const none = play({ seconds: 120 });
   assert.deepEqual(headline(none.sent), { perHour: "0", cost: "0" }, "a real 0, not an unknown");
-  assert.deepEqual(potions(none.sent).children[0], { kind: "empty", text: "No potions used yet." });
-  assert.equal(potTable(none.sent), undefined);
+  assert.deepEqual(potRows(none.sent), []);
 });
 
 // The mini-HUD gets pot cost/hr once potions are counted, and with none counted it asks for the
@@ -232,36 +206,28 @@ test("the summary carries pot cost/hr, or asks for the pet's potions in a quick 
   assert.deepEqual([summary(shipped_.sent).potCostPerHour, summary(shipped_.sent).potsUncounted], [null, false], "no quick slots read");
 });
 
-// Maybe uses cost nothing, so the cost is a lower bound; heals from others say potions may be
-// undercounted. Fails if a maybe use is priced, or the cost claims to be exact when it can't be.
-test("maybe uses make pot cost a lower bound, and heals from others say so", () => {
+// Maybe uses cost nothing, so the cost is a lower bound. Fails if a maybe use is priced, or the
+// cost claims to be exact when it can't be.
+test("maybe uses make pot cost a lower bound", () => {
   const { send, sent, now } = grind();
   send(event({ type: "TestMaybe", item: MEAT, count: 2 }, now));
   assert.deepEqual(headline(sent), { perHour: "9.3K+", cost: "1,550+" });
-  assert.deepEqual(potTable(sent).rows[0], ["Meat", "×10", "800"]);
-  assert.deepEqual(potTable(sent).details[0], ["+160 HP each · 60/hr · +2 maybe"]);
-  send(event({ type: "TestHealing", resource: "hp", on: true }, now));
-  send(tick(now + 1000));
-  assert.deepEqual(potLines(sent), ["Some healing isn't from potions (a Heal, Drain or MP Eater), so potions may be undercounted."]);
+  assert.deepEqual(potRows(sent)[0], ["Meat", 10, 800]);
 });
 
 // Time when heals from others may have hidden potions is saved with the session after the heals
-// stop. Fails if that time isn't kept, or the healing line stays after the heals stop.
+// stop. Fails if that time isn't kept.
 test("heal time from others is kept after the heals stop", () => {
   const heal = (on) => (at) => [event({ type: "TestHealing", resource: "hp", on }, at)];
   const { send, sent, now } = grind({ also: { 100: heal(true), 200: heal(false) } });
-  assert.deepEqual(potLines(sent), [], "the healing line goes when the heals stop");
   send(action("end", now));
   assert.equal(last(sent, "save").data.history[0].maps[0].hm, 100_000);
 });
 
-// Value: protects=the bookkeeping says its potion cost covers only part of the session once the HP
-// and MP numbers went unread for over a minute, so the panel marks the cost at least and the net at
-// most; fails_when=potionsPartial ignores the uncounted time, or flags a session counted all along;
-// why_new=the net used to read as exact whatever time the potions were counted; seam=none;
-// no_claim=the panel's words for it (books.test)
-test("the bookkeeping says when potions were counted for only part of the session", () => {
-  const books = (sent) => last(sent, "summary").summary.books;
+// More than a minute with the HP and MP numbers unread makes the potion cost cover only part of
+// the session, so the panel marks it "at least". Fails if the uncounted time is ignored, or a
+// session counted all along is marked.
+test("the summary says when potions were counted for only part of the session", () => {
   assert.equal(books(grind().sent).potionsPartial, false, "counted all along");
   const readers = (hpMp) => (at) => [{ type: "readers", readers: { ...READING, hpMp }, atMs: at }];
   const covered = grind({ also: { 200: readers("covered"), 320: readers("reading") } });
@@ -270,28 +236,17 @@ test("the bookkeeping says when potions were counted for only part of the sessio
   assert.equal(books(blink.sent).potionsPartial, false, "half a minute covered is within the allowance");
 });
 
-// Each HP and MP reading state says why potions aren't counted, and the reading line comes before
-// the healing one. Fails if a state has no line, or the lines' order changes.
-test("each HP and MP reading state has its line, reading first", () => {
+// One short line says potions aren't being counted when the HP and MP numbers can't be seen, and
+// nothing shows while they're read or being learned. Fails if that passes silently, or a state the
+// player can do nothing about adds a line.
+test("the Session view says when HP and MP can't be seen, and nothing otherwise", () => {
   const { send, sent, now } = grind();
-  const say = (readers, at) => {
-    send({ type: "readers", readers: { ...READING, ...readers }, atMs: at });
-    return potLines(sent);
+  const say = (hpMp) => {
+    send({ type: "readers", readers: { ...READING, hpMp }, atMs: now });
+    return notes(sent);
   };
-  assert.deepEqual(say({ hpMp: "learning" }, now), ["Learning your HP and MP digits from your EXP gains."]);
-  assert.deepEqual(say({ hpMp: "missing_digits", hpMpMissing: "7" }, now), ["To read your HP and MP, MesoVibe waits for an EXP gain that shows a 7."]);
-  assert.deepEqual(say({ hpMp: "missing_digits", hpMpMissing: "045" }, now), [
-    "To read your HP and MP, MesoVibe waits for an EXP gain that shows a digit it hasn't seen yet: 0, 4 or 5.",
-  ]);
-  assert.deepEqual(say({ hpMp: "not_found" }, now), [
-    "Can't see your HP and MP numbers. Keep the bar at the bottom of the game in view. See What MesoVibe sees.",
-  ]);
-  send(event({ type: "TestHealing", resource: "mp", on: true }, now));
-  assert.deepEqual(say({ hpMp: "covered" }, now), [
-    "Potions aren't counted while your HP and MP numbers are covered.",
-    "Some healing isn't from potions (a Heal, Drain or MP Eater), so potions may be undercounted.",
-  ]);
-  assert.deepEqual(say({ hpMp: "off" }, now), ["Some healing isn't from potions (a Heal, Drain or MP Eater), so potions may be undercounted."]);
+  for (const hidden of ["not_found", "covered"]) assert.deepEqual(say(hidden), ["Potions not counted: can't see HP and MP"], hidden);
+  for (const quiet of ["learning", "missing_digits", "off", "reading"]) assert.deepEqual(say(quiet), [], quiet);
 });
 
 // HP and MP readings come four times a second; only a counted potion redraws the panel. Fails if
@@ -303,7 +258,7 @@ test("HP and MP readings redraw nothing until a potion is counted", () => {
   assert.equal(renders(sent), before);
   send(hpMp(620, 500, now + 1_250));
   assert.ok(renders(sent) > before);
-  assert.deepEqual(potTable(sent).rows, [["Meat", "×1", "80"]]);
+  assert.deepEqual(potRows(sent), [["Meat", 1, 80]]);
 });
 
 // Pot cost/hr's time grows only while the HP and MP numbers are read: five minutes at full HP
@@ -338,9 +293,9 @@ test("a pause counts no potion during it, and the first one after it", () => {
   send(hpMp(660, 500, now + 2_000));
   send(event({ type: "TestMaybe", item: MEAT, count: 1 }, now + 2_600));
   send(action("resume", now + 3_000));
-  assert.equal(potTable(sent), undefined);
+  assert.deepEqual(potRows(sent), []);
   send(hpMp(820, 500, now + 5_000));
-  assert.deepEqual(potTable(sent).rows, [["Meat", "×1", "80"]]);
+  assert.deepEqual(potRows(sent), [["Meat", 1, 80]]);
 });
 
 // A potion drunk before the session's first EXP gain, on the walk to a map or in town, isn't the
@@ -348,8 +303,7 @@ test("a pause counts no potion during it, and the first one after it", () => {
 // before the gain adds to the time potions were counted over.
 test("potions before the first EXP gain aren't counted, nor that time", () => {
   const { send, sent, now } = play({ seconds: 120, meat: [5], lead: true });
-  assert.equal(potTable(sent), undefined);
-  assert.ok(potLines(sent).includes("No potions used yet."));
+  assert.deepEqual(potRows(sent), []);
   send(action("end", now));
   const entry = last(sent, "save").data.history[0].maps[0];
   assert.equal(entry.u, undefined);
@@ -360,61 +314,59 @@ test("potions before the first EXP gain aren't counted, nor that time", () => {
 // maps up. Fails if a use or its time goes to the wrong map, or only one map is totalled.
 test("each potion counts on its map, and the session adds the maps up", () => {
   const { send, sent, now } = play({ meat: every(30, 60, 600), also: { 300: (at) => [map("bbbb", at)] } });
-  assert.deepEqual(potTable(sent).rows, [["Meat", "×10", "800"]]);
+  assert.deepEqual(potRows(sent), [["Meat", 10, 800]]);
   send(action("end", now));
   const maps = last(sent, "save").data.history[0].maps.map(({ k, u, h }) => ({ k, u, h }));
   assert.deepEqual(maps, [
     { k: "aaaa", u: [{ k: MEAT, c: 5 }], h: 300_000 },
     { k: "bbbb", u: [{ k: MEAT, c: 5 }], h: 300_000 },
   ]);
-  assert.equal(lootTable(sent).details[0].at(-1), "Pots 800: Meat ×10");
+  assert.equal(opened(sent).Potions, "−800");
 });
 
-// End keeps the session's potions with their cost frozen, and the Loot tab shows a pots line with
-// no Net column. All time takes the cost off, and with no mesos read has no profit to show. Fails
-// if the line or All time's rows are missing or wrong, a Net column comes back, or the next
-// session shows a Potions section before its first gain.
-test("an ended session shows its potions in the Loot tab", () => {
+// End keeps the session's potions with their cost frozen, and History shows that cost. With no
+// mesos read there's no net to show. Fails if the cost is missing or wrong, or a net appears from
+// potions alone.
+test("an ended session shows its potion cost in History", () => {
   const { send, sent, now } = grind();
   send(action("end", now));
   const past = last(sent, "save").data.history[0];
   assert.equal(past.pt, 1_550);
   assert.deepEqual(past.ps, { [MEAT]: "rises", 2010005: "rises" });
-  assert.equal(potions(sent), undefined, "the next session's Potions section waits for its first gain");
-  const table = lootTable(sent);
-  assert.deepEqual(table.columns, ["Map", "Mesos/hr", "Profit/hr"]);
-  assert.deepEqual(table.rows[0].slice(1), ["—", "—"], "no meso total read, nothing sold");
-  assert.equal(table.details[0].at(-1), "Pots 1.55K: Meat ×10, Lemon ×5");
-  assert.deepEqual(allTime(sent), { "Mesos picked up": "—", "Loot sold": "—", "Pot cost": "−1.55K", "Profit after pots": "—" });
+  assert.equal(books(sent), null, "the next session's sum waits for its first gain");
+  assert.deepEqual(historyTable(sent).columns, ["Map", "EXP/hr", "Mesos/hr"]);
+  assert.equal(historyTable(sent).rows[0][2], "—", "no meso total read");
+  assert.equal(opened(sent).Potions, "−1,550");
+  assert.equal(opened(sent)["Net mesos"], undefined);
+  assert.deepEqual(allTime(sent), { "Picked up": "—", Potions: "−1.55K", Sold: "—", "Net mesos": "—" });
 });
 
-// Maybe uses leave a past session's pot cost a lower bound, in its pots line and in All time.
+// Maybe uses leave a past session's pot cost a lower bound, in its row and in All time.
 // Fails if the "+" is lost once the session ends, so the cost reads as exact.
 test("a past session's cost keeps its + for maybe uses", () => {
   const { send, sent, now } = play({ meat: every(30, 60, 600) });
   send(event({ type: "TestMaybe", item: 2010005, count: 3 }, now));
   send(action("end", now));
-  assert.equal(lootTable(sent).details[0].at(-1), "Pots 800+: Meat ×10");
-  assert.equal(allTime(sent)["Pot cost"], "−800+");
+  assert.equal(opened(sent).Potions, "−800+");
+  assert.equal(allTime(sent).Potions, "−800+");
 });
 
 // A past session keeps the pot cost it ended with, so a later price change never rewrites it.
 // Fails if a saved session is re-priced from today's prices.
 test("a past session keeps the cost it was saved with", () => {
   const { sent } = startWith({ version: 1, history: [{ ...pastSession(T0), pt: 1_000 }], current: null });
-  assert.equal(lootTable(sent).details[0].at(-1), "Pots 1K: Meat ×10");
+  assert.equal(opened(sent).Potions, "−1,000");
 });
 
-// Sessions saved before potions were counted have no pot time: no pots line, and All time's pot
+// Sessions saved before potions were counted have no pot time: no Potions line, and All time's
 // cost covers only the sessions that counted potions. Fails if old sessions count as having used
 // no potions.
-test("sessions without potion counts have no pots line and stay out of All time's pot cost", () => {
+test("sessions without potion counts have no Potions line and stay out of All time's cost", () => {
   const old = pastSession(T0 - 7_200_000, { pots: false, mesos: 60_000 });
   const { sent } = startWith({ version: 1, history: [pastSession(T0), old], current: null });
-  const details = lootTable(sent).details;
-  assert.equal(details[0].at(-1), "Pots 800: Meat ×10");
-  assert.ok(!details[1].some((line) => line.startsWith("Pots")), "the old session has no pots line");
-  assert.equal(allTime(sent)["Pot cost"], "−800");
+  assert.equal(opened(sent, 0).Potions, "−800");
+  assert.equal(opened(sent, 1).Potions, undefined, "the old session has no Potions line");
+  assert.equal(allTime(sent).Potions, "−800");
 });
 
 // Undo of End puts the session back with the potions counted since, and no extra read time.
@@ -427,8 +379,7 @@ test("Undo after End keeps potions counted in its window", () => {
   // A maybe use in the window comes back too, so the cost stays a lower bound.
   send(event({ type: "TestMaybe", item: 2010005, count: 1 }, now + 1_600));
   send(action("undo-end", now + 2_000));
-  assert.deepEqual(potTable(sent).rows[0], ["Meat", "×11", "880"]);
-  assert.deepEqual(potTable(sent).details[1], ["+150 MP each · 30/hr · +1 maybe"]);
+  assert.deepEqual(potRows(sent)[0], ["Meat", 11, 880]);
   assert.equal(headline(sent).perHour, "9.78K+");
   send(action("end", now + 2_000));
   const entry = last(sent, "save").data.history[0].maps[0];
@@ -442,13 +393,13 @@ test("Undo after End keeps potions counted in its window", () => {
 test("Undo after Reset puts its potions back", () => {
   const { send, sent, now } = grind();
   send(action("reset", now));
-  assert.equal(potions(sent), undefined, "a reset session has no potions to show");
+  assert.equal(books(sent), null, "a reset session has no potions to show");
   send(exp(233_843, now + 1_000));
   send(hpMp(660, 500, now + 1_500));
   send(action("undo-reset", now + 2_000));
-  assert.deepEqual(potTable(sent).rows, [
-    ["Meat", "×11", "880"],
-    ["Lemon", "×5", "750"],
+  assert.deepEqual(potRows(sent), [
+    ["Meat", 11, 880],
+    ["Lemon", 5, 750],
   ]);
   send(action("end", now + 2_000));
   const entry = last(sent, "save").data.history[0].maps[0];
@@ -459,17 +410,12 @@ test("Undo after Reset puts its potions back", () => {
   ]);
 });
 
-// A potion counted from rises and its quick slot saves as "both", and the footnote drops "going up".
+// A potion counted from rises and its quick slot saves as "both".
 // Fails if one way overwrites the other, Undo loses its window's source, or slots are ignored.
 test("a potion counted from its quick slot too is saved as counted both ways", () => {
   const { send, sent, now } = grind();
   send(event({ type: "TestSlot", item: MEAT, count: 1 }, now));
-  assert.deepEqual(potTable(sent).rows[0], ["Meat", "×11", "880"]);
-  assert.deepEqual(potions(sent).children.at(-1), {
-    kind: "text",
-    text: "Counted from your quick slots, as their counts drop. Only Meat, Lemon, Orange Potion, White Potion and Blue Potion are counted.",
-    variant: "muted",
-  });
+  assert.deepEqual(potRows(sent)[0], ["Meat", 11, 880]);
   send(action("end", now));
   assert.deepEqual(last(sent, "save").data.history[0].ps, { [MEAT]: "both", 2010005: "rises" });
   // Lemon counted from its slot in the Undo window comes back counted both ways too.
@@ -485,9 +431,9 @@ test("a potion counted from its quick slot too is saved as counted both ways", (
 test("a use counts only as a whole number", () => {
   const { send, sent, now } = grind();
   for (const count of [1.5, Infinity, Number.NaN, -1]) send(event({ type: "TestSlot", item: MEAT, count }, now));
-  assert.deepEqual(potTable(sent).rows[0], ["Meat", "×10", "800"]);
+  assert.deepEqual(potRows(sent)[0], ["Meat", 10, 800]);
   send(event({ type: "TestSlot", item: MEAT, count: 2 }, now));
-  assert.deepEqual(potTable(sent).rows[0], ["Meat", "×12", "960"]);
+  assert.deepEqual(potRows(sent)[0], ["Meat", 12, 960]);
 });
 
 // A count source that throws never stops EXP counting. Fails if the event it threw on is lost.
@@ -514,17 +460,6 @@ test("a counted potion is saved within five seconds", () => {
   assert.deepEqual(last(sent, "save").data.current.maps[0].u, [{ k: MEAT, c: 1 }]);
 });
 
-// A potion raised by a recovery skill lists each amount, and one with none uses its own amount.
-// Fails if the amounts are joined wrongly or the line goes blank.
-test("a potion's line lists each amount it's counted at", () => {
-  const amounts = (at) => [
-    event({ type: "TestAmounts", item: MEAT, amounts: [160, 240] }, at),
-    event({ type: "TestAmounts", item: 2010005, amounts: [] }, at),
-  ];
-  const { sent } = grind({ also: { 300: amounts } });
-  assert.deepEqual(potTable(sent).details, [["+160 and +240 HP each · 60/hr"], ["+150 MP each · 30/hr"]]);
-});
-
 // A save from a newer build can count a potion this one doesn't know: it's left out, and the
 // tracker still starts. Fails if an unknown potion stops the tracker or shows up priced.
 test("a saved potion this build doesn't know is left out", () => {
@@ -533,13 +468,13 @@ test("a saved potion this build doesn't know is left out", () => {
   // No saved cost, so the cost shown is worked out from the counts.
   delete newer.pt;
   const { sent } = startWith({ version: 1, history: [newer], current: null });
-  assert.equal(lootTable(sent).details[0].at(-1), "Pots 800: Meat ×10");
-  assert.equal(allTime(sent)["Pot cost"], "−800");
+  assert.equal(opened(sent).Potions, "−800");
+  assert.equal(allTime(sent).Potions, "−800");
 });
 
 // Potion fields survive a save and a restart; a malformed one is dropped and the session kept.
 // Fails if a restart loses potions, one bad field loses the session or stops the tracker, or a bad
-// saved cost reaches the Loot tab.
+// saved cost reaches History.
 test("saves keep potion fields, and drop a malformed one with the session kept", () => {
   const { send, sent, now } = grind();
   send(action("pause", now));
@@ -549,14 +484,14 @@ test("saves keep potion fields, and drop a malformed one with the session kept",
     { k: 2010005, c: 5 },
   ]);
   const again = startWith(saved);
-  assert.equal(lootTable(again.sent).details[0].at(-1), "Pots 1.55K: Meat ×10, Lemon ×5", "a session left running ends with its potions");
+  assert.equal(opened(again.sent).Potions, "−1,550", "a session left running ends with its potions");
 
   // Maybe uses survive too, so the cost keeps its "+" after a restart.
   const maybe = grind();
   maybe.send(event({ type: "TestMaybe", item: MEAT, count: 2 }, maybe.now));
   maybe.send(action("end", maybe.now));
   const reloaded = startWith(JSON.parse(JSON.stringify(last(maybe.sent, "save").data)));
-  assert.equal(lootTable(reloaded.sent).details[0].at(-1), "Pots 1.55K+: Meat ×10, Lemon ×5");
+  assert.equal(opened(reloaded.sent).Potions, "−1,550+");
 
   const bad = pastSession(T0);
   bad.maps[0].u = [{ k: "Meat", c: 1 }, null, { k: MEAT, c: -2 }];
@@ -564,14 +499,13 @@ test("saves keep potion fields, and drop a malformed one with the session kept",
   bad.ps = 5;
   bad.pt = "a lot";
   const broken = startWith({ version: 1, history: [bad], current: null });
-  const table = lootTable(broken.sent);
-  assert.equal(table.rows.length, 1, "the session is kept");
-  assert.equal(table.details[0].some((line) => line.startsWith("Pots")), false);
+  assert.equal(historyTable(broken.sent).rows.length, 1, "the session is kept");
+  assert.equal(opened(broken.sent).Potions, undefined);
 
   // A malformed saved cost on a session with good counts is priced again at today's prices.
   for (const pt of ["a lot", -5, null]) {
-    const repriced = lootTable(startWith({ version: 1, history: [{ ...pastSession(T0), pt }], current: null }).sent);
-    assert.equal(repriced.details[0].at(-1), "Pots 800: Meat ×10", `saved cost ${JSON.stringify(pt)}`);
+    const repriced = startWith({ version: 1, history: [{ ...pastSession(T0), pt }], current: null });
+    assert.equal(opened(repriced.sent).Potions, "−800", `saved cost ${JSON.stringify(pt)}`);
   }
 });
 
@@ -587,6 +521,6 @@ test("MesoVibe 0.7.0 reads a save with potion fields", () => {
   assert.equal(old.history[0].maps[0].x, 3_780);
   assert.equal(old.history[0].maps[0].u, undefined, "0.7.0 drops what it doesn't know");
   const back = startWith(JSON.parse(JSON.stringify(old)));
-  assert.equal(lootTable(back.sent).rows.length, 1);
-  assert.ok(!lootTable(back.sent).details[0].some((line) => line.startsWith("Pots")), "a session 0.7.0 saved back counts no potions");
+  assert.equal(historyTable(back.sent).rows.length, 1);
+  assert.equal(opened(back.sent).Potions, undefined, "a session 0.7.0 saved back counts no potions");
 });

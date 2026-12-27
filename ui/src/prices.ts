@@ -4,19 +4,18 @@
 import { formatCompact, formatDigits } from "@mesovibe/sdk";
 
 import { clockTime } from "./chatlines.js";
-import { h, replace } from "./dom.js";
+import { h, icon, replace } from "./dom.js";
 import type { Candidate, Host, Pointed, PriceDetail, PriceMovers, PriceRow, PriceStatus, World } from "./ipc.js";
 
 export const WORLDS: [World, string][] = [
   ["windia", "Windia"],
   ["zenith", "Zenith"],
 ];
-const WORLD_NAME: Record<World, string> = { windia: "Windia", zenith: "Zenith" };
 
 const HOUR_MS = 60 * 60 * 1000;
 /** Prices older than this (two missed Cozy updates) turn muted and say how old they are. */
 export const STALE_MS = 12 * HOUR_MS;
-/** How long "Recently checked cleared." keeps its Undo. */
+/** How long "List cleared" keeps its Undo. */
 const UNDO_MS = 10_000;
 /** Items Recently checked keeps, like the host. */
 const RECENT_MAX = 8;
@@ -70,12 +69,12 @@ export function freshness(status: PriceStatus | null, world: World, now: number)
   const updated = status?.updated?.[world];
   if (status === null || updated === undefined) {
     const offline = status !== null && status.failed && !status.downloading;
-    return { stale: false, line: offline ? "Prices download when MesoVibe is online." : "Getting prices…" };
+    return { stale: false, line: offline ? "Prices download when you're online." : "Getting prices…" };
   }
   const at = Date.parse(updated);
   if (Number.isNaN(at) || now - at < STALE_MS) return { stale: false, line: null };
   const when = `${new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}, ${clockTime(at)}`;
-  const why = status.failed ? "MesoVibe can't reach its price service." : "No newer prices have come in since.";
+  const why = status.failed ? "Can't reach the price service." : "No newer ones yet.";
   return { stale: true, line: `Prices from ${when}. ${why}` };
 }
 
@@ -87,7 +86,7 @@ export function freshness(status: PriceStatus | null, world: World, now: number)
 export function chart(history: (number | null)[], days: string[]): HTMLElement {
   const points = history.flatMap((value, i) => (value === null ? [] : [{ i, value }]));
   if (points.length < 2) {
-    return h("p", { class: "text muted", attrs: { "data-key": "price-chart-empty" } }, "The 30-day chart fills in as daily prices are kept.");
+    return h("p", { class: "text muted", attrs: { "data-key": "price-chart-empty" } }, "No 30-day chart yet.");
   }
   const values = points.map((p) => p.value);
   const high = Math.max(...values);
@@ -138,14 +137,14 @@ export function chart(history: (number | null)[], days: string[]): HTMLElement {
   const lowDay = days.lastIndexOf(at(low)) === last ? "today" : `on ${dayName(at(low))}`;
   const sentence = `Usual price over 30 days: from ${priceText(first)} to ${priceText(end)}, high ${priceText(high)} ${highDay}, low ${priceText(low)} ${lowDay}.`;
 
-  const pointed = h("p", { class: "chart-pointed number", attrs: { "aria-hidden": "true" } });
+  const pointed = h("span", { class: "chart-pointed number", attrs: { "aria-hidden": "true" } });
   const frame = h(
     "div",
     {
       class: "chart-frame",
       on: {
         pointermove: (event) => {
-          const box = frame.getBoundingClientRect();
+          const box = svg.getBoundingClientRect();
           const i = Math.round((((event as PointerEvent).clientX - box.left) / box.width) * last);
           const day = Math.max(0, Math.min(last, i));
           const value = history[day];
@@ -164,8 +163,7 @@ export function chart(history: (number | null)[], days: string[]): HTMLElement {
     "figure",
     { class: "chart", attrs: { role: "img", "aria-label": sentence, "data-key": "price-chart" } },
     frame,
-    h("div", { class: "chart-ends", attrs: { "aria-hidden": "true" } }, h("span", {}, "30 days ago"), h("span", {}, "Today")),
-    pointed,
+    h("div", { class: "chart-ends", attrs: { "aria-hidden": "true" } }, h("span", {}, "30 days ago"), pointed, h("span", {}, "Today")),
   );
 }
 
@@ -212,6 +210,8 @@ export class PricesTab {
   private readonly main: HTMLElement;
   private readonly recentBlock: HTMLElement;
   private readonly moversBlock: HTMLElement;
+  /** When the prices are from, after the credit. */
+  private readonly age = h("span", { attrs: { "data-key": "price-source" } });
 
   constructor(
     private readonly host: Host,
@@ -231,6 +231,8 @@ export class PricesTab {
         "aria-autocomplete": "list",
         "aria-controls": "price-results",
         "aria-expanded": "false",
+        "aria-label": "Find an item",
+        placeholder: "Find an item",
         "data-key": "price-search",
       },
       on: {
@@ -239,7 +241,7 @@ export class PricesTab {
       },
     });
     this.live = h("p", { class: "visually-hidden", attrs: { role: "status", "aria-live": "polite", "data-key": "price-count" } });
-    this.worlds = h("div", { class: "segmented world-toggle", attrs: { role: "radiogroup", "aria-label": "Prices for world" } });
+    this.worlds = h("div", { class: "two-choice world-toggle", attrs: { role: "radiogroup", "aria-label": "Prices for world" } });
     this.note = h("p", { class: "text muted", attrs: { role: "status", "data-key": "price-note" } });
     this.main = h("div", { class: "price-main" });
     this.recentBlock = h("section", { class: "block", attrs: { "aria-label": "Recently checked", "data-key": "price-recent" } });
@@ -250,8 +252,7 @@ export class PricesTab {
       h(
         "section",
         { class: "block" },
-        h("div", { class: "search-head" }, h("label", { class: "label", attrs: { for: "price-search" } }, "Find an item"), this.worlds),
-        this.input,
+        h("div", { class: "search-row" }, h("div", { class: "search-field" }, icon("search"), this.input), this.worlds),
         this.live,
         this.note,
         this.main,
@@ -261,13 +262,13 @@ export class PricesTab {
       h(
         "p",
         { class: "text muted price-credit" },
-        "Free Market prices from ",
+        "Estimates from ",
         h(
           "button",
           { class: "link", attrs: { type: "button", "data-key": "price-credit" }, on: { click: () => void this.host.openPricePage(null, this.world).catch(() => {}) } },
           "Cozy Markets ↗",
         ),
-        ", which isn't part of MesoVibe. Prices are estimates.",
+        this.age,
       ),
     );
     window.setInterval(() => {
@@ -502,7 +503,7 @@ export class PricesTab {
         h(
           "button",
           {
-            class: "segment",
+            class: "choice",
             attrs: { type: "button", role: "radio", "aria-checked": this.world === world ? "true" : "false", "data-key": `price-world-${world}` },
             on: { click: () => this.pickWorld(world) },
           },
@@ -518,6 +519,8 @@ export class PricesTab {
     this.root.classList.toggle("stale", fresh.stale);
     if (this.note.textContent !== (fresh.line ?? "")) this.note.textContent = fresh.line ?? "";
     this.note.hidden = fresh.line === null;
+    const at = Date.parse(this.status?.updated?.[this.world] ?? "");
+    this.age.textContent = Number.isNaN(at) || fresh.stale ? "" : ` · ${clockTime(at)}`;
   }
 
   private paintMain(): void {
@@ -525,6 +528,7 @@ export class PricesTab {
     this.input.setAttribute("aria-expanded", searching && this.results.length > 0 ? "true" : "false");
     if (searching && this.active >= 0) this.input.setAttribute("aria-activedescendant", `price-result-${this.active}`);
     else this.input.removeAttribute("aria-activedescendant");
+    this.root.classList.toggle("searching", searching);
     if (searching) {
       replace(this.main, this.resultsList());
     } else if (this.teach !== null) {
@@ -532,7 +536,7 @@ export class PricesTab {
       replace(
         this.main,
         h("h2", { class: "price-title", attrs: { "data-key": "price-teach" } }, "Which item is this?"),
-        h("p", { class: "text muted" }, "MesoVibe is still learning this name. Pick it once and it's read from then on."),
+        h("p", { class: "text muted" }, "Pick it once, and MesoVibe knows it from then on."),
         this.rowButtons(rows, "price-teach-list", (_row, i) => this.answer(token, candidates[i] ?? null)),
         h(
           "button",
@@ -550,10 +554,10 @@ export class PricesTab {
       replace(this.main, ...this.detail(this.shown));
     } else if (this.recentIds.length === 0) {
       const how = !this.pointing
-        ? "Search for an item to see its Free Market price."
+        ? "Search for an item's Free Market price."
         : this.learning
-          ? "Point at a few different items in game so MesoVibe can learn their names, or search for one."
-          : "Point at an item in game, or search for one.";
+          ? "Point at a few items in game so MesoVibe learns their names."
+          : "Point at an item in game, or search.";
       replace(this.main, h("p", { class: "text muted", attrs: { "data-key": "price-how" } }, how));
     } else {
       replace(this.main);
@@ -562,12 +566,11 @@ export class PricesTab {
 
   private resultsList(): HTMLElement {
     if (this.results.length === 0) {
-      return h("p", { class: "state", attrs: { "data-key": "price-none" } }, `No item called "${this.query.trim()}". Check the spelling.`);
+      return h("p", { class: "state", attrs: { "data-key": "price-none" } }, `No item called "${this.query.trim()}"`);
     }
     return h(
       "div",
       { class: "price-list", attrs: { id: "price-results", role: "listbox", "aria-label": "Items found", "data-key": "price-results" } },
-      this.header(),
       ...this.results.map((row, i) =>
         h(
           "div",
@@ -586,16 +589,6 @@ export class PricesTab {
     );
   }
 
-  private header(): HTMLElement {
-    return h(
-      "div",
-      { class: "price-row price-head", attrs: { "aria-hidden": "true" } },
-      h("span", {}, "Item"),
-      h("span", { class: "num" }, "Usual"),
-      h("span", { class: "num" }, "Week"),
-    );
-  }
-
   private cells(row: PriceRow): HTMLElement[] {
     return [
       h("span", { class: "price-name" }, row.name, row.gender ? h("span", { class: "cell-detail" }, row.gender) : null),
@@ -610,7 +603,6 @@ export class PricesTab {
     return h(
       "div",
       { class: "price-list", attrs: { "data-key": key } },
-      this.header(),
       ...rows.map((row, i) =>
         h(
           "button",
@@ -634,49 +626,34 @@ export class PricesTab {
     const npc = item.npc === null ? "—" : formatDigits(item.npc);
     if (item.usual === null) {
       const why = item.untradeable
-        ? "This item can't be traded, so it has no Free Market price."
+        ? "Can't be traded"
         : this.status?.updated
-          ? "No Free Market price yet. Cozy Markets lists an item once enough shops sell it."
-          : "No Free Market prices have downloaded yet.";
+          ? "No Free Market price yet"
+          : "Prices haven't downloaded yet";
       return [
         name,
         h("p", { class: "text", attrs: { "data-key": "price-no-market" } }, why),
-        h("dl", { class: "key-value" }, h("dt", {}, "NPC shop pays"), h("dd", { class: "number" }, npc)),
+        h("dl", { class: "key-value" }, h("dt", {}, "NPC pays"), h("dd", { class: "number" }, npc)),
       ];
     }
     const range = item.low7d !== null && item.high7d !== null ? `${priceText(item.low7d)} – ${priceText(item.high7d)}` : "—";
     const count = (n: number | null) => (n === null ? "—" : formatDigits(n));
-    // The age line above says why old prices are old; here they only say from when.
-    const updated = this.status?.updated?.[this.world];
-    const at = updated === undefined ? Number.NaN : Date.parse(updated);
-    const source = Number.isNaN(at)
-      ? `${WORLD_NAME[this.world]} · Cozy Markets`
-      : freshness(this.status, this.world, Date.now()).stale
-        ? `${WORLD_NAME[this.world]} · Cozy Markets · from ${new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}`
-        : `${WORLD_NAME[this.world]} · Cozy Markets, updated ${clockTime(at)}`;
     return [
       name,
       h(
         "p",
         { class: "price-hero", attrs: { "data-key": "price-usual" } },
         h("span", { class: "number-hero price-figure" }, priceText(item.usual)),
-        h("span", { class: "hero-unit" }, " usual price"),
+        item.change === null ? null : h("span", { class: "change-line", attrs: { "data-key": "price-change" } }, move(item.change), h("span", { attrs: { "aria-hidden": "true" } }, " this week")),
       ),
-      item.change === null
-        ? h("p", { class: "text muted", attrs: { "data-key": "price-change" } }, "No weekly change yet.")
-        : h("p", { class: "text change-line", attrs: { "data-key": "price-change" } }, move(item.change), " from a week ago"),
       chart(item.history, item.historyDays),
       h(
         "dl",
-        { class: "key-value" },
-        h("dt", {}, "Week's range"),
-        h("dd", { class: "number price-figure" }, range),
-        h("dt", {}, "Sales"),
-        h("dd", { class: "number" }, count(item.sales)),
-        h("dt", {}, "Listings"),
-        h("dd", { class: "number" }, count(item.listings)),
-        h("dt", {}, "NPC shop pays"),
-        h("dd", { class: "number" }, npc),
+        { class: "price-facts" },
+        h("div", {}, h("dt", {}, "This week"), h("dd", { class: "number price-figure" }, range)),
+        h("div", {}, h("dt", {}, "NPC pays"), h("dd", { class: "number" }, npc)),
+        h("div", {}, h("dt", {}, "Sales"), h("dd", { class: "number" }, count(item.sales))),
+        h("div", {}, h("dt", {}, "Listings"), h("dd", { class: "number" }, count(item.listings))),
       ),
       item.page
         ? h(
@@ -689,7 +666,6 @@ export class PricesTab {
             "Open on Cozy Markets ↗",
           )
         : null,
-      h("p", { class: "text muted", attrs: { "data-key": "price-source" } }, source),
     ].filter((node): node is HTMLElement => node !== null);
   }
 
@@ -701,15 +677,17 @@ export class PricesTab {
         h(
           "div",
           { class: "notice-body", attrs: { role: "status" } },
-          h("span", {}, "Recently checked cleared."),
+          h("span", {}, "List cleared"),
           h("button", { class: "button secondary", attrs: { type: "button", "data-key": "price-recent-undo" }, on: { click: () => void this.undoClear() } }, "Undo"),
         ),
       );
       this.recentBlock.hidden = Date.now() >= cleared.until;
       return;
     }
-    this.recentBlock.hidden = this.recentRows.length === 0;
-    if (this.recentRows.length === 0) {
+    // The item on show is in full above; the list is the others.
+    const others = this.recentRows.filter((row) => row.id !== this.shown?.id);
+    this.recentBlock.hidden = others.length === 0;
+    if (others.length === 0) {
       replace(this.recentBlock);
       return;
     }
@@ -721,7 +699,7 @@ export class PricesTab {
         h("h2", { class: "label" }, "Recently checked"),
         h("button", { class: "text-button", attrs: { type: "button", "data-key": "price-recent-clear" }, on: { click: () => this.clearRecent() } }, "Clear"),
       ),
-      this.rowButtons(this.recentRows, "price-recent-rows"),
+      this.rowButtons(others, "price-recent-rows"),
     );
   }
 

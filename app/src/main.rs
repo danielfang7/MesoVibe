@@ -183,19 +183,19 @@ fn set_startup(on: bool, app: AppHandle) -> Result<presence::Startup, String> {
     presence::set_startup(&app, on)
 }
 
-/// Where updating stands, for the panel's update line and Settings > About.
+/// Where updating stands, for the panel's update line and Settings.
 #[tauri::command]
 fn update_status(updates: State<'_, updater::Updates>) -> updater::UpdateStatus {
     updates.status()
 }
 
-/// "Check now" in Settings > About.
+/// "Check now" in Settings.
 #[tauri::command]
 fn check_for_updates(updates: State<'_, updater::Updates>) {
     updates.check_now();
 }
 
-/// "Restart to update": the player's click is the only thing that installs an update. Async, so
+/// "Restart": the player's click is the only thing that installs an update. Async, so
 /// replacing the app and restarting run off the main thread.
 #[tauri::command]
 async fn install_update(
@@ -264,7 +264,7 @@ fn set_price_world(world: prices::World, store: State<'_, Store>) -> Result<Sett
     store.update(|s| s.price_world = world)
 }
 
-/// "Prices next to item tooltips" (Settings > Display): off, no tooltip is read and no label
+/// "Item prices" (Settings): off, no tooltip is read and no label
 /// shows (label.rs).
 #[tauri::command]
 fn set_price_label(on: bool, store: State<'_, Store>) -> Result<Settings, String> {
@@ -361,7 +361,7 @@ fn plugin_storage_set(plugin: String, value: Value, store: State<'_, Store>) -> 
     store.plugin_set(&plugin, &value)
 }
 
-/// The player's display choices (Settings > Display). Docking follows them from the engine's
+/// The player's display choices (Settings). Docking follows them from the engine's
 /// next tick.
 #[tauri::command]
 fn set_display(
@@ -377,7 +377,7 @@ fn set_display(
     })
 }
 
-/// Light or Dark (Settings > Display, or the panel's one-time "brighter look" line), passed on to
+/// Light or Dark (Settings, or the panel's one-time "brighter look" line), passed on to
 /// the mini-HUD so the two windows change together.
 #[tauri::command]
 fn set_look(look: Look, app: AppHandle, store: State<'_, Store>) -> Result<Settings, String> {

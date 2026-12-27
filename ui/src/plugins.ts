@@ -8,9 +8,6 @@ import type {
   PluginManifest,
   PluginPage,
   Readers,
-  RowAction,
-  SectionIcon,
-  SectionNode,
   SessionSummary,
   ToHost,
   ToPlugin,
@@ -247,11 +244,8 @@ export function confirmDialog(confirm: Confirm, onConfirm: () => void): void {
         "div",
         { class: "float-card" },
         h("h2", { attrs: { id: "dialog-title" } }, confirm.title),
-        h("p", { class: "label" }, "Deletes"),
-        h("ul", {}, ...confirm.deletes.map((line) => h("li", {}, line))),
-        h("p", { class: "label" }, "Keeps"),
-        h("ul", {}, ...confirm.keeps.map((line) => h("li", {}, line))),
-        h("p", {}, "This can't be undone."),
+        h("p", {}, `${confirm.deletes.join(" ")} This can't be undone.`),
+        confirm.keeps.length === 0 ? null : h("p", { class: "muted" }, confirm.keeps.join(" ")),
         h("div", { class: "dialog-actions" }, cancel, go),
       ),
     ),
@@ -277,41 +271,6 @@ export function renderView(
   folds: Folds | null = null,
 ): Node[] {
   return nodes.map((node, i) => renderNode(node, act, `${path}.${i}`, pictures, folds));
-}
-
-const SECTION_ICONS: Record<SectionIcon, Parameters<typeof icon>[0]> = { history: "history", loot: "loot", potion: "potion" };
-
-/**
- * A section with an icon or a fold: a divider heading like the Session overview's, its icon and
- * title, and with a fold a Hide details / Show details button that hides only what's under it.
- */
-function dividedSection(node: SectionNode, body: Node[], key: string, folds: Folds | null): Node {
-  const heading = h("h2", { class: "splitter-heading" }, node.icon === undefined ? null : icon(SECTION_ICONS[node.icon]), node.title);
-  if (node.fold === undefined) return h("section", { class: "block divided" }, h("div", { class: "splitter" }, heading), ...body);
-  const id = `fold-${key.replaceAll(".", "-")}`;
-  const content = h("div", { class: "block-body", attrs: { id } }, ...body);
-  const words = h("span", {});
-  const toggle = h(
-    "button",
-    // Keyed by its title, so a redraw finds it again and keeps the keyboard on it.
-    { class: "splitter-toggle", attrs: { type: "button", "aria-controls": id, "data-key": `fold:${node.title}` } },
-    words,
-    h("span", { class: "visually-hidden" }, ` of ${node.title}`),
-    icon("chevron"),
-  );
-  let open = folds?.get(node.title) ?? node.fold === "open";
-  const paint = () => {
-    content.hidden = !open;
-    toggle.setAttribute("aria-expanded", open ? "true" : "false");
-    words.textContent = open ? "Hide details" : "Show details";
-  };
-  paint();
-  toggle.addEventListener("click", () => {
-    open = !open;
-    folds?.set(node.title, open);
-    paint();
-  });
-  return h("section", { class: "block divided" }, h("div", { class: "splitter" }, heading, toggle), content);
 }
 
 /**
@@ -377,11 +336,8 @@ function renderNode(
   folds: Folds | null = null,
 ): Node {
   switch (node.kind) {
-    case "section": {
-      const body = renderView(node.children, act, pictures, key, folds);
-      if (node.icon !== undefined || node.fold !== undefined) return dividedSection(node, body, key, folds);
-      return h("section", { class: "block" }, h("h2", { class: "label" }, node.title), ...body);
-    }
+    case "section":
+      return h("section", { class: "block" }, h("h2", { class: "label" }, node.title), ...renderView(node.children, act, pictures, key, folds));
     case "row":
       return h("div", { class: "row" }, ...renderView(node.children, act, pictures, key, folds));
     case "divider":
@@ -421,27 +377,9 @@ function renderNode(
     case "table": {
       const numeric = node.numeric ?? [];
       const details = node.details ?? [];
-      const rowActions = node.rowActions;
-      /** The row's icon button in a last column, when the table has any. */
-      const actionCell = (action: RowAction | null | undefined) =>
-        rowActions === undefined
-          ? null
-          : h(
-              "td",
-              { class: "row-action" },
-              action === null || action === undefined
-                ? null
-                : h(
-                    "button",
-                    {
-                      class: "row-action-button",
-                      // Keyed by its action, not its place: once its row is gone, nothing else takes its focus.
-                      attrs: { type: "button", "aria-label": action.label, title: action.label, "data-key": `row-action:${action.action}` },
-                      on: { click: () => act(action.action) },
-                    },
-                    icon(action.icon),
-                  ),
-            );
+      /** A row's first cell as the button that opens the rest of it. */
+      const opener = (rowKey: string, content: (Node | string)[]) =>
+        h("button", { class: "row-open", attrs: { type: "button", "data-key": `row:${rowKey}` } }, icon("chevron"), h("span", {}, ...content));
       return h(
         "table",
         { class: "table" },
@@ -452,29 +390,39 @@ function renderNode(
             "tr",
             {},
             ...node.columns.map((c, i) => h("th", { class: numeric[i] ? "num" : "" }, c)),
-            rowActions === undefined ? null : h("th", { class: "row-action" }, h("span", { class: "visually-hidden" }, "Actions")),
           ),
         ),
         h(
           "tbody",
           {},
-          ...node.rows.map((row, r) =>
-            h(
-              "tr",
-              {},
-              ...row.map((cell, i) => {
-                const detail = i === 0 ? details[r] : null;
-                const lines = detail === null || detail === undefined ? [] : Array.isArray(detail) ? detail : [detail];
-                return h(
-                  "td",
-                  { class: numeric[i] ? "num number" : "" },
-                  cellContent(cell, pictures),
-                  ...lines.filter((line) => line !== "").map((line) => h("span", { class: "cell-detail" }, line)),
-                );
-              }),
-              actionCell(rowActions?.[r]),
-            ),
-          ),
+          ...node.rows.flatMap((row, r) => {
+            const more = node.more?.[r] ?? null;
+            const cells = row.map((cell, i) => {
+              const detail = i === 0 ? details[r] : null;
+              const lines = detail === null || detail === undefined ? [] : Array.isArray(detail) ? detail : [detail];
+              const content = [cellContent(cell, pictures), ...lines.filter((line) => line !== "").map((line) => h("span", { class: "cell-detail" }, line))];
+              return h("td", { class: numeric[i] ? "num number" : "" }, ...(i === 0 && more !== null ? [opener(more.key, content)] : content));
+            });
+            const tr = h("tr", {}, ...cells);
+            if (more === null) return [tr];
+            // The rest of the row, under it: the whole row opens it, and its first cell is the button.
+            const rest = h("tr", { class: "row-more" }, h("td", { attrs: { colspan: String(node.columns.length) } }, ...renderView(more.children, act, pictures, `${key}.${more.key}`, folds)));
+            const id = `row:${more.key}`;
+            let open = folds?.get(id) ?? false;
+            const paint = () => {
+              rest.hidden = !open;
+              tr.classList.toggle("open", open);
+              tr.querySelector(".row-open")?.setAttribute("aria-expanded", open ? "true" : "false");
+            };
+            tr.classList.add("openable");
+            tr.addEventListener("click", () => {
+              open = !open;
+              folds?.set(id, open);
+              paint();
+            });
+            paint();
+            return [tr, rest];
+          }),
         ),
       );
     }

@@ -16,10 +16,10 @@ import { clockScript } from "./stepped-clock.mjs";
 const REPO = fileURLToPath(new URL("../", import.meta.url));
 /** A clock that stands still until a test steps it, from a fixed day, with the same dice every run. */
 const CLOCK = clockScript(Date.UTC(2026, 10, 28, 19, 0), 1);
-/** Counts from now each time the tracker's view under the overview is drawn again, in `window.__redraws`. */
+/** Counts from now each time the open view is drawn again, in `window.__redraws`. */
 const redrawsCounted = `(() => {
   window.__redraws = 0;
-  new MutationObserver(() => window.__redraws++).observe(document.querySelector(".session-rest"), { childList: true });
+  new MutationObserver(() => window.__redraws++).observe(document.querySelector(".view"), { childList: true });
   return true;
 })()`;
 
@@ -39,6 +39,17 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     await page.evaluate(`document.querySelector('[aria-label="Settings"]').click()`);
   };
 
+  // Minutes of play on a stepped clock (scripts/stepped-clock.mjs), run in a moment: the stand-in's
+  // timers wait for `window.__clock.advance(ms)`, and its dice roll the same every run.
+  const stepped = (scenario) => browser.open(at(scenario), { init: CLOCK });
+  const advance = (page, ms) => page.evaluate(`window.__clock.advance(${ms})`);
+  /** Five seconds in: the game is read, and the Session Tracker has said the level it read. */
+  const trackerReads = async (page) => {
+    await page.until(`document.querySelector(".strip")`, "the panel");
+    await advance(page, 5_000);
+    await page.until(`document.querySelector(".overview")?.hidden === false`, "the Session Tracker's first summary");
+  };
+
   // A new install goes straight to the panel and reads the game: no first-run screen, and no
   // Safe mode offer while it looks for the game. "Open with MapleStory Classic" starts on. Fails
   // if a first-run choice comes back, Safe mode is offered outside Settings, or the switch starts
@@ -46,41 +57,44 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
   await t.test("a new install reads the game straight away, with Open with MapleStory Classic on", async () => {
     const page = await browser.open(at("first"));
     const status = `document.querySelector(".status-text")?.textContent`;
-    await page.until(`${status} && ${status} !== "Reading game"`, "looking for the game");
+    await page.until(`${status} === "Looking for the game…"`, "looking for the game");
     const buttons = `[...document.querySelectorAll("button")].map((b) => b.textContent.trim())`;
     assert.ok(!(await page.evaluate(buttons)).includes("Use Safe mode"), "no Safe mode offer while looking");
-    await page.until(`/^(Reading game|Session in progress)$/.test(${status})`, "reading");
+    await page.until(`/^(Ready|Live)$/.test(${status})`, "reading");
     assert.doesNotMatch(await page.evaluate("document.body.innerText"), /Before you start/);
     await openSettings(page);
     assert.equal(await page.until(checked("settings-startup"), "the startup switch"), "true", "on from the first start");
     assert.match(
       await page.evaluate(textOf("settings-startup-note")),
-      /waits in the Dock\..+click its Dock icon to open it again, or Quit from the Dock\. Off, closing the panel quits MesoVibe\.$/,
+      /^MesoVibe waits in the Dock and opens with the game\. Off, closing the panel quits it\.$/,
     );
-    // About credits the game data, including what Meat and Lemon restore.
-    assert.match(await page.evaluate("document.body.innerText"), /OSMS Data Explorer.+what Meat and Lemon restore\./);
+    // Credits names the game data, including what Meat and Lemon restore.
+    await page.evaluate(`document.querySelector('[data-key="fold-Credits"]').click()`);
+    assert.match(await page.until(`document.querySelector('[data-key="fold-Credits"]').parentElement.open && document.body.innerText`, "Credits open"), /OSMS Data Explorer.+what Meat and Lemon restore\./);
     assert.deepEqual(page.errors, []);
     page.close();
   });
 
-  // A reading no EXP gain has confirmed yet shows in the strip with what confirms it. Fails if
-  // the strip says "Reading game" while the session can't count it yet.
+  // A reading no EXP gain has confirmed yet says what confirms it. Fails if the panel says it's
+  // ready while the session can't count the reading yet.
   await t.test("an unconfirmed first reading shows with what confirms it", async () => {
     const page = await browser.open(at("checking"));
-    const status = `document.querySelector(".status-text")?.textContent`;
-    await page.until(`${status} === "Reading Lv 42, 64.62%. Your first few EXP gains confirm it. Only the first time."`, "checking");
+    await page.until(`document.querySelector(".status-text")?.textContent === "Checking…"`, "checking");
+    assert.equal(await page.evaluate(`document.querySelector(".start-title").textContent`), "Get a few kills");
+    assert.equal(await page.evaluate(`document.querySelector(".start .help").textContent`), "MesoVibe is checking your EXP bar. First time only.");
     assert.deepEqual(page.errors, []);
     page.close();
   });
 
-  // A bar showing only its percent, with the level tiles unknown, asks for the level in the strip:
+  // A bar showing only its percent, with the level tiles unknown, asks for the level:
   // text that isn't a level is caught in the panel, a level the tiles can't show comes back
   // refused, and the right one closes the question. Fails if the question is missing, typing is
   // lost to the statuses arriving, or an answer isn't sent.
-  await t.test("a level the bar doesn't show is asked for in the strip", async () => {
+  await t.test("a level the bar doesn't show is asked for before the session", async () => {
     const page = await browser.open(at("level"));
     const status = `document.querySelector(".status-text")?.textContent`;
-    await page.until(`${status} === "Enter your level to start counting EXP."`, "the question");
+    await page.until(`${status} === "Enter your level"`, "the question");
+    assert.equal(await page.evaluate(`document.querySelector(".start-title").textContent`), "What's your level?");
     await page.until(`document.querySelector('[data-key="level-input"]')`, "the level field");
     assert.equal(await page.evaluate(`document.querySelector('label[for="level-input"]')?.textContent`), "Your level");
     const save = (typed) => `(() => {
@@ -89,16 +103,16 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
       document.querySelector('[data-key="level-ask"]').requestSubmit();
     })()`;
     await page.evaluate(save("seventy"));
-    assert.equal(await page.evaluate(textOf("level-error")), "Type your level as a number, like 71.");
+    assert.equal(await page.evaluate(textOf("level-error")), "Enter a number, like 71.");
     assert.equal(await page.evaluate(`window.__mockLevels`), undefined, "nothing sent");
     await page.evaluate(save("17"));
-    await page.until(`${textOf("level-error")} === "That doesn't match the level on your status bar. Check it and try again."`, "refused");
+    await page.until(`${textOf("level-error")} === "That doesn't match your status bar."`, "refused");
     // Statuses keep arriving: the field and what's typed in it stay.
     await page.evaluate(`document.querySelector('[data-key="level-input"]').value = "7"`);
     await new Promise((resolve) => setTimeout(resolve, 600));
     assert.equal(await page.evaluate(`document.querySelector('[data-key="level-input"]').value`), "7");
     await page.evaluate(save("71"));
-    await page.until(`document.querySelector('[data-key="level-ask"]') === null && ${status} !== "Enter your level to start counting EXP."`, "the question closed");
+    await page.until(`document.querySelector('[data-key="level-ask"]') === null && ${status} !== "Enter your level"`, "the question closed");
     assert.deepEqual(await page.evaluate(`window.__mockLevels`), [17, 71]);
     assert.deepEqual(page.errors, []);
     page.close();
@@ -109,10 +123,10 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
   await t.test("a ready update is offered in the strip and installs only when clicked", async () => {
     const page = await browser.open(at("update"));
     const line = `document.querySelector('[data-key="strip-update"]')?.textContent`;
-    assert.equal(await page.until(line, "the update line"), "MesoVibe 0.2.0 is ready.Restart to update");
+    assert.equal(await page.until(line, "the update line"), "Version 0.2.0 is readyRestart");
     assert.equal(await page.evaluate("window.__mockInstalls.count"), 0, "nothing installs on its own");
     await page.evaluate(`document.querySelector('[data-key="strip-update-restart"]').click()`);
-    await page.until(`${line} === "Restarting into MesoVibe 0.2.0…"`, "restarting");
+    await page.until(`${line} === "Restarting into 0.2.0…"`, "restarting");
     assert.equal(await page.evaluate("window.__mockInstalls.count"), 1);
     assert.deepEqual(page.errors, []);
     page.close();
@@ -123,85 +137,92 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     assert.match(await failed.until(status, "About's update line"), /^Update check failed\. MesoVibe couldn't reach GitHub/);
     assert.equal(await failed.evaluate(line), "", "a failed check stays out of the strip");
     await failed.evaluate(`document.querySelector('[data-key="settings-update-check"]').click()`);
-    await failed.until(`${status}?.startsWith("MesoVibe is up to date. Last checked at ")`, "up to date after Check now");
+    await failed.until(`${status} === "Up to date"`, "up to date after Check now");
     assert.deepEqual(failed.errors, []);
     failed.close();
   });
 
-  // The overview's map shows as a picture of its name, with a name screen readers can say, and its
-  // bookkeeping shows the mesos read from the inventory, with "—" for loot not sold yet. Fails if the
-  // picture never arrives from the host, is drawn without its mask, or the Mesos picked up or Loot
-  // sold rows are missing.
-  await t.test("the overview shows the map's name picture, and its bookkeeping the mesos read from the inventory", async () => {
+  // The Session view shows the map as a picture of its name, and under the EXP the mesos read from
+  // the inventory, adding up on screen. Fails if the picture never arrives or is drawn without its
+  // mask, a row is signed wrong, or the net leaves out a row over it.
+  await t.test("the Session view shows the map's name picture, and the mesos read from the inventory", async () => {
     const page = await browser.open(at("loot"));
-    const picture = `document.querySelector('.overview .mapline .game-text[aria-label^="The map you"]')`;
+    const picture = `document.querySelector('.map-name .game-text[aria-label^="The map you"]')`;
     await page.until(`${picture}?.style.maskImage?.startsWith('url("data:image/png')`, "the map's picture");
     assert.ok(await page.evaluate(`${picture}.getBoundingClientRect().width > 0`), "drawn with a size");
-    const row = (label) => `[...document.querySelectorAll(".view dt")].find((d) => d.textContent === ${JSON.stringify(label)})?.nextElementSibling?.textContent`;
-    const picked = await page.until(`/^\\+[\\d,]+$/.test(${row("Mesos picked up")} ?? "") && ${row("Mesos picked up")}`, "the Mesos picked up row");
-    assert.match(picked, /^\+[\d,]+$/, "a gain, signed");
-    assert.equal(await page.evaluate(row("Loot sold")), "—");
-    // The net adds up the rows above it, and says when it leaves potions out.
-    assert.match(await page.evaluate(`document.querySelector(".book-total").textContent`), /^Net (mesos|before potions)([+−][\d,]+|0)$/);
-    // The bookkeeping adds up on screen, in its order: mesos picked up less the potion expense,
-    // then loot sold (and any big jumps counted), is the net, which says "Net before potions"
-    // exactly while the expense is "—". Fails if a row is out of order or signed wrong, one is left
-    // out of the net, or the net is labeled after potions while their cost isn't known.
+    const book = (label) => `[...document.querySelectorAll(".book-rows > div")].find((d) => d.querySelector("dt").textContent === ${JSON.stringify(label)})?.querySelector("dd").textContent`;
+    await page.until(`/^\\+[\\d,]+$/.test(${book("Picked up")} ?? "")`, "the mesos picked up, signed");
+    // What isn't known yet has no row, rather than a dash. Fails if one comes back.
+    assert.equal(await page.evaluate(book("Sold")), undefined, "nothing sold yet");
     // One read, so a meso total arriving between rows can't split the sum.
-    const books = await page.evaluate(`[...document.querySelectorAll(".book-rows > div")].map((d) => [d.querySelector("dt").textContent, d.querySelector("dd").textContent])`);
-    const amount = (text) => (text === "—" ? null : (text.startsWith("−") ? -1 : 1) * Number(text.replace(/\D/g, "")));
+    const books = await page.evaluate(`[...document.querySelectorAll(".book-rows > div")].map((d) => [d.querySelector("dt").firstChild.textContent, d.querySelector("dd").textContent])`);
+    const amount = (text) => (text.startsWith("−") ? -1 : 1) * Number(text.replace(/\D/g, ""));
     const [netLabel, netText] = books.at(-1);
-    const rows = Object.fromEntries(books.slice(0, -1));
-    assert.deepEqual(Object.keys(rows).filter((label) => label !== "Big jumps counted"), ["Mesos picked up", "Potion expense", "Loot sold"]);
-    const sum = Object.values(rows).reduce((total, text) => total + (amount(text) ?? 0), 0);
-    assert.equal(amount(netText), sum, `${netLabel} ${netText} adds up ${JSON.stringify(rows)}`);
-    assert.equal(netLabel, rows["Potion expense"] === "—" ? "Net before potions" : "Net mesos");
-    // Value: protects=the Loot notes under the overview (how fresh the meso total is, Count it)
-    // show without a click: Loot starts open, unlike Past sessions; fails_when=a section folding
-    // "open" is drawn closed, or the panel starts every fold closed; why_new=the panel tests open
-    // only Past sessions, which starts closed; seam=none; no_claim=which sections fold, and how
-    // (pots-plugin.test)
-    const lootFold = `document.querySelector('[data-key="fold:Loot"]')`;
-    assert.equal(await page.until(`${lootFold}?.getAttribute("aria-expanded")`, "the Loot notes"), "true");
-    assert.equal(await page.evaluate(`${lootFold}.textContent`), "Hide details of Loot");
-    const lootNotes = `document.getElementById(${lootFold}.getAttribute("aria-controls"))`;
-    assert.match(await page.evaluate(`${lootNotes}.checkVisibility() && ${lootNotes}.innerText`), /Mesos read/);
+    const rows = books.slice(0, -1);
+    assert.equal(rows[0][0], "Picked up", "what was picked up comes first");
+    assert.equal(amount(netText), rows.reduce((total, [, text]) => total + amount(text), 0), `${netLabel} ${netText} adds up ${JSON.stringify(rows)}`);
+    // The net says when it leaves the potions out: exactly while their cost isn't known.
+    assert.equal(netLabel, rows.some(([label]) => label === "Potions") ? "Net mesos" : "Net before potions");
+    assert.deepEqual(page.errors, []);
+    page.close();
+  });
 
-    // The Loot tab shows Past sessions, then All time. Fails if its rail item doesn't show the
-    // tracker's Loot page.
-    await page.evaluate(`document.querySelector('[aria-label="Loot"]').click()`);
-    const allTime = `[...document.querySelectorAll(".view h2, .view h3")].some((h) => h.textContent === "All time")`;
-    await page.until(allTime, "the Loot tab's All time");
-    // A session saved by an older build keeps what its pickup notices counted, marked "≈" and read
-    // aloud as "about". Fails if the estimate loses its mark or its spoken "about".
-    // Profit/hr, the third column; the delete button's cell comes after it.
-    const estimate = `document.querySelector(".view table tbody td:nth-child(3)")`;
-    assert.match(await page.until(`${estimate}?.textContent`, "the older session's row"), /^≈about [\d.]+K$/);
+  // History lists past sessions side by side, then All time. A row opens for the rest of it, and a
+  // session saved by an older build keeps its pickup estimate, marked "≈" and read aloud as
+  // "about". Fails if a row doesn't open, closes on the next redraw, loses the estimate's mark, or
+  // All time stands still while History is open.
+  await t.test("History compares past sessions, opens one for the rest, and keeps All time up to date", async () => {
+    const page = await browser.open(at("loot"));
+    await page.until(`document.querySelector('.rail [aria-label="History"]')`, "the rail");
+    await page.evaluate(`document.querySelector('.rail [aria-label="History"]').click()`);
+    const opener = `document.querySelector(".view .row-open")`;
+    await page.until(opener, "the older session's row");
+    assert.deepEqual(await page.evaluate(`[...document.querySelector(".view .table thead tr").cells].map((c) => c.textContent)`), ["Map", "EXP/hr", "Mesos/hr"]);
+    const estimate = `document.querySelector(".view .table tbody td:nth-child(3)")`;
+    assert.match(await page.evaluate(`${estimate}.textContent`), /^≈about [\d.]+K$/);
     assert.equal(await page.evaluate(`${estimate}.querySelector(".visually-hidden")?.textContent`), "about ", "screen readers hear the estimate as about");
-    // The Loot tab keeps up while it's open. Fails if mesos read with it open only show once the
-    // tab is opened again.
-    const opened = await page.until(row("Mesos picked up"), "All time's mesos picked up");
-    await page.until(`((m) => m !== undefined && m !== ${JSON.stringify(opened)})(${row("Mesos picked up")})`, "All time's mesos rising with the Loot tab open");
 
-    // What MesoVibe sees shows the HP, MP, map, mesos and quick-slot rows, and Reads lists them, not
-    // the pickup notices. Fails if a row or its value is missing, or the notices come back.
-    await page.evaluate(`document.querySelector('[aria-label="What MesoVibe sees"]').click()`);
-    const hpMp = `document.querySelector('[data-key="sees-hp-mp"]')?.textContent`;
-    assert.match(await page.until(hpMp, "the HP and MP row"), /^HP and MPHP \d+\/1386 · MP \d+\/1140$/);
-    const reads = `[...document.querySelectorAll(".view p")].some((p) => p.textContent === "The HP and MP numbers next to the EXP bar.")`;
-    assert.equal(await page.evaluate(reads), true);
-    assert.equal(await page.evaluate(textOf("sees-mesos")), "MesosRead whenever your inventory, an NPC shop or storage is open.");
-    const readsMesos = `[...document.querySelectorAll(".view p")].some((p) => p.textContent === "Your mesos, when your inventory, an NPC shop or storage is open: the mesos you carry, never the amount stored.")`;
-    assert.equal(
-      await page.evaluate(textOf("sees-slots")),
-      "Quick slotsRead up to 4 times a second: which item each slot holds, and when its count changes.",
-    );
-    const readsSlots = `[...document.querySelectorAll(".view p")].some((p) => p.textContent === "Your quick slots: which item each holds and when its count changes, to count the potions you drink.")`;
-    assert.equal(await page.evaluate(readsSlots), true);
-    assert.equal(await page.evaluate(readsMesos), true);
-    assert.equal(await page.evaluate(`document.querySelector('[data-key="sees-notices"]')`), null);
-    assert.equal(await page.evaluate(`[...document.querySelectorAll(".view p")].some((p) => p.textContent.includes("pickup notices"))`), false);
+    const more = `document.querySelector(".view .row-more")`;
+    assert.deepEqual(await page.evaluate(`[${opener}.getAttribute("aria-expanded"), ${more}.checkVisibility()]`), ["false", false], "closed to start");
+    await page.evaluate(`${opener}.focus(); ${opener}.click()`);
+    assert.deepEqual(await page.evaluate(`[${opener}.getAttribute("aria-expanded"), ${more}.checkVisibility()]`), ["true", true]);
+    assert.match(await page.evaluate(`${more}.textContent`), /Loot, estimated≈about [\d.]+K/);
+    const row = (label) => `[...document.querySelectorAll(".view .block dt")].find((d) => d.textContent === ${JSON.stringify(label)})?.nextElementSibling?.textContent`;
+    const before = await page.until(row("Picked up"), "All time's mesos picked up");
+    await page.until(`((m) => m !== undefined && m !== ${JSON.stringify(before)})(${row("Picked up")})`, "All time's mesos rising with History open");
+    assert.equal(await page.evaluate(`${opener}.getAttribute("aria-expanded")`), "true", "still open after a redraw");
+    assert.equal(await page.evaluate(`document.activeElement === ${opener}`), true, "the keyboard keeps its place");
+    await page.evaluate(`${opener}.click()`);
+    assert.equal(await page.evaluate(`${more}.checkVisibility()`), false, "closed again");
+    assert.deepEqual(page.errors, []);
+    page.close();
+  });
+
+  // What MesoVibe sees lists each thing read with its latest value, says what's never read, and
+  // keeps how often and when behind Every detail. Fails if a row or its value is missing, a reader
+  // isn't described, or the details don't stay open while the readings repaint the view.
+  await t.test("What MesoVibe sees lists each reading, with the details one press away", async () => {
+    const page = await browser.open(at("loot"));
+    await page.until(`document.querySelector('.rail [aria-label="What MesoVibe sees"]')`, "the rail");
+    await page.evaluate(`document.querySelector('.rail [aria-label="What MesoVibe sees"]').click()`);
+    assert.match(await page.until(`/\\d/.test(${textOf("sees-hp-mp")}) && ${textOf("sees-hp-mp")}`, "the HP and MP row"), /^HP and MP\d+\/1386 · \d+\/1140$/);
+    assert.match(await page.evaluate(textOf("sees-exp")), /^EXP bar✓ Lv 42 · [\d,]+ · \d+\.\d\d%$/);
+    assert.equal(await page.evaluate(textOf("sees-mesos")), "MesosWhen your inventory is open");
+    assert.equal(await page.evaluate(textOf("sees-slots")), "Quick slotsReading");
+    assert.equal(await page.evaluate(textOf("sees-chat")), "ChatWhispers, party, friends");
     await page.until(`document.querySelector('[data-key="sees-map"] .game-text')?.style.maskImage`, "the map row's picture");
+    assert.equal(await page.evaluate(`document.querySelector(".never").textContent`), "Never your keyboard, mouse, or the game's memory, files or network.");
+    assert.doesNotMatch(await page.evaluate(`document.querySelector(".view").textContent`), /pickup notices/);
+
+    const summary = `document.querySelector('[data-key="fold-Every detail"]')`;
+    assert.equal(await page.evaluate(`${summary}.parentElement.open`), false, "closed to start");
+    await page.evaluate(`${summary}.focus(); ${summary}.click()`);
+    await page.until(`${summary}.parentElement.open`, "Every detail open");
+    // Readings repaint this view four times a second.
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    assert.deepEqual(await page.evaluate(`[${summary}.parentElement.open, document.activeElement === ${summary}]`), [true, true], "open, with the keyboard still on it");
+    const details = await page.evaluate(`${summary}.parentElement.innerText`);
+    for (const said of [/EXP bar, HP, MP and quick slots: up to 4 times a second/, /Only the mesos you carry, never the amount stored/, /to count the potions you drink/, /Map name: after a map change/, /Item names: the item you point at/, /Chat: whisper, party and friend lines, as pictures/]) assert.match(details, said);
     assert.deepEqual(page.errors, []);
     page.close();
   });
@@ -223,24 +244,22 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     page.close();
   });
 
-  // The Loot tab belongs to the same tracker, so when it has stopped the tab shows the same reason
-  // and Restart. Fails if the Loot tab is blank or stale instead, or its Restart doesn't bring the
-  // Loot page back.
-  await t.test("the Loot tab shows the stopped tracker's reason and Restart too", async () => {
+  // History belongs to the same tracker, so when it has stopped the tab shows the same reason and
+  // Restart. Fails if History is blank or stale instead, or its Restart doesn't bring it back.
+  await t.test("History shows the stopped tracker's reason and Restart too", async () => {
     const page = await browser.open(at("unreadable"));
     const alert = `document.querySelector(".view .state.error")?.textContent`;
     const reason = await page.until(alert, "the read error");
-    // Marks the Session view's copy, so the one checked below is the Loot tab's own.
+    // Marks the Session view's copy, so the one checked below is History's own.
     await page.evaluate(`document.querySelector(".view .state.error").dataset.session = "yes"`);
-    await page.evaluate(`document.querySelector('[aria-label="Loot"]').click()`);
-    assert.equal(await page.evaluate(`document.querySelector('[aria-label="Loot"]').getAttribute("aria-current")`), "page");
-    assert.equal(await page.until(alert, "the read error on the Loot tab"), reason);
-    assert.equal(await page.evaluate(`document.querySelector(".view .state.error").dataset.session`), undefined, "drawn by the Loot tab");
+    await page.evaluate(`document.querySelector('[aria-label="History"]').click()`);
+    assert.equal(await page.evaluate(`document.querySelector('[aria-label="History"]').getAttribute("aria-current")`), "page");
+    assert.equal(await page.until(alert, "the read error in History"), reason);
+    assert.equal(await page.evaluate(`document.querySelector(".view .state.error").dataset.session`), undefined, "drawn by History");
     assert.equal(await page.evaluate(`document.querySelector('.view [data-key="restart"]')?.textContent`), "Restart");
     assert.equal(await page.evaluate("window.__mockStorage.saves"), 0, "nothing saved over it");
     await page.evaluate(`document.querySelector('.view [data-key="restart"]').click()`);
-    const allTime = `[...document.querySelectorAll(".view h2, .view h3")].some((h) => h.textContent === "All time")`;
-    await page.until(`!document.querySelector(".view .state.error") && ${allTime} && window.__mockStorage.reads === 2`, "the Loot page after Restart");
+    await page.until(`!document.querySelector(".view .state.error") && document.querySelector(".view .state.empty")?.textContent === "Ended sessions show up here." && window.__mockStorage.reads === 2`, "History after Restart");
     assert.deepEqual(page.errors, []);
     page.close();
   });
@@ -280,23 +299,24 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     refused.close();
   });
 
-  // The strip and Session overview as the player sees them. Fails if host and plugin action names
+  // The strip and the Session view as the player sees them. Fails if host and plugin action names
   // drift, the three buttons stop matching, the recent and overall rates swap or lose their
-  // lowercase k, focus is lost, or a repeat returns.
-  await t.test("Pause, Reset and End sit in one row, the overview leads with the recent rate, and End and Reset can be undone", async () => {
+  // lowercase k, focus is lost, or a figure shows twice.
+  await t.test("Pause, Reset and End sit in one row, the Session view leads with the recent rate, and End and Reset can be undone", async () => {
     const page = await browser.open(at("grind"));
     const actions = `document.querySelector(".strip-actions")`;
     await page.until(`${actions}`, "the strip");
     assert.equal(await page.evaluate(`${actions}.hidden`), true, "nothing to end before the first gain");
-    await page.until(`/^(Reading game|Session in progress)$/.test(document.querySelector(".status-text")?.textContent)`, "reading");
+    await page.until(`/^(Ready|Live)$/.test(document.querySelector(".status-text")?.textContent)`, "reading");
     const rate = await page.until(`!document.querySelector(".pace .hero").hidden && document.querySelector(".pace .number-hero").textContent`, "the recent EXP/hr");
     assert.match(rate, /^\d+(\.\d+)?k$/, "EXP/hr with a lowercase k");
     // The k is the digits' own size, weight and color: one text node, no smaller suffix.
     assert.equal(await page.evaluate(`document.querySelector(".pace .number-hero").childElementCount`), 0);
     assert.match(await page.evaluate(`document.querySelector(".pace .number-hero").title`), /EXP per hour over the last 5 minutes$/);
-    assert.match(await page.until(`!document.querySelector(".overall").hidden && document.querySelector(".overall strong").textContent`, "the overall rate"), /^(\d+(\.\d+)?k|—)EXP \/ hr$/);
-    assert.equal(await page.evaluate(`document.querySelector(".level-next").textContent`), "Lv 42 to Lv 43");
-    await page.until(`!${actions}.hidden && document.querySelector(".status-text").textContent === "Session in progress"`, "the buttons after the first gain");
+    assert.match(await page.until(`!document.querySelector(".overall").hidden && document.querySelector(".overall > div:not([hidden]) dd").textContent`, "the whole session's rate"), /^\d+(\.\d+)?k\/hr$/);
+    assert.match(await page.evaluate(`document.querySelector(".eta-row").textContent`), /^(<1 min|\d+ min|\d+h( \d+m)?) to Lv 43$/);
+    await page.until(`!${actions}.hidden && document.querySelector(".status-text").textContent === "Live"`, "the buttons after the first gain");
+    assert.match(await page.evaluate(`document.querySelector(".play-time").textContent`), /^\d+s$/, "the time played beside the status");
     const buttons = await page.evaluate(`[...${actions}.querySelectorAll("button")].map((b) => {
       const r = b.getBoundingClientRect();
       const style = getComputedStyle(b);
@@ -308,10 +328,10 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     assert.equal(new Set(buttons.map((b) => b.width)).size, 1, "the same width");
     assert.equal(new Set(buttons.map((b) => b.top)).size, 1, "one row");
     assert.equal(new Set(buttons.map((b) => b.look)).size, 1, "the same look");
-    // The tracker's view under the overview repeats nothing the overview shows.
-    const rest = await page.evaluate(`document.querySelector(".session-rest").innerText`);
-    assert.doesNotMatch(rest, /EXP gained|Time to level|Reset session|Last 5 min/);
-    assert.equal(await page.evaluate(`document.querySelectorAll(".session-rest .progress").length`), 0);
+    // Each figure and its name once, and one level bar. Fails if the tracker's notes repeat one.
+    const said = await page.evaluate(`document.querySelector(".session").innerText`);
+    for (const once of [/EXP gained/g, /Whole session/g, /last 5 min/gi, /to go/g]) assert.equal(said.match(once)?.length, 1, `${once} once`);
+    assert.equal(await page.evaluate(`document.querySelectorAll('.session [role="progressbar"]').length`), 1);
     assert.equal(await page.evaluate(`document.querySelectorAll("[role=switch]").length`), 0, "no Safe mode switch in the strip");
 
     const focusedKey = `document.activeElement?.dataset?.key`;
@@ -324,14 +344,9 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
 
     await page.until(`!${actions}.hidden`, "Reset and End again");
     await page.evaluate(`document.querySelector('[data-key="strip-end"]').click()`);
-    const saved = await page.until(`document.querySelector(".notice")?.textContent.match(/Saved: [\\d,]+ EXP in .+\\./)?.[0]`, "the recap");
+    const saved = await page.until(`document.querySelector(".notice")?.textContent.match(/Saved: [\\d,]+ EXP in \\d+s/)?.[0]`, "the recap");
     assert.match(saved, /^Saved: [\d,]+ EXP in /);
     assert.equal(await page.until(focusedKey, "focus on Undo"), "notice-undo");
-    // Under the session's map: the day and time played, then the level line.
-    const detailLines = `[...(document.querySelector(".view .table td")?.querySelectorAll(".cell-detail") ?? [])].map((d) => d.textContent)`;
-    const lines = await page.until(`${detailLines}.length === 2 && ${detailLines}`, "the detail lines");
-    assert.match(lines[0], /· \d+s$/);
-    assert.equal(lines[1], "Lv\u00a042");
     // Statuses repaint the strip four times a second; the focused Undo must stay the same element
     // through them, and an Enter held down on End must not repeat onto it.
     await page.evaluate(`(() => {
@@ -345,35 +360,38 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     const press = (repeat) => `window.__undo.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", repeat: ${repeat}, cancelable: true }))`;
     assert.equal(await page.evaluate(press(true)), false, "a held Enter is ignored");
     assert.equal(await page.evaluate(press(false)), true, "a fresh Enter is left alone");
-    // The next session's first gain arrives within seconds; until a rate means anything the strip
+    // The next session's first gain arrives within seconds; until a rate means anything the view
     // says it's coming.
-    await page.until(`document.querySelector(".hero-empty")?.textContent === "Your rate appears after a few seconds of play."`, "the rate on its way");
+    await page.until(`document.querySelector(".hero-empty")?.textContent === "Measuring your EXP/hr…"`, "the rate on its way");
+    // The ended session is in History: the day and the time played under its map.
+    const show = (name) => page.evaluate(`document.querySelector('.rail [aria-label="${name}"]').click()`);
+    await show("History");
+    assert.match(await page.until(`document.querySelector(".view .cell-detail")?.textContent`, "the session's row"), /^[A-Z][a-z]{2}\u00a0\d{1,2} · \d+s$/);
+    await show("Session");
     assert.ok(await page.click("Undo"));
     await page.until(`document.querySelector(".notice")?.textContent.includes("Session restored.")`, "the undo of End");
-    await page.until(`document.querySelector(".view .cell-detail") === null`, "the history row taken back");
+    await show("History");
+    await page.until(`document.querySelector(".view .state.empty") && document.querySelector(".view .cell-detail") === null`, "the history row taken back");
+    await show("Session");
     assert.ok(await page.evaluate(`document.querySelector(".number-hero").textContent.length > 0`));
     assert.deepEqual(page.errors, []);
     page.close();
   });
 
-  // Before the first gain the overview shows the level and the EXP to go, with no rate, no time to
-  // level and no list of zeros, and no level bar: the EXP to go says it. The game sends no EXP
-  // change here, so this fails if the tracker only learns the bar from a change it may have missed.
-  await t.test("before the first gain the overview shows the level and the EXP to go, without a rate", async () => {
+  // Before the first gain the view has one headline, the level, its bar and the EXP to go: no rate,
+  // no mesos and no list of zeros. The game sends no EXP change here, so this fails if the tracker
+  // only learns the bar from a change it may have missed.
+  await t.test("before the first gain the Session view says what starts it, with the level and the EXP to go", async () => {
     const page = await browser.open(at("idle"));
-    await page.until(`document.querySelector(".status-text")?.textContent === "Reading game"`, "reading");
-    assert.equal(await page.until(`!document.querySelector(".eta-row").hidden && document.querySelector(".level-next").textContent`, "the level"), "Lv 42 to Lv 43");
-    assert.equal(await page.evaluate(`document.querySelectorAll('.overview [role="progressbar"]').length`), 0, "no level bar");
-    assert.equal(await page.evaluate(`document.querySelector(".pace .hero").hidden`), true, "no rate yet");
-    assert.equal(await page.evaluate(`document.querySelector(".hero-empty").textContent`), "Your session starts with your first EXP gain.");
-    assert.equal(await page.evaluate(`document.querySelector(".eta").textContent`), "—", "no time to level without a rate");
-    assert.equal(await page.evaluate(`document.querySelector(".strip-actions").hidden`), true, "nothing to pause, reset or end");
-    assert.equal(await page.evaluate(`document.querySelector(".overall").hidden`), true, "no list of zeros");
-    assert.equal(await page.evaluate(`document.querySelector(".books-empty").textContent`), "Mesos and potions add up here once your session starts.");
-    assert.equal(await page.evaluate(`document.querySelector(".book-foot").checkVisibility()`), false, "no empty paces");
-    const toGo = await page.until(`!document.querySelector(".pace .to-go").hidden && document.querySelector(".pace .to-go").textContent`, "the EXP to go");
-    assert.equal(toGo, `EXP to go${(356_916 - 230_000).toLocaleString("en-US")}`);
-    assert.doesNotMatch(await page.evaluate(`document.querySelector(".session-rest").innerText`), /EXP to go/i, "said once");
+    await page.until(`document.querySelector(".status-text")?.textContent === "Ready"`, "reading");
+    assert.equal(await page.evaluate(`document.querySelector(".start").innerText.replace(/\\s+/g, " ")`), "Start hunting Your first kill starts the session.");
+    assert.equal(await page.until(`!document.querySelector(".eta-row").hidden && document.querySelector(".eta-row").textContent`, "the level"), "Lv 42", "no time to level without a rate");
+    assert.equal(await page.evaluate(`document.querySelector('.overview [role="progressbar"]').getAttribute("aria-valuenow")`), "64");
+    const toGo = await page.until(`!document.querySelector(".to-go").hidden && document.querySelector(".to-go").textContent`, "the EXP to go");
+    assert.equal(toGo, `64.44%${(356_916 - 230_000).toLocaleString("en-US")} to go`);
+    for (const part of [".pace .hero", ".strip-actions", ".overall", ".books"]) {
+      assert.equal(await page.evaluate(`document.querySelector("${part}").checkVisibility()`), false, `${part} has nothing to say yet`);
+    }
     assert.deepEqual(page.errors, []);
     page.close();
   });
@@ -388,226 +406,172 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     await page.evaluate(`${pause}.focus(); ${pause}.click()`);
     await page.until(`${pause}.textContent === "Resume"`, "Resume");
     assert.equal(await page.evaluate(`document.activeElement === ${pause}`), true, "focus stays on the button");
-    assert.equal(await page.until(`document.querySelector(".status-text")?.textContent === "Session paused" && document.querySelector(".status-text").textContent`, "the paused line"), "Session paused");
-    assert.ok(await page.evaluate(`document.querySelector(".strip .dot.paused") !== null && document.querySelector(".overview.paused") !== null`), "the dot and the figures say so");
+    assert.equal(await page.until(`document.querySelector(".status-text")?.textContent === "Paused" && document.querySelector(".status-text").textContent`, "the paused line"), "Paused");
+    assert.ok(await page.evaluate(`document.querySelector(".strip .dot.paused") !== null && document.querySelector(".overview.dim") !== null`), "the dot and the figures say so");
     // The stand-in gains EXP every two seconds; none of it counts while paused.
-    const gained = `document.querySelector(".exp-gained")?.textContent`;
+    const gained = `[...document.querySelectorAll(".overall > div")].find((d) => d.querySelector("dt").textContent === "EXP gained").querySelector("dd").textContent`;
     const before = await page.until(gained, "EXP gained");
     await new Promise((resolve) => setTimeout(resolve, 4_500));
     assert.equal(await page.evaluate(gained), before, "no gains while paused");
     await page.evaluate(`${pause}.click()`);
     await page.until(`${pause}.textContent === "Pause"`, "Pause again");
     await page.until(`${gained} !== ${JSON.stringify(before)}`, "gains count again");
-    assert.equal(await page.evaluate(`document.querySelector(".status-text").textContent`), "Session in progress");
-    assert.equal(await page.evaluate(`document.querySelector(".overview.paused")`), null);
+    assert.equal(await page.evaluate(`document.querySelector(".status-text").textContent`), "Live");
+    assert.equal(await page.evaluate(`document.querySelector(".overview.dim")`), null);
     assert.deepEqual(page.errors, []);
     page.close();
   });
 
-  // The Session overview's two Hide details: both open at first; the overview's hides everything
-  // under it, the bookkeeping's only its rows; live readings never undo a choice or take the
-  // keyboard; a view change keeps them; and a hidden part leaves nothing to Tab to. Fails if a
-  // section starts closed, a status repaint reopens one, closing the overview loses the
-  // bookkeeping's own choice, or a button loses aria-expanded or aria-controls.
-  await t.test("the overview's Hide details keep their choice through live readings and view changes", async () => {
-    const page = await browser.open(at("grind"));
-    const toggle = (key) => `document.querySelector('[data-key="${key}"]')`;
-    const state = `[${toggle("overview-toggle")}, ${toggle("books-toggle")}].map((b) => [b.getAttribute("aria-expanded"), b.textContent, document.getElementById(b.getAttribute("aria-controls")).hidden].join(",")).join("|")`;
-    const open = "true,Hide details of the session overview,false|true,Hide details of the session bookkeeping,false";
-    const booksClosed = "true,Hide details of the session overview,false|false,Show details of the session bookkeeping,true";
-    await page.until(`${toggle("overview-toggle")} && !document.querySelector(".strip-actions").hidden`, "a running session");
-    assert.equal(await page.evaluate(state), open, "both open at first");
-    // Both headings alike: the same font, size, weight and icon size.
-    const heading = `[...document.querySelectorAll(".overview .splitter-heading")].map((h) => { const s = getComputedStyle(h); const i = h.querySelector("svg").getBoundingClientRect(); return [s.fontFamily, s.fontSize, s.fontWeight, i.width, i.height].join(); })`;
-    const [first, second] = await page.evaluate(heading);
-    assert.equal(first, second, "Session overview and Session bookkeeping look alike");
-    // The bookkeeping closes alone.
-    await page.evaluate(`${toggle("books-toggle")}.focus(), ${toggle("books-toggle")}.click(), true`);
-    assert.equal(await page.evaluate(state), booksClosed);
-    assert.equal(await page.evaluate(`document.querySelector(".pace").checkVisibility()`), true, "the pace stays");
-    // Readings arrive four times a second, and the tracker's view once a second: the choice and the
-    // keyboard's place stay through them.
-    await page.evaluate(redrawsCounted);
-    await page.until(`window.__redraws >= 2`, "two redraws of the tracker's view");
-    assert.equal(await page.evaluate(state), booksClosed);
-    assert.equal(await page.evaluate(`document.activeElement?.dataset.key`), "books-toggle");
-    // The overview closes everything under it, the bookkeeping's button too: nothing hidden can be
-    // tabbed to. The session counts on.
-    await page.evaluate(`${toggle("overview-toggle")}.click(), true`);
-    assert.equal(await page.evaluate(`${toggle("overview-toggle")}.getAttribute("aria-expanded")`), "false");
-    assert.equal(await page.evaluate(`${toggle("books-toggle")}.checkVisibility()`), false);
-    assert.equal(await page.evaluate(`document.querySelector(".pace").checkVisibility()`), false);
-    assert.equal(await page.evaluate(`document.querySelector(".status-text").textContent`), "Session in progress");
-    // Another view and back: both choices kept. Opening the overview finds the bookkeeping closed.
-    await page.evaluate(`document.querySelector('[aria-label="Settings"]').click(), true`);
-    await page.until(checked("settings-startup"), "Settings");
-    await page.evaluate(`document.querySelector('.rail [aria-label="Session"]').click(), true`);
-    assert.equal(await page.until(`${toggle("overview-toggle")}?.getAttribute("aria-expanded")`, "the overview again"), "false");
-    await page.evaluate(`${toggle("overview-toggle")}.click(), true`);
-    assert.equal(await page.evaluate(state), booksClosed, "the bookkeeping as it was left");
-    // From the keyboard: Enter on the bookkeeping's button opens it.
-    await page.evaluate(`${toggle("books-toggle")}.focus(), true`);
+  // The Potions row opens for each potion and its cost, from the keyboard too, and stays open and
+  // focused while the figures under it repaint. Fails if the row doesn't open, a repaint closes it
+  // or takes the keyboard, or the potions don't add up to the row's cost.
+  await t.test("the Potions row opens for each potion, and stays open through live readings", async () => {
+    const page = await stepped("site");
+    await trackerReads(page);
+    await advance(page, 120_000);
+    const row = `document.querySelector('[data-key="potions-open"]')`;
+    await page.until(row, "the Potions row, once potions are counted");
+    const subs = `[...document.querySelectorAll(".book-row.sub")].map((d) => [d.querySelector("dt").textContent, d.querySelector("dd").textContent])`;
+    assert.deepEqual(await page.evaluate(`[${row}.getAttribute("aria-expanded"), ${subs}.length]`), ["false", 0], "closed to start");
+    await page.evaluate(`${row}.focus(), true`);
     await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
     await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
-    assert.equal(await page.until(`${state} === ${JSON.stringify(open)} && "open"`, "opened from the keyboard"), "open");
+    await page.until(`${row}.getAttribute("aria-expanded") === "true"`, "opened from the keyboard");
+    const [lines, cost] = await page.evaluate(`[${subs}, ${row}.closest(".book-row").querySelector("dd").textContent]`);
+    const digits = (text) => Number(text.replace(/\D/g, ""));
+    const potions = lines.filter(([name]) => name !== "Per hour");
+    assert.ok(potions.length > 0 && potions.every(([name]) => /^[A-Z][a-z ]+ ×[\d,]+$/i.test(name)), JSON.stringify(lines));
+    assert.equal(potions.reduce((sum, [, spent]) => sum + digits(spent), 0), digits(cost), "the potions add up to the row");
+    await advance(page, 30_000);
+    await page.until(`JSON.stringify(${subs}) !== ${JSON.stringify(JSON.stringify(lines))}`, "more potions counted");
+    assert.deepEqual(await page.evaluate(`[${row}.getAttribute("aria-expanded"), document.activeElement === ${row}]`), ["true", true], "open, with the keyboard still on it");
     assert.deepEqual(page.errors, []);
     page.close();
   });
 
-  // In the narrowest panel (300px, short), the strip, the overview and the rail keep everything in
-  // view: wide figures wrap their units rather than cut, the three buttons keep their words, and
-  // the view scrolls rather than the page. Fails if anything is clipped or scrolls sideways.
-  await t.test("the overview fits the narrowest panel with wide figures", async () => {
+  // In the narrowest panel (300px, short), the strip, the figures and the rail keep everything in
+  // view: wide figures wrap their units rather than cut, and the three buttons keep
+  // their words. Fails if anything is clipped, or the page scrolls either way.
+  await t.test("the Session view fits the narrowest panel with wide figures", async () => {
     const page = await browser.open(at("grind"), { width: 300, height: 560 });
     await page.until(`!document.querySelector(".strip-actions").hidden && !document.querySelector(".pace .hero").hidden`, "a rate");
     await page.until(`document.fonts.status === "loaded" && document.fonts.check("700 52px Manrope")`, "the figures' font");
     const cut = `(() => {
       document.querySelector(".pace .number-hero").textContent = "999.9k";
       document.querySelector(".eta").textContent = "99h 59m";
-      document.querySelector(".overall strong span").textContent = "999.9k";
-      document.querySelector(".exp-gained").textContent = "9,999,999";
+      const [rate, gained] = document.querySelectorAll(".overall dd");
+      rate.textContent = "999.9k/hr";
+      gained.textContent = "9,999,999";
       const view = document.querySelector(".view");
       // Read by screen readers only, so clipped on purpose.
-      const parts = [...document.querySelectorAll(".strip *, .overview *, .rail *")].filter((e) => e.checkVisibility() && !e.closest("svg") && !e.matches(".visually-hidden"));
+      const parts = [...document.querySelectorAll(".strip *, .session *, .rail *")].filter((e) => e.checkVisibility() && !e.closest("svg") && !e.matches(".visually-hidden"));
       const over = parts.filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflow !== "visible");
       const outside = parts.filter((e) => e.getBoundingClientRect().right > (e.closest(".rail") ? innerWidth : view.getBoundingClientRect().right) + 0.5);
       const sideways = view.scrollWidth > view.clientWidth || document.documentElement.scrollWidth > innerWidth;
       return [...over, ...outside].map((e) => e.className || e.tagName).concat(sideways ? ["sideways"] : []);
     })()`;
     assert.deepEqual(await page.evaluate(cut), []);
-    assert.ok(await page.evaluate(`document.querySelector(".view").scrollHeight > document.querySelector(".view").clientHeight`), "the view scrolls");
-    assert.equal(await page.evaluate(`document.documentElement.scrollHeight`), 560, "the page doesn't");
+    assert.equal(await page.evaluate(`document.documentElement.scrollHeight`), 560, "the page stays in the window");
     assert.deepEqual(page.errors, []);
     page.close();
   });
 
-  // Minutes of play on a stepped clock (scripts/stepped-clock.mjs), run in a moment: the stand-in's
-  // timers wait for `window.__clock.advance(ms)`, and its dice roll the same every run.
-  const stepped = (scenario) => browser.open(at(scenario), { init: CLOCK });
-  const advance = (page, ms) => page.evaluate(`window.__clock.advance(${ms})`);
-  const trackerShown = `document.querySelector(".strip") && document.querySelector(".view section.block")`;
-
-  // Value: protects=the bookkeeping's quiet ask for the inventory once no meso total was read in
-  // two minutes of play, and a paused Mesos/hr reading as old (muted, "Paused") rather than live;
-  // fails_when=the panel ignores books.mesosDue (no ask, or an ask from the first minute), words the
-  // ask for an update before any mesos were counted, or leaves a paused pace bright; why_new=the
-  // tracker's flags are tested (loot-plugin.test), the panel's use of them wasn't, and the old Loot
-  // stat's muted/accent checks left with it; seam=none; no_claim=the 15-minute stale pace (its flag
-  // is tested in loot-plugin.test)
-  await t.test("the bookkeeping asks for the inventory after two minutes without mesos, and a paused Mesos pace reads as old", async () => {
+  // With no meso total read yet there's one thing to do, so the view shows only the ask, not a row
+  // of dashes; a paused session's mesos/hr reads as old. Fails if the ask is missing or stays once
+  // totals come, unknown figures show, or a paused rate stays bright.
+  await t.test("with no mesos read the view asks for the inventory, and a paused mesos rate reads as old", async () => {
     const page = await stepped("grind");
-    await page.until(trackerShown, "the Session Tracker's view");
+    await trackerReads(page);
     const remind = `document.querySelector(".book-remind")`;
+    const pace = `document.querySelector(".books .number-hero")`;
     await advance(page, 60_000);
-    await page.until(`!document.querySelector(".strip-actions").hidden && document.querySelector(".exp-gained").textContent !== "0"`, "a running session");
-    assert.equal(await page.evaluate(`${remind}.checkVisibility()`), false, "not in the first minute");
-    await advance(page, 75_000);
-    assert.equal(await page.until(`${remind}.checkVisibility() && ${remind}.textContent`, "the ask"), "Open your inventory to count mesos picked up");
+    await page.until(`document.querySelector(".books").checkVisibility()`, "a running session");
+    assert.equal(await page.evaluate(`${remind}.checkVisibility() && ${remind}.textContent`), "Open your inventory to count mesos");
+    assert.equal(await page.evaluate(`${pace}.checkVisibility()`), false, "no dash for a rate");
+    assert.equal(await page.evaluate(`document.querySelectorAll(".book-rows > div").length`), 0, "no rows of dashes");
     assert.deepEqual(page.errors, []);
     page.close();
 
     const loot = await stepped("loot");
-    await loot.until(trackerShown, "the Session Tracker's view");
+    await trackerReads(loot);
     await advance(loot, 150_000);
-    const pace = `document.querySelector(".book-foot .number")`;
-    await loot.until(`/^[\\d.]+K? \\/ hr$/.test(${pace}.textContent)`, "a Mesos pace");
+    await loot.until(`${pace}.checkVisibility() && /^[\\d.]+K?$/.test(${pace}.textContent)`, "a mesos rate");
     assert.deepEqual(await loot.evaluate(`[${pace}.classList.contains("stale"), ${pace}.title]`), [false, ""], "live while the session runs");
     assert.equal(await loot.evaluate(`${remind}.checkVisibility()`), false, "no ask while totals keep coming");
     await loot.evaluate(`document.querySelector('[data-key="strip-pause"]').click(), true`);
     await advance(loot, 1_000);
-    assert.deepEqual(await loot.until(`${pace}.classList.contains("stale") && [true, ${pace}.title]`, "the paused pace"), [true, "Paused"]);
+    assert.deepEqual(await loot.until(`${pace}.classList.contains("stale") && [true, ${pace}.title]`, "the paused rate"), [true, "Paused"]);
     assert.deepEqual(loot.errors, []);
     loot.close();
   });
 
-  // Value: protects=EXP to go worked out from the percent reads as approximate ("≈", with why in
-  // its tooltip), and once readings stop the overview's figures dim and say when they were last
-  // read; fails_when=the overview drops the "≈" or its tooltip, or keeps old figures bright with no
-  // "Last read" line after 15 seconds without a reading; why_new=the "≈" was checked in the
-  // tracker's own view, which no longer draws it, and no panel test let readings stop;
-  // seam=none (the stand-in's `covered` scenario, ui/src/mock.ts); no_claim=the engine's estimate
-  // and its stale flag
-  await t.test("EXP to go from the percent shows ≈, and once the bar is covered the overview dims and says when it last read", async () => {
+  // EXP to go worked out from the percent reads as approximate, and once readings stop the figures
+  // dim and say when they were last read. Fails if the "≈" or its tooltip is dropped, or old
+  // figures stay bright with no "Last read" line.
+  await t.test("EXP to go from the percent shows ≈, and once the bar is covered the figures dim and say when they were last read", async () => {
     const page = await stepped("covered");
-    await page.until(trackerShown, "the Session Tracker's view");
-    await advance(page, 10_000);
-    const toGo = `document.querySelector(".pace .to-go")`;
-    assert.match(await page.until(`!${toGo}.hidden && ${toGo}.textContent`, "the EXP to go"), /^EXP to go≈[\d,]+$/);
-    assert.equal(await page.evaluate(`${toGo}.querySelector(".number").title`), "Worked out from your EXP percent, so close but not exact");
+    await trackerReads(page);
+    await advance(page, 5_000);
+    const toGo = `document.querySelector(".to-go")`;
+    assert.match(await page.until(`!${toGo}.hidden && ${toGo}.textContent`, "the EXP to go"), /^\d+\.\d\d%≈[\d,]+ to go$/);
+    assert.equal(await page.evaluate(`${toGo}.lastElementChild.title`), "Worked out from your EXP percent, so close but not exact");
     assert.deepEqual(await page.evaluate(`[document.querySelector(".overview").classList.contains("dim"), document.querySelector(".pace-stale").textContent]`), [false, ""]);
     // Covered from 30 s on: 16 s after the last reading, the figures are old.
     await advance(page, 36_000);
-    await page.until(`document.querySelector(".overview.dim")`, "the dimmed overview");
+    await page.until(`document.querySelector(".overview.dim")`, "the dimmed figures");
     assert.match(await page.evaluate(`document.querySelector(".pace-stale").textContent`), /^Last read (1[5-9]|[2-9]\d)s ago$/);
-    assert.equal(await page.evaluate(`document.querySelector(".status-text").textContent`), "Can't see the EXP bar. Is something covering it?");
+    assert.equal(await page.evaluate(`document.querySelector(".status-text").textContent`), "Can't see your EXP bar");
     assert.deepEqual(page.errors, []);
     page.close();
   });
 
-  // Value: protects=the overview's line under the session's own rate with its level-ups and EXP
-  // lost, worded for one or more; fails_when=the line stays hidden after a level-up or a death,
-  // loses a part, or says "1 level-ups"; why_new=the tracker's own view listed them, and its test
-  // now checks only the summary's numbers; seam=none; no_claim=how the tracker counts them
-  // (session-tracker-plugin.test)
-  await t.test("a level-up and a death show under the session's own rate", async () => {
+  // Level-ups and EXP lost have a line of their own under the session's figures, worded for one or
+  // more. Fails if it stays hidden after a level-up or a death, or says "1 level-ups".
+  await t.test("a level-up and a death show under the session's figures", async () => {
     const page = await stepped("levelup");
-    await page.until(trackerShown, "the Session Tracker's view");
+    await trackerReads(page);
     const extra = `document.querySelector(".overall-extra")`;
-    await advance(page, 30_000);
-    await page.until(`!document.querySelector(".overall").hidden`, "the session's own rate");
+    await advance(page, 25_000);
+    await page.until(`!document.querySelector(".overall").hidden`, "the session's figures");
     assert.equal(await page.evaluate(`${extra}.checkVisibility()`), false, "nothing to say yet");
     // The stand-in's dice, the same every run: a death or two on the way to level 43.
     await advance(page, 180_000);
     assert.match(await page.until(`${extra}.checkVisibility() && ${extra}.textContent`, "the level-up"), /^1 level-up · [\d,]+ EXP lost$/);
-    assert.equal(await page.evaluate(`document.querySelector(".level-next").textContent`), "Lv 43 to Lv 44");
+    assert.match(await page.evaluate(`document.querySelector(".eta-row").textContent`), / to Lv 44$/);
     assert.deepEqual(page.errors, []);
     page.close();
   });
 
-  // A past session goes with one click on its bin, with Undo like End. Fails if the button has no
-  // name, focus is lost with its row instead of moving to Undo, or Undo doesn't bring the row back.
-  await t.test("a past session's delete button removes its row, with Undo", async () => {
+  // A past session's Delete is in its opened row, and one press removes it, with Undo like End.
+  // Fails if the button has no name of its own, focus is lost with its row instead of moving to
+  // Undo, or Undo doesn't bring the row back.
+  await t.test("a past session's Delete removes its row, with Undo", async () => {
     const page = await browser.open(at("grind"));
     await page.until(`!document.querySelector(".strip-actions").hidden`, "End after the first gain");
-    // Past sessions has the overview's divider heading, its icon and Hide details, and starts
-    // closed. Fails if it starts open, looks unlike the overview's headings, or reopens on a redraw.
-    const fold = `document.querySelector('[data-key="fold:Past sessions"]')`;
-    assert.equal(await page.until(`${fold}?.getAttribute("aria-expanded")`, "Past sessions"), "false");
-    assert.equal(await page.evaluate(`${fold}.textContent`), "Show details of Past sessions");
-    assert.equal(await page.evaluate(`document.getElementById(${fold}.getAttribute("aria-controls")).hidden`), true);
-    const heading = (selector) => `(() => { const h = document.querySelector(${JSON.stringify(selector)}); const s = getComputedStyle(h); const i = h.querySelector("svg").getBoundingClientRect(); return [s.fontFamily, s.fontSize, s.fontWeight, i.width].join(); })()`;
-    assert.equal(await page.evaluate(heading(".session-rest .splitter-heading")), await page.evaluate(heading("#session-overview-title")), "like Session overview");
     await page.evaluate(`document.querySelector('[data-key="strip-end"]').click()`);
     // End's recap moves the focus to its Undo when it shows. Wait for that first: on a busy
     // machine it can show after the focus below and take it away.
     await page.until(`document.querySelector(".notice")?.textContent.includes("Saved:")`, "End's recap");
     await page.until(`document.activeElement?.dataset?.key === "notice-undo"`, "focus on End's Undo");
-    await page.evaluate(`${fold}.click()`);
-    // The tracker draws its view again every second: the choice stays, and so does the keyboard.
-    await page.evaluate(`${fold}.focus()`);
-    await page.evaluate(redrawsCounted);
-    await page.until(`window.__redraws >= 2`, "two redraws of the tracker's view");
-    assert.equal(await page.evaluate(`${fold}.getAttribute("aria-expanded")`), "true");
-    assert.equal(await page.evaluate(`document.activeElement?.dataset.key`), "fold:Past sessions");
-    // Another view and back keeps it open.
-    await page.evaluate(`document.querySelector('.rail [aria-label="Settings"]').click()`);
-    await page.evaluate(`document.querySelector('.rail [aria-label="Session"]').click()`);
-    assert.equal(await page.until(`${fold}?.getAttribute("aria-expanded")`, "Past sessions again"), "true");
-    const bin = `document.querySelector(".view .row-action-button")`;
-    const label = await page.until(`${bin}?.getAttribute("aria-label")`, "the delete button");
+    await page.evaluate(`document.querySelector('.rail [aria-label="History"]').click()`);
+    const opener = `document.querySelector(".view .row-open")`;
+    await page.until(opener, "the session's row");
+    await page.evaluate(`${opener}.click()`);
+    const remove = `document.querySelector(".view .row-more .danger-link")`;
+    const label = await page.until(`${remove}.checkVisibility() && ${remove}.getAttribute("aria-label")`, "Delete, in the opened row");
     assert.match(label, /^Delete the session from /);
-    assert.deepEqual(
-      await page.evaluate(`[...document.querySelector(".view .table thead tr").cells].map((c) => c.textContent)`),
-      ["Map", "EXP gained", "EXP/hr", "Actions"],
-    );
+    // Another view and back keeps the row open.
+    await page.evaluate(`document.querySelector('.rail [aria-label="Settings"]').click()`);
+    await page.evaluate(`document.querySelector('.rail [aria-label="History"]').click()`);
+    assert.equal(await page.until(`${opener}?.getAttribute("aria-expanded")`, "History again"), "true");
     // The delete's notice takes the place of End's, and its Undo takes the focus.
-    await page.evaluate(`${bin}.focus(); ${bin}.click()`);
+    await page.evaluate(`${remove}.focus(); ${remove}.click()`);
     await page.until(`document.querySelector(".notice")?.textContent.includes("Session deleted.")`, "the delete notice");
     assert.equal(await page.until(`document.activeElement?.dataset?.key`, "focus on Undo"), "notice-undo");
-    await page.until(`document.querySelector(".view .table") === null`, "the row gone");
+    await page.until(`document.querySelector(".view .table") === null && document.querySelector(".view .state.empty")`, "the row gone");
     assert.ok(await page.click("Undo"));
     await page.until(`document.querySelector(".notice")?.textContent.includes("Session restored.")`, "the undo");
-    await page.until(`${bin}?.getAttribute("aria-label") === ${JSON.stringify(label)}`, "the row back");
+    await page.until(`${remove}?.getAttribute("aria-label") === ${JSON.stringify(label)}`, "the row back");
     assert.deepEqual(page.errors, []);
     page.close();
   });
@@ -616,9 +580,8 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
   // redraw scrolls the view back down to the focused button after the player scrolled up.
   await t.test("after Show more, a redraw leaves the view where the player scrolled it", async () => {
     const page = await browser.open(at("history"));
-    const fold = `document.querySelector('[data-key="fold:Past sessions"]')`;
-    await page.until(`${fold}?.getAttribute("aria-expanded") === "false"`, "Past sessions");
-    await page.evaluate(`${fold}.click()`);
+    await page.until(`document.querySelector('.rail [aria-label="History"]')`, "the rail");
+    await page.evaluate(`document.querySelector('.rail [aria-label="History"]').click()`);
     const more = (label) => `[...document.querySelectorAll(".view button")].find((b) => b.textContent === ${JSON.stringify(label)})`;
     await page.until(`${more("Show more")} !== undefined`, "Show more");
     // A real press of the mouse, which focuses the button as it does in the Windows panel.
@@ -657,11 +620,11 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
   // nothing.
   await t.test("Safe mode has no switch in the strip, and Start reading turns reading back on", async () => {
     const page = await browser.open(at("safe"));
-    await page.until(`document.querySelector(".status-text")?.textContent.startsWith("Safe mode")`, "Safe mode");
+    await page.until(`document.querySelector(".status-text")?.textContent === "Safe mode"`, "Safe mode");
     assert.equal(await page.evaluate(`document.querySelectorAll(".strip [role=switch]").length`), 0);
     // Pressed from the keyboard: the button goes away with Safe mode, and focus stays in the strip.
     await page.evaluate(`(() => { const b = document.querySelector('[data-key="start-reading"]'); b.focus(); b.click(); })()`);
-    await page.until(`!document.querySelector(".status-text")?.textContent.startsWith("Safe mode")`, "reading again");
+    await page.until(`document.querySelector(".status-text")?.textContent !== "Safe mode"`, "reading again");
     assert.ok(await page.until(`document.activeElement === document.querySelector(".strip")`, "focus kept in the strip"));
     assert.equal(await page.evaluate(`[...document.querySelectorAll("button")].some((b) => b.textContent === "Start reading")`), false);
     assert.deepEqual(page.errors, []);
@@ -669,13 +632,11 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
   });
 
   // A black screen for a moment is a map change; for long, MesoVibe isn't seeing the game's picture.
-  // Fails if a screen that stays black still reads as "Reading game".
+  // Fails if a screen that stays black still reads as ready.
   await t.test("a screen that stays black says the EXP bar can't be seen", async () => {
     const page = await browser.open(at("dark"));
-    await page.until(
-      `document.querySelector(".status-text")?.textContent === "Can't see the EXP bar. If you play in Full Screen, try windowed."`,
-      "a long dark spell",
-    );
+    await page.until(`document.querySelector(".status-text")?.textContent === "Can't see your EXP bar"`, "a long dark spell");
+    assert.equal(await page.evaluate(`document.querySelector(".help").textContent`), "In Full Screen? Try windowed.");
     assert.deepEqual(page.errors, []);
     page.close();
   });
@@ -684,23 +645,24 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
   // setting in the game. Fails if the panel doesn't say which.
   await t.test("Full Screen that can't be read says what to change in the game", async () => {
     const page = await browser.open(at("fullscreen"));
-    await page.until(
-      `document.querySelector(".status-text")?.textContent === "Can't read the game in Full Screen at this size. In the game's Options > Graphics, try windowed or 1366×768."`,
-      "the Full Screen hint",
-    );
+    await page.until(`document.querySelector(".start-title")?.textContent === "Full Screen size not supported"`, "the Full Screen hint");
+    assert.equal(await page.evaluate(`document.querySelector(".status-text").textContent`), "Can't read the game");
+    assert.equal(await page.evaluate(`document.querySelector(".help").textContent`), "Try windowed or 1366×768.");
     assert.deepEqual(page.errors, []);
     page.close();
   });
 
-  // Safe mode is turned on only in Settings. Fails if the fix goes missing or the strip offers
-  // Safe mode again.
+  // A blocked capture says what to change and has the button for it, with no extra press. Safe mode
+  // is turned on only in Settings. Fails if the fix goes missing or Safe mode is offered here.
   await t.test("a blocked capture says so and how to fix it", async () => {
     const page = await browser.open(at("blocked"));
-    await page.until(`document.querySelector(".status-text")?.textContent === "Can't capture the game window."`, "blocked");
-    assert.ok(await page.click("How to fix"));
-    await page.until(`document.querySelector(".help")?.textContent.includes("Screen Recording")`, "the fix");
-    assert.ok(await page.evaluate(`[...document.querySelectorAll("button")].some((b) => b.textContent === "Try again")`));
-    assert.equal(await page.evaluate(`[...document.querySelectorAll("button")].some((b) => b.textContent === "Use Safe mode")`), false);
+    await page.until(`document.querySelector(".start-title")?.textContent === "Allow screen recording"`, "the fix");
+    assert.equal(await page.evaluate(`document.querySelector(".status-text").textContent`), "Can't see the game");
+    assert.match(await page.evaluate(`document.querySelector(".start .help").textContent`), /^Turn on MesoVibe in System Settings, then reopen it\./);
+    assert.deepEqual(await page.evaluate(`[...document.querySelectorAll(".start button")].map((b) => b.textContent)`), ["Open System Settings", "Try again"]);
+    // On another tab the same fix sits in the strip.
+    await openSettings(page);
+    assert.deepEqual(await page.evaluate(`[...document.querySelectorAll(".strip .help button")].map((b) => b.textContent)`), ["Open System Settings", "Try again"]);
     assert.deepEqual(page.errors, []);
     page.close();
   });
@@ -746,7 +708,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     await openSettings(page);
     await page.until(checked("settings-startup"), "the startup switch");
     const shown = (key) => `document.querySelector('[data-key="${key}"]').checkVisibility()`;
-    const hints = ["settings-safe-hint", "settings-startup-note", "settings-auto-hint", "settings-dock-hint", "settings-hud-hint", "settings-update-note"];
+    const hints = ["settings-safe-hint", "settings-startup-note", "settings-auto-hint", "settings-dock-hint", "settings-hud-hint", "settings-price-label-hint"];
     for (const key of hints) assert.equal(await page.evaluate(shown(key)), false, `${key} hidden at first`);
     await page.hover('[data-key="settings-dock"]');
     await page.until(shown("settings-dock-hint"), "the hint on hover");
@@ -759,17 +721,19 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     assert.equal(await page.evaluate(describedBy), "settings-hud-hint");
     await page.evaluate(`document.querySelector('[data-key="settings-safe"]').focus()`);
     await page.until(shown("settings-safe-hint"), "the hint on keyboard focus");
-    // About's note on what an update check sends shows from the keyboard too, on Check now.
-    await page.evaluate(`document.querySelector('[data-key="settings-update-check"]').focus()`);
-    assert.match(await page.until(`${shown("settings-update-note")} && ${textOf("settings-update-note")}`, "the update note"), /^Once a day MesoVibe asks GitHub/);
+    // What an update check and the price download send is under Privacy, closed until it's wanted.
+    const privacy = `document.querySelector('[data-key="fold-Privacy"]')`;
+    assert.equal(await page.evaluate(`${privacy}.parentElement.open`), false);
+    await page.evaluate(`${privacy}.click()`);
+    assert.match(await page.until(`${privacy}.parentElement.open && ${privacy}.parentElement.innerText`, "Privacy open"), /once a day MesoVibe asks GitHub.+Nothing installs until you press Restart/);
     const align = `getComputedStyle(document.querySelector('[data-key="settings-startup"]')).textAlign`;
     assert.equal(await page.evaluate(align), "left");
     assert.deepEqual(page.errors, []);
     page.close();
   });
 
-  await t.test("the mini-HUD shows its band, the level and six figures, or what's wrong", async () => {
-    // The band always has MesoVibe's name; beside it, the reading's status.
+  await t.test("the mini-HUD shows the level and six figures, or what's wrong", async () => {
+    // The band over the card, there only while something needs saying.
     const band = `document.querySelector(".hud-band .hud-note")?.textContent`;
     const boxes = `[...document.querySelectorAll(".hud-box")].map((b) => b.children[0].textContent + "=" + b.children[1].textContent).join("|")`;
     const page = await browser.open(at("grind", "hud.html"));
@@ -777,14 +741,14 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     // The hero row first: the 5-minute rate, mesos/hr and the time to level; then the quiet row.
     // EXP/hr takes a lowercase k; mesos and the session's EXP keep their K.
     await page.until(
-      `${boxes} === "EXP/hr · 5m=43k|Mesos/hr=21.5K|To Lv 43=2h 37m|Overall=48k|Session=+96.4K|Potions/hr=3.12K"`,
+      `${boxes} === "EXP/hr=43k|Mesos/hr=21.5K|To Lv 43=2h 37m|Overall/hr=48k|EXP gained=+96.4K|Potions/hr=3.12K"`,
       "the six figures",
     );
     const heroes = `[...document.querySelectorAll(".hud-box.hero .hud-figure")].map((f) => getComputedStyle(f).color)`;
     assert.deepEqual(await page.evaluate(heroes), ["rgb(144, 204, 228)", "rgb(141, 206, 155)", "rgb(225, 235, 227)"], "EXP in blue, mesos in green, the time in the card's ink");
-    assert.equal(await page.evaluate(`document.querySelector(".hud-brand").textContent`), "MesoVibe");
-    // Live once the first reading arrives: the card says nothing about the reading before it.
-    assert.equal(await page.until(`${band} === "Live" && ${band}`, "Live once a reading arrives"), "Live");
+    // All well: no band, only a live dot by the level. Fails if the card spends a row on saying so.
+    await page.until(`document.querySelector(".hud-level .dot.live")`, "the live dot once a reading arrives");
+    assert.equal(await page.evaluate(`document.querySelector(".hud-band")`), null);
     // The card stops at its quieter row: no caption under the figures.
     assert.equal(await page.evaluate(`document.querySelector(".hud").lastElementChild.className`), "hud-grid");
     assert.equal(await page.evaluate(`document.querySelector(".hud-lv").textContent`), "Lv 42");
@@ -792,13 +756,13 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     assert.deepEqual(page.errors, []);
     page.close();
 
-    // The bar is read but nothing is gained yet: the band asks for the gain, and every box keeps its
-    // place with a dash, while the level comes from the engine's own reading.
+    // The bar is read but nothing is gained yet: the band asks for the gain over the engine's own
+    // level, with no grid of dashes.
     const idle = await browser.open(at("idle", "hud.html"));
     // The band says the same before the first status arrives, so wait for the reading's level.
-    await idle.until(`${boxes} === "EXP/hr · 5m=—|Mesos/hr=—|To Lv 43=—|Overall=—|Session=—|Potions/hr=—"`, "dashes under the read level");
+    await idle.until(`document.querySelector(".hud-lv")?.textContent === "Lv 42"`, "the read level");
     assert.equal(await idle.evaluate(band), "Earn more EXP to start");
-    assert.equal(await idle.evaluate(`document.querySelector(".hud-lv").textContent`), "Lv 42");
+    assert.equal(await idle.evaluate(`document.querySelector(".hud-grid")`), null);
     assert.deepEqual(idle.errors, []);
     idle.close();
     // Paused on its own, with no potion counted: fails if the card looks live, drops the time to level
@@ -809,7 +773,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     assert.ok(await paused.evaluate(`document.querySelector(".hud.dim") !== null && document.querySelector(".dot.idle") !== null`));
     assert.equal(
       await paused.evaluate(boxes),
-      "EXP/hr · 5m=0|Mesos/hr=21.5K|To Lv 43=2h 37m|Overall=48k|Session=+96.4K|Potions/hr=Add pet pots to quick slots",
+      "EXP/hr=0|Mesos/hr=21.5K|To Lv 43=2h 37m|Overall/hr=48k|EXP gained=+96.4K|Potions/hr=Add pet pots to quick slots",
     );
     assert.equal(
       await paused.evaluate(`new Set([...document.querySelectorAll(".hud-figure")].map((f) => getComputedStyle(f).color)).size`),
@@ -834,11 +798,10 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     assert.deepEqual(dark.errors, []);
     dark.close();
     // Full Screen at a size MesoVibe can't read: fails if the mini-HUD doesn't say what to change.
-    // The problem takes the band and its fix a line under the level row, so the figures stay.
+    // The problem takes the band and its fix a line of its own, so the figures stay.
     const full = await browser.open(at("fullscreen", "hud.html"));
     await full.until(`${band} === "Can't read Full Screen"`, "the Full Screen note");
     assert.equal(await full.evaluate(`document.querySelector(".hud-tip")?.textContent`), "Try windowed or 1366×768");
-    assert.equal(await full.evaluate(`document.querySelector(".hud-level")?.nextElementSibling?.className`), "hud-tip", "the tip under the level row");
     assert.deepEqual(full.errors, []);
     full.close();
 
@@ -852,7 +815,10 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
       const small = await browser.open(at(scenario, "hud.html"));
       await small.resize(hudWidth, hudHeight);
       await small.until(`document.querySelector(".hud-grid") && window.innerHeight === ${hudHeight}`, `the card at the mini-HUD's size (${scenario})`);
-      if (scenario === "fullscreen-grind") await small.until(`${band} === "Can't read Full Screen"`, "the Full Screen note under a rate");
+      if (scenario === "fullscreen-grind") {
+        await small.until(`${band} === "Can't read Full Screen"`, "the Full Screen note under a rate");
+        assert.equal(await small.evaluate(`document.querySelector(".hud-level").nextElementSibling.className`), "hud-tip", "the tip under the level row");
+      }
       // Measured in the figures' own font, not the fallback shown while it loads.
       await small.until(`document.fonts.status === "loaded" && document.fonts.check("700 19px Manrope")`, "the figures' font");
       const cut = `(() => {
@@ -890,7 +856,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     }
   });
 
-  // Light by default; Dark from Settings > Display, by click or by arrow keys, at once and kept for
+  // Light by default; Dark from Settings, by click or by arrow keys, at once and kept for
   // the next window to open in. Fails if the look doesn't change the page, isn't kept for /look.js,
   // or the keyboard loses its place in the control.
   await t.test("the Look switches the panel between Light and Dark, by click and by arrow keys", async () => {
@@ -902,8 +868,6 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     assert.equal(await page.evaluate(look), "light");
     assert.equal(await page.evaluate(ground), "rgb(255, 253, 247)", "warm paper");
     assert.equal(await page.evaluate(`document.querySelector('[data-key="look-dark"]').tabIndex`), -1, "Tab lands on the chosen look");
-    const hint = `document.getElementById(document.querySelector('[data-key="look-dark"]').getAttribute("aria-describedby"))?.textContent`;
-    assert.equal(await page.evaluate(hint), "Dark is easier on the eyes at night. The price label always matches the game.");
     await page.evaluate(`document.querySelector('[data-key="look-dark"]').click()`);
     await page.until(`${look} === "dark"`, "the Dark look");
     assert.equal(await page.evaluate(ground), "rgb(30, 31, 27)");
@@ -914,8 +878,8 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     await page.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })), true`);
     await page.until(`${look} === "light" && document.activeElement?.getAttribute("data-key") === "look-light"`, "Light from the arrow key, focused");
     assert.equal(await page.evaluate(checked("look-light")), "true");
-    // About credits the figures' font.
-    assert.match(await page.evaluate("document.body.innerText"), /Nunito/);
+    // Credits names the figures' font.
+    assert.match(await page.evaluate(`document.querySelector('[data-key="fold-Credits"]').parentElement.textContent`), /Manrope/);
     assert.deepEqual(page.errors, []);
     await page.evaluate(`localStorage.removeItem("mesovibe.look"), true`);
     page.close();
@@ -981,12 +945,12 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     const line = textOf("strip-look");
     const look = `document.documentElement.getAttribute("data-look")`;
     const page = await browser.open(at("updated"));
-    await page.until(`${line}?.startsWith("MesoVibe has a brighter look.")`, "the one-time line");
+    await page.until(`${line}?.startsWith("New light look")`, "the one-time line");
     assert.equal(await page.evaluate(look), "dark", "Dark until the player answers");
     assert.equal(await page.evaluate(`document.querySelector('[data-key="strip-look"]').contains(document.activeElement)`), false, "it doesn't take focus");
     await page.evaluate(`document.querySelector('[data-key="look-try"]').click()`);
     await page.until(`${look} === "light"`, "Light at once");
-    assert.equal(await page.until(line, "the confirmation"), "Light look on. Change it in Settings > Display.");
+    assert.equal(await page.until(line, "the confirmation"), "Light look on. Change it in Settings.");
     await openSettings(page);
     assert.equal(await page.until(checked("look-light"), "the Look control"), "true", "kept as the choice");
     // The confirmation goes after ten seconds. Fails if it stays in the strip.
@@ -998,7 +962,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     // Pressed from the keyboard, Keep dark goes with the line and the keyboard stays on the strip.
     // Fails if focus falls back to the page's start.
     const keep = await browser.open(at("updated"));
-    await keep.until(`${line}?.startsWith("MesoVibe has a brighter look.")`, "the one-time line");
+    await keep.until(`${line}?.startsWith("New light look")`, "the one-time line");
     await keep.evaluate(`(() => { const b = document.querySelector('[data-key="look-keep-dark"]'); b.focus(); b.click(); return true; })()`);
     await keep.until(`${line} === ""`, "gone for good");
     assert.equal(await keep.evaluate(look), "dark");
@@ -1008,7 +972,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     // A pick in Settings answers the line too, so its Keep dark can't undo the pick afterwards.
     // Fails if the line, or a confirmation, stays after the player chose in Settings.
     const picked = await browser.open(at("updated"));
-    await picked.until(`${line}?.startsWith("MesoVibe has a brighter look.")`, "the one-time line");
+    await picked.until(`${line}?.startsWith("New light look")`, "the one-time line");
     await openSettings(picked);
     await picked.until(`document.querySelector('[data-key="look-light"]')`, "the Look control");
     await picked.evaluate(`document.querySelector('[data-key="look-light"]').click()`);
@@ -1020,7 +984,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     // Dark shows as chosen while nothing is saved; picking it in Settings still saves it and ends
     // the line. Fails if a pick of the look already shown does nothing there.
     const dark = await browser.open(at("updated"));
-    await dark.until(`${line}?.startsWith("MesoVibe has a brighter look.")`, "the one-time line");
+    await dark.until(`${line}?.startsWith("New light look")`, "the one-time line");
     await openSettings(dark);
     assert.equal(await dark.until(checked("look-dark"), "the Look control"), "true", "Dark shows as chosen");
     await dark.evaluate(`document.querySelector('[data-key="look-dark"]').click(), true`);
@@ -1092,13 +1056,13 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     updated.close();
   });
 
-  // A problem puts a pale band of its color behind the strip's status, keeping its words and dot.
-  // Fails if the band goes, or a problem shows by color alone.
-  await t.test("a problem tints the strip's status row", async () => {
+  // A problem puts a pale ground of its color behind the strip, with its words and dot. Fails if the
+  // tint goes, or a problem shows by color alone.
+  await t.test("a problem tints the strip", async () => {
     const page = await browser.open(at("blocked"));
     await page.until(`document.querySelector(".strip-status.danger")`, "the blocked status");
-    assert.equal(await page.evaluate(`getComputedStyle(document.querySelector(".strip-status")).backgroundColor`), "rgb(253, 228, 225)");
-    assert.equal(await page.evaluate(`document.querySelector(".status-text").textContent`), "Can't capture the game window.");
+    assert.equal(await page.evaluate(`getComputedStyle(document.querySelector(".strip")).backgroundColor`), "rgb(253, 228, 225)");
+    assert.equal(await page.evaluate(`document.querySelector(".status-text").textContent`), "Can't see the game");
     page.close();
   });
 
@@ -1147,16 +1111,17 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     await page.evaluate(say([chatLine(5, "party", { gaps: 2 })]));
     await page.until(`document.querySelectorAll(".chat-message").length === 2`, "the new party line");
     assert.equal(await page.evaluate(badge), "1");
-    assert.equal(await page.evaluate(`document.querySelector(".chat-gap")?.textContent`), "Some lines may be missing here.");
+    assert.equal(await page.evaluate(`document.querySelector(".chat-gap")?.textContent`), "Some lines may be missing");
 
-    // Chat over the game starts off with its choices hidden; turned on, they show.
+    // In Settings, chat over the game starts off with its choices hidden; turned on, they show.
+    await openSettings(page);
     const overlaySwitch = `document.querySelector('[data-key="chat-overlay"]')`;
     const pick = (channel) => `document.querySelector('[data-key="chat-overlay-${channel}"]')`;
     assert.equal(await page.evaluate(`${overlaySwitch}.getAttribute("aria-checked")`), "false");
     assert.equal(await page.evaluate(`${pick("whisper")}`), null, "no choices while it's off");
     await page.evaluate(`${overlaySwitch}.click()`);
     await page.until(`${overlaySwitch}.getAttribute("aria-checked") === "true"`, "chat over the game on");
-    assert.equal(await page.until(`${pick("whisper")}?.textContent`, "the overlay's chat types"), "✓ Whispers");
+    assert.equal(await page.until(`${pick("whisper")}?.textContent`, "the overlay's chat types"), "✓Whispers");
     await page.evaluate(`${pick("whisper")}.click()`);
     await page.until(`${pick("whisper")}.getAttribute("aria-pressed") === "false"`, "whispers off the overlay");
     assert.equal(await page.evaluate(`${pick("whisper")}.textContent`), "Whispers");
@@ -1194,9 +1159,10 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     await page.until(`${movers}.length === 4`, "Biggest moves");
     assert.equal(await page.evaluate(`${movers}[0].innerText.replace(/\\s+/g, " ")`), "Work Gloves 1.5M ▲ 25% up 25% this week", "the arrow seen, the words heard");
     assert.equal(await page.evaluate(`${movers}[0].querySelector('[aria-hidden="true"]').textContent`), "▲ 25%");
-    assert.equal(await page.evaluate(textOf("price-how")), "Point at an item in game, or search for one.", "the price label is on");
+    assert.equal(await page.evaluate(textOf("price-how")), "Point at an item in game, or search.", "the price label is on");
 
     const field = `document.querySelector('[data-key="price-search"]')`;
+    assert.deepEqual(await page.evaluate(`[${field}.placeholder, ${field}.getAttribute("aria-label")]`), ["Find an item", "Find an item"], "named for screen readers too");
     const type = (text) => page.evaluate(`(() => { const f = ${field}; f.focus(); f.value = ${JSON.stringify(text)}; f.dispatchEvent(new Event("input", { bubbles: true })); })()`);
     const press = (key, target = field) => page.evaluate(`${target}.dispatchEvent(new KeyboardEvent("keydown", { key: ${JSON.stringify(key)}, bubbles: true, cancelable: true }))`);
     await type("ilbi");
@@ -1207,8 +1173,8 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     assert.equal(await page.evaluate(`${field}.getAttribute("aria-activedescendant")`), "price-result-0");
     await press("Enter");
     await page.until(`${textOf("price-title")} === "Ilbi Throwing Stars"`, "the item's detail");
-    assert.equal(await page.evaluate(textOf("price-usual")), "21M usual price");
-    assert.equal(await page.evaluate(`${textOf("price-change")}.replace("up 8% this week", "")`), "▲ 8% from a week ago");
+    assert.equal(await page.evaluate(`document.querySelector('[data-key="price-usual"] .price-figure').textContent`), "21M");
+    assert.equal(await page.evaluate(`${textOf("price-change")}.replace("up 8% this week", "")`), "▲ 8% this week");
     assert.match(
       await page.evaluate(`document.querySelector('[data-key="price-chart"]').getAttribute("aria-label")`),
       /^Usual price over 30 days: from [\d.]+[KM] to 21M, high [\d.]+[KM] (today|on [A-Z][a-z]{2} \d{1,2}), low [\d.]+[KM] on [A-Z][a-z]{2} \d{1,2}\.$/,
@@ -1218,17 +1184,26 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     await page.evaluate(`document.querySelector('[data-key="price-open"]').click()`);
     assert.deepEqual(await page.evaluate("window.__mockPricePages"), [{ id: 2070006, world: "windia" }]);
     const recent = `[...document.querySelectorAll('[data-key="price-recent-rows"] button.price-row')].map((b) => b.querySelector(".price-name").textContent)`;
+    // The item on show is in full above, so Recently checked lists only the others.
+    assert.equal(await page.evaluate(`document.querySelector('[data-key="price-recent"]').hidden`), true);
+    await type("subi");
+    await page.until(`${options}.length === 1`, "another result");
+    await press("ArrowDown");
+    await press("Enter");
     assert.deepEqual(await page.until(`${recent}.length && ${recent}`, "Recently checked"), ["Ilbi Throwing Stars"]);
-    assert.equal(await page.evaluate(`${textOf("price-how")} ?? null`), null, "the how-to line gives way to Recently checked");
+    assert.equal(await page.evaluate(`${textOf("price-how")} ?? null`), null, "the how-to line gives way to an item");
+    await page.evaluate(`document.querySelector('[data-key="price-recent-rows"] button.price-row').click()`);
+    await page.until(`${textOf("price-title")} === "Ilbi Throwing Stars"`, "back to the first item");
 
     // Another world's prices at once, with no download.
     await page.evaluate(`document.querySelector('[data-key="price-world-zenith"]').click()`);
-    await page.until(`${textOf("price-usual")} === "10.5M usual price"`, "Zenith's price");
-    assert.match(await page.evaluate(textOf("price-source")), /^Zenith · Cozy Markets, updated /);
+    await page.until(`document.querySelector('[data-key="price-usual"] .price-figure')?.textContent === "10.5M"`, "Zenith's price");
+    assert.equal(await page.evaluate(checked("price-world-zenith")), "true");
+    assert.match(await page.evaluate(textOf("price-source")), /^ · \d{1,2}:\d\d [AP]M$/, "when the prices are from, after the credit");
 
     // No match says so; Esc goes back to the item shown.
     await type("ilbbi");
-    await page.until(`${textOf("price-none")} === 'No item called "ilbbi". Check the spelling.'`, "no match");
+    await page.until(`${textOf("price-none")} === 'No item called "ilbbi"'`, "no match");
     await press("Escape");
     await page.until(`${textOf("price-title")} === "Ilbi Throwing Stars"`, "back to the item");
 
@@ -1239,9 +1214,9 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
 
     // Clear, then Undo.
     await page.evaluate(`document.querySelector('[data-key="price-recent-clear"]').click()`);
-    await page.until(`document.querySelector('[data-key="price-recent"]').innerText.startsWith("Recently checked cleared.")`, "the cleared notice");
+    await page.until(`document.querySelector('[data-key="price-recent"]').innerText.startsWith("List cleared")`, "the cleared notice");
     await page.evaluate(`document.querySelector('[data-key="price-recent-undo"]').click()`);
-    assert.deepEqual(await page.until(`${recent}.length && ${recent}`, "Recently checked back"), ["Ilbi Throwing Stars"]);
+    assert.deepEqual(await page.until(`${recent}.length && ${recent}`, "Recently checked back"), ["Subi Throwing Stars"]);
 
     // An item Cozy doesn't price shows its NPC price, never a made-up market one.
     await type("red potion");
@@ -1249,14 +1224,14 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     await page.evaluate(`document.querySelector('#price-results [role="option"]').click()`);
     assert.equal(
       await page.until(textOf("price-no-market"), "no market price"),
-      "No Free Market price yet. Cozy Markets lists an item once enough shops sell it.",
+      "No Free Market price yet",
     );
-    assert.match(await page.evaluate(`document.querySelector(".view .key-value").innerText.replace(/\\s+/g, " ")`), /^NPC shop pays 5$/);
+    assert.match(await page.evaluate(`document.querySelector(".view .key-value").innerText.replace(/\\s+/g, " ")`), /^NPC pays 5$/);
 
     // Settings has the same world choice and says what the download sends.
     await page.evaluate(`document.querySelector('[aria-label="Settings"]').click()`);
     assert.equal(await page.until(checked("settings-price-world-zenith"), "Settings' world"), "true");
-    assert.match(await page.evaluate(textOf("settings-price-note")), /^A few times a day MesoVibe downloads Free Market prices from mesovibe\.com\. The request carries nothing about you or the game/);
+    assert.match(await page.evaluate(textOf("settings-price-note")), /^Prices: a few times a day MesoVibe downloads them from mesovibe\.com.+Nothing about you or your game is sent\.$/);
     assert.deepEqual(page.errors, []);
     page.close();
   });
@@ -1268,7 +1243,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     const old = await browser.open(at("pricesold"));
     await old.until(`document.querySelector(".strip")`, "the panel");
     await old.evaluate(`document.querySelector('[aria-label="Prices"]').click()`);
-    assert.match(await old.until(textOf("price-note"), "the age line"), /^Prices from [A-Z][a-z]{2} \d{1,2}, .+\. MesoVibe can't reach its price service\.$/);
+    assert.match(await old.until(textOf("price-note"), "the age line"), /^Prices from [A-Z][a-z]{2} \d{1,2}, .+\. Can't reach the price service\.$/);
     assert.equal(await old.evaluate(`document.querySelector(".prices-tab").classList.contains("stale")`), true);
     const move = `document.querySelector('[data-key="price-movers-rows"] .move.up')`;
     await old.until(move, "a mover");
@@ -1279,18 +1254,18 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     const offline = await browser.open(at("pricesoffline"));
     await offline.until(`document.querySelector(".strip")`, "the panel");
     await offline.evaluate(`document.querySelector('[aria-label="Prices"]').click()`);
-    assert.equal(await offline.until(textOf("price-note"), "the offline line"), "Prices download when MesoVibe is online.");
+    assert.equal(await offline.until(textOf("price-note"), "the offline line"), "Prices download when you're online.");
     assert.equal(await offline.evaluate(`document.querySelector('[data-key="price-movers"]').hidden`), true);
     const field = `document.querySelector('[data-key="price-search"]')`;
     await offline.evaluate(`(() => { const f = ${field}; f.focus(); f.value = "red potion"; f.dispatchEvent(new Event("input", { bubbles: true })); })()`);
     await offline.until(`document.querySelector('#price-results [role="option"]')`, "a result");
     await offline.evaluate(`document.querySelector('#price-results [role="option"]').click()`);
-    assert.equal(await offline.until(textOf("price-no-market"), "no market price"), "No Free Market prices have downloaded yet.", "not that Cozy has none");
-    assert.match(await offline.evaluate(`document.querySelector(".view .key-value").innerText.replace(/\\s+/g, " ")`), /^NPC shop pays 5$/);
+    assert.equal(await offline.until(textOf("price-no-market"), "no market price"), "Prices haven't downloaded yet", "not that Cozy has none");
+    assert.match(await offline.evaluate(`document.querySelector(".view .key-value").innerText.replace(/\\s+/g, " ")`), /^NPC pays 5$/);
     await offline.evaluate(`(() => { const f = ${field}; f.focus(); f.value = "roger"; f.dispatchEvent(new Event("input", { bubbles: true })); })()`);
     await offline.until(`document.querySelector('#price-results [role="option"]')`, "a result");
     await offline.evaluate(`document.querySelector('#price-results [role="option"]').click()`);
-    await offline.until(`${textOf("price-no-market")} === "This item can't be traded, so it has no Free Market price."`, "untradeable");
+    await offline.until(`${textOf("price-no-market")} === "Can't be traded"`, "untradeable");
     assert.deepEqual(offline.errors, []);
     offline.close();
   });
@@ -1307,8 +1282,6 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     await page.until(`typeof window.__mockPoint === "function"`, "pointing hooked up");
     await page.evaluate(`window.__mockPoint([1082000])`);
     await page.until(`${textOf("price-title")} === "Work Gloves"`, "the item pointed at");
-    const recent = `[...document.querySelectorAll('[data-key="price-recent-rows"] button.price-row')].map((b) => b.querySelector(".price-name").textContent)`;
-    assert.deepEqual(await page.until(`${recent}.length && ${recent}`, "Recently checked"), ["Work Gloves"]);
 
     const field = `document.querySelector('[data-key="price-search"]')`;
     await page.evaluate(`(() => { const f = ${field}; f.focus(); f.value = "subi"; f.dispatchEvent(new Event("input", { bubbles: true })); })()`);
@@ -1325,6 +1298,9 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     assert.deepEqual(await page.evaluate(which), ["White Potion", "Red Potion"]);
     await page.evaluate(`document.querySelector('[data-key="price-which-list"] button.price-row').click()`);
     await page.until(`${textOf("price-title")} === "White Potion"`, "the item picked");
+    // The gloves pointed at first are in Recently checked, under the item on show.
+    const recent = `[...document.querySelectorAll('[data-key="price-recent-rows"] button.price-row')].map((b) => b.querySelector(".price-name").textContent)`;
+    await page.until(`${recent}.includes("Work Gloves")`, "Recently checked");
     assert.deepEqual(page.errors, []);
     page.close();
   });
@@ -1337,7 +1313,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     const page = await browser.open(`${at("prices")}&tooltips=learning`);
     await page.until(`document.querySelector(".strip")`, "the panel");
     await page.evaluate(`document.querySelector('[aria-label="Prices"]').click()`);
-    await page.until(`${textOf("price-how")}?.startsWith("Point at a few different items")`, "the learning how-to line");
+    await page.until(`${textOf("price-how")}?.startsWith("Point at a few items")`, "the learning how-to line");
     await page.until(`typeof window.__mockPoint === "function"`, "pointing hooked up");
     const stuck = (token) =>
       `window.__mockPoint({ ids: [], stuck: { token: ${token}, candidates: [{ name: "Work Gloves", ids: [1082000] }, { name: "Mystery Hat", ids: [9999] }] } })`;
@@ -1354,24 +1330,26 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     await page.until(`document.querySelector('[data-key="price-teach"]') === null`, "the list closed");
     assert.deepEqual(await page.evaluate(`window.__mockTaught`), [[7, "Work Gloves"], [8, null]]);
     await page.evaluate(`document.querySelector('[aria-label="What MesoVibe sees"]').click()`);
-    assert.match(await page.until(textOf("sees-item-names"), "the item names line"), /Learning the game's letters from the items you point at\. Only the first time\.$/);
+    assert.match(await page.until(textOf("sees-item-names"), "the item names line"), /^Item namesLearning$/);
     assert.deepEqual(page.errors, []);
     page.close();
   });
 
-  // "Prices next to item tooltips" is on at first, and What MesoVibe sees lists the tooltips it reads
-  // only while it's on. Fails if the switch or the disclosure drifts from what's read.
-  await t.test("Settings switches the price label, and What MesoVibe sees lists tooltips only while it's on", async () => {
+  // Item prices is on at first, and What MesoVibe sees lists the item names it reads only while
+  // it's on. Fails if the switch or the disclosure drifts from what's read.
+  await t.test("Settings switches item prices, and What MesoVibe sees lists item names only while it's on", async () => {
     const page = await browser.open(at("grind"));
-    await page.until(`document.querySelector(".strip")`, "the panel");
-    await page.evaluate(`document.querySelector('[aria-label="What MesoVibe sees"]').click()`);
-    assert.match(await page.until(textOf("sees-tooltips"), "the tooltip line"), /^Item tooltips, while your inventory, equipment window, an NPC shop or storage is open/);
-    await page.evaluate(`document.querySelector('[aria-label="Settings"]').click()`);
-    assert.equal(await page.until(checked("settings-price-label"), "the price label switch"), "true");
+    const show = (name) => page.evaluate(`document.querySelector('.rail [aria-label="${name}"]').click()`);
+    await page.until(`document.querySelector(".rail")`, "the panel");
+    await show("What MesoVibe sees");
+    assert.equal(await page.until(textOf("sees-item-names"), "the item names row"), "Item namesWhen you point at one");
+    assert.match(await page.evaluate(textOf("sees-tooltips")), /^Item names: the item you point at while your inventory, equipment window, an NPC shop or storage is open/);
+    await show("Settings");
+    assert.equal(await page.until(checked("settings-price-label"), "the item prices switch"), "true");
     await page.evaluate(`document.querySelector('[data-key="settings-price-label"]').click()`);
-    await page.until(`${checked("settings-price-label")} === "false"`, "the price label off");
-    await page.evaluate(`document.querySelector('[aria-label="What MesoVibe sees"]').click()`);
-    await page.until(`document.querySelector('[data-key="sees-tooltips"]') === null && document.body.innerText.includes("Never reads")`, "no tooltip line");
+    await page.until(`${checked("settings-price-label")} === "false"`, "item prices off");
+    await show("What MesoVibe sees");
+    await page.until(`document.querySelector(".never") && document.querySelector('[data-key="sees-tooltips"]') === null && document.querySelector('[data-key="sees-item-names"]') === null`, "no item names");
     assert.deepEqual(page.errors, []);
     page.close();
   });
@@ -1474,12 +1452,12 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     npc.close();
   });
 
-  await t.test("the rail lists Session, Loot, Prices and Chat, then Settings, then What MesoVibe sees", async () => {
+  await t.test("the rail lists Session, History, Prices and Chat, then Settings, then What MesoVibe sees", async () => {
     const page = await browser.open(at("grind"));
     await page.until(`document.querySelector(".rail")`, "the rail");
     assert.deepEqual(await page.evaluate(`[...document.querySelectorAll(".rail-item")].map((b) => b.getAttribute("title"))`), [
       "Session",
-      "Loot",
+      "History",
       "Prices",
       "Chat",
       "Settings",

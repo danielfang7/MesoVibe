@@ -6,7 +6,6 @@
 // - { type: "TestMaybe", item, count }: that many maybe uses of the potion.
 // - { type: "TestHealing", resource, on }: heals from others on or off for "hp" or "mp".
 // - { type: "TestSlot", item, count }: that many uses of the potion counted from its quick slot.
-// - { type: "TestAmounts", item, amounts }: the amounts the potion is counted at from now on.
 // - { type: "TestFault" }: the next event makes the source throw, as a faulty source might.
 
 const MEAT = 2010003;
@@ -16,7 +15,6 @@ export function wiredSource() {
   let last = null;
   let fault = false;
   const healing = { hp: false, mp: false };
-  const amounts = { [MEAT]: [160], [LEMON]: [150] };
   return {
     onEvent(event) {
       if (event.type === "TestFault") {
@@ -29,10 +27,6 @@ export function wiredSource() {
       }
       if (event.type === "TestMaybe") return [{ item: event.item, count: event.count, maybe: true, source: "rises" }];
       if (event.type === "TestSlot") return [{ item: event.item, count: event.count, maybe: false, source: "slots" }];
-      if (event.type === "TestAmounts") {
-        amounts[event.item] = event.amounts;
-        return [];
-      }
       if (event.type === "TestHealing") {
         healing[event.resource] = event.on;
         return [];
@@ -49,6 +43,5 @@ export function wiredSource() {
       return uses;
     },
     healing: (resource) => healing[resource],
-    amounts: (item) => amounts[item] ?? [],
   };
 }

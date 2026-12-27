@@ -22,15 +22,12 @@ const hpMp = (hp, mp, atMs, continuous = true) => event({ type: "HpMpChanged", h
 const slot = (index, count, icon, atMs) => event({ type: "QuickSlotChanged", slot: index, count_key: count, icon_key: icon }, atMs);
 const tick = (atMs) => ({ type: "tick", atMs });
 const last = (sent, type) => sent.filter((m) => m.type === type).at(-1);
-const section = (sent, title) =>
-  sent
-    .filter((m) => m.type === "render" && m.page === undefined)
-    .at(-1)
-    .view.find((node) => node.title === title);
-const potions = (sent) => section(sent, "Potions");
-const used = (sent) =>
-  Object.fromEntries((potions(sent)?.children.find((n) => n.kind === "table")?.rows ?? []).map(([name, count]) => [name, count]));
-const lines = (sent) => potions(sent).children.filter((n) => n.kind !== "table" && n.kind !== "stat").map((n) => n.text);
+/** The session's potions as counted, by name. */
+const potionLines = (sent) => last(sent, "summary").summary.books?.potionLines ?? [];
+const used = (sent) => Object.fromEntries(potionLines(sent).map(({ name, used: count }) => [name, `×${count}`]));
+/** The last view drawn: the Session view's notes, or History, whose page id is "loot". */
+const view = (sent, page) => sent.filter((m) => m.type === "render" && m.page === page).at(-1).view;
+const notes = (sent) => view(sent).map((node) => node.text);
 
 /**
  * A session two minutes in on one map, gaining EXP every 10 s, with HP 1000 and MP 300 read every
@@ -89,11 +86,6 @@ test("a slot's count changing as HP or MP rises is one use of its potion", () =>
   game.use({ mp: 150, slots: [[0, "c273", "lemon-icon"]] });
   game.use({ hp: 160, slots: [[6, "c375", "meat-icon"]] });
   assert.deepEqual(used(game.sent), { Meat: "×2", Lemon: "×1" });
-  assert.deepEqual(potions(game.sent).children.at(-1), {
-    kind: "text",
-    text: "Counted from your quick slots, as their counts drop. Only Meat, Lemon, Orange Potion, White Potion and Blue Potion are counted.",
-    variant: "muted",
-  });
 });
 
 // Orange, White and Blue Potions are learned from their amounts like Meat and Lemon, and priced at
@@ -112,13 +104,12 @@ test("Orange, White and Blue Potions are learned from what they restore", () => 
   game.use({ mp: 200, slots: [[4, "c48", "blue-icon"]] });
   game.settle();
   assert.deepEqual(used(game.sent), { "Orange Potion": "×2", "White Potion": "×2", "Blue Potion": "×2" });
-  const table = potions(game.sent).children.find((n) => n.kind === "table");
   assert.deepEqual(
-    table.rows.map(([name, , cost]) => [name, cost]),
+    potionLines(game.sent).map(({ name, cost }) => [name, cost]),
     [
-      ["Orange Potion", "300"],
-      ["White Potion", "700"],
-      ["Blue Potion", "440"],
+      ["Orange Potion", 300],
+      ["White Potion", 700],
+      ["Blue Potion", 440],
     ],
   );
 });
@@ -437,16 +428,16 @@ test("what the source keeps has limits", () => {
   assert.ok(!kept.includes("old-0"), "the one used longest ago goes");
 });
 
-// While the quick slots are hidden, potions aren't counted and the Potions section says why; with
+// While the quick slots are hidden, potions aren't counted and the Session view says why; with
 // reading off, past sessions' potions still show. Fails if uses count while hidden, the line is
 // missing, or saved potions vanish while reading is off.
 test("while the quick slots are hidden, potions aren't counted", () => {
   const game = grinding({ readers: { ...READING, slots: "not_found" }, saved: NAMED });
   game.use({ hp: 160, slots: [[6, "c376", "meat-icon"]] });
   assert.deepEqual(used(game.sent), {});
-  assert.ok(lines(game.sent).includes("Potions aren't counted while your quick slots are hidden or covered."));
+  assert.deepEqual(notes(game.sent), ["Potions not counted: can't see your quick slots"]);
   const odd = grinding({ readers: { ...READING, slots: "unsupported" } });
-  assert.ok(lines(odd.sent).includes("Can't read your quick slots at this game size, so potions aren't counted."));
+  assert.deepEqual(notes(odd.sent), ["Potions can't be counted at this game size"]);
   const past = {
     startedAtMs: T0 - 3_600_000,
     endedAtMs: T0 - 3_000_000,
@@ -461,10 +452,6 @@ test("while the quick slots are hidden, potions aren't counted", () => {
   };
   const off = run(shipped);
   off.send({ type: "start", saved: { version: 1, history: [past], current: null }, atMs: T0, capture: "capturing", readers: { hpMp: "off", hpMpMissing: null } });
-  const table = off.sent
-    .filter((m) => m.type === "render" && m.page === "loot")
-    .at(-1)
-    .view.find((n) => n.title === "Past sessions")
-    .children.find((n) => n.kind === "table");
-  assert.equal(table.details[0].at(-1), "Pots 800: Meat ×10");
+  const row = view(off.sent, "loot").find((node) => node.kind === "table").more[0];
+  assert.deepEqual(row.children[0].items.at(-1), ["Potions", "−800"]);
 });

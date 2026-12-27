@@ -467,7 +467,7 @@ fn first_start(app: &AppHandle) {
 }
 
 /// Whether the panel opens as MesoVibe starts. Started by the login item (`background`), it
-/// waits for the game in the tray, unless the player just clicked "Restart to update" in the
+/// waits for the game in the tray, unless the player just clicked "Restart" in the
 /// panel and expects it back: a restart keeps the login item's `--background` (updater.rs).
 fn opens_at_start(background: bool, resident: bool, after_update: bool) -> bool {
     !(background && resident) || after_update
@@ -861,7 +861,7 @@ mod tests {
         );
     }
 
-    // The panel comes back after "Restart to update", even for a MesoVibe the login item started.
+    // The panel comes back after "Restart", even for a MesoVibe the login item started.
     // Fails if --background wins over the marker, or a plain login start opens a window.
     #[test]
     fn the_panel_opens_at_start_unless_waiting_for_the_game() {

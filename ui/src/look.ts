@@ -1,4 +1,4 @@
-// The panel's and the mini-HUD's look (Settings > Display). /look.js sets it before a page is first
+// The panel's and the mini-HUD's look (Settings). /look.js sets it before a page is first
 // drawn, from the copy the panel keeps in browser storage; this applies the real choice once it's
 // known, and the panel keeps the copy up to date. The price label and the chat overlay never load
 // either: the label keeps the game tooltip's navy and the chat overlay copies the game's chat.

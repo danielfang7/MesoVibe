@@ -1,8 +1,8 @@
 // Renders the website's pictures of MesoVibe's own screens (web/img) from the real panel and
-// mini-HUD, so they never drift from the app: the whole panel beside the game, its Session
-// overview, its bookkeeping, an item in its Prices tab and the mini-HUD card, each in the Light
-// look and in the Dark look (the "-dark" files; the mini-HUD's forest card is the same in both). They show the development stand-in's `site` session
-// (ui/src/mock.ts) 46 minutes in, on a clock this script steps itself, so a rerun draws the same
+// mini-HUD, so they never drift from the app: the whole panel beside the game, its EXP figures, its
+// mesos, an item in its Prices tab and the mini-HUD card, each in the Light look and in the Dark
+// look (the "-dark" files; the mini-HUD's forest card is the same in both). They show the
+// development stand-in's `site` session (ui/src/mock.ts) 46 minutes in, on a clock this script steps itself, so a rerun draws the same
 // numbers. Run it before each release, and after any change to how the panel or the mini-HUD
 // looks, then check the website's alt text still states the numbers in the pictures:
 //
@@ -92,9 +92,6 @@ function save(name, buffer) {
   console.log(`  web/img/${name} ${size}`.trimEnd());
 }
 
-/** The section of the Session view headed `heading`. */
-const section = (heading) => `[...document.querySelectorAll(".view section.block")].find((s) => s.querySelector("h2")?.textContent === ${JSON.stringify(heading)})`;
-
 /** The panel during the session, then its Prices tab: panel-360/720, exp-overview, loot-block and prices-tab. */
 async function panelPictures(browser, origin, look) {
   const suffix = look === "dark" ? "-dark" : "";
@@ -104,36 +101,36 @@ async function panelPictures(browser, origin, look) {
     // The Mac hides a scrollbar until it's used, and the panel's view scrolls.
     await page.send("Emulation.setScrollbarsHidden", { hidden: true });
     await step(`the panel (${look})`, async () => {
-      // The tracker's first view means its worker runs, with its clock set: only then step time.
-      await page.until(`document.querySelector(".strip") && document.querySelector(".view section.block")`, "the Session Tracker's view");
-      await page.evaluate(`window.__clock.advance(${SESSION_MS})`);
+      // A level on show means the tracker's worker runs, with its clock set: only then step the
+      // rest of the session.
+      await page.until(`document.querySelector(".strip")`, "the panel");
+      await page.evaluate(`window.__clock.advance(5000)`);
+      await page.until(`document.querySelector(".overview")?.hidden === false`, "the Session Tracker's first summary");
+      await page.evaluate(`window.__clock.advance(${SESSION_MS - 5000})`);
       await page.until(`!document.querySelector(".pace .hero").hidden && document.querySelector(".pace .number-hero").textContent`, "the EXP/hr");
-      await page.until(section("Potions"), "the Potions section");
+      await page.until(`document.querySelector('[data-key="potions-open"]')`, "the Potions row");
       await settle(page);
     });
 
     const shoot = (clip) => page.shot({ clip, format: "webp", quality: QUALITY });
     await step(`panel-720${suffix}.webp`, async () => save(`panel-720${suffix}.webp`, await shoot({ x: 0, y: 0, ...PANEL })));
-    // The overview, the bookkeeping and the Prices tab are shown on the website at up to about 440px
+    // The EXP figures, the mesos and the Prices tab are shown on the website at up to about 440px
     // wide, larger than in the app, so they're saved at three times their size to stay sharp there.
     await page.send("Emulation.setDeviceMetricsOverride", { ...PANEL, deviceScaleFactor: 3, mobile: false });
     await settle(page);
     await step(`exp-overview${suffix}.webp`, async () => {
-      // The Session overview from its heading, under the strip's line, through the session's own
-      // rate and EXP, with the view's side margins: the map, the recent pace, the time to level
-      // and the level's progress.
+      // From the map's name through the session's own rate and EXP, with the view's side margins: the
+      // recent pace, the time to level and the level's progress.
       const view = await box(page, `document.querySelector(".view")`, "Session view");
-      const overview = await box(page, `document.querySelector(".overview")`, "Session overview");
+      const overview = await box(page, `document.querySelector(".overview")`, "EXP figures");
       const overall = await box(page, `document.querySelector(".overall")`, "session's own rate");
       save(`exp-overview${suffix}.webp`, await shoot(clip(view.left, overview.top, view.left + view.clientWidth, overall.bottom)));
     });
     await step(`loot-block${suffix}.webp`, async () => {
-      // The bookkeeping from its heading through its paces, with the view's side margins and 14px
-      // under it.
+      // The mesos from their rate through the net, with the view's side margins and 14px under them.
       const view = await box(page, `document.querySelector(".view")`, "Session view");
-      const heading = await box(page, `document.getElementById("session-books-body")?.previousElementSibling`, "bookkeeping heading");
-      const books = await box(page, `document.getElementById("session-books-body")`, "bookkeeping");
-      save(`loot-block${suffix}.webp`, await shoot(clip(view.left, heading.top, view.left + view.clientWidth, books.bottom + 14)));
+      const books = await box(page, `document.querySelector(".books")`, "mesos");
+      save(`loot-block${suffix}.webp`, await shoot(clip(view.left, books.top, view.left + view.clientWidth, books.bottom + 14)));
     });
     await step(`panel-360${suffix}.webp`, async () => {
       await page.send("Emulation.setDeviceMetricsOverride", { ...PANEL, deviceScaleFactor: 1, mobile: false });

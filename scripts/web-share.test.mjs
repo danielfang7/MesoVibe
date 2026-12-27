@@ -52,7 +52,7 @@ const refused = (message = "Permission denied") => Object.assign(new Error(messa
 // reads as a failure, or a Mac player isn't told where to look when the list was empty.
 test("closing the browser's list goes back to the share button, with the Mac's steps on a Mac", async () => {
   const { flow, helps } = sharing({ answers: [refused()] });
-  assert.equal(helps[0].text, "Share your game window to start reading.");
+  assert.deepEqual([helps[0].text, helps[0].title], ["Not sharing", "Pick your MapleStory window"]);
   assert.equal(helps[0].actions[0].key, "share-start");
   await flow.start();
   assert.deepEqual(flow.state, { kind: "idle", cancelled: true });
@@ -60,7 +60,7 @@ test("closing the browser's list goes back to the share button, with the Mac's s
 
   const mac = sharing({ answers: [refused()], mac: true });
   await mac.flow.start();
-  assert.match(mac.flow.help().body.at(-1), /^No windows in the list\? Open System Settings > Privacy & Security > Screen Recording, turn on Google Chrome/);
+  assert.match(mac.flow.help().body.at(-1), /^No windows in the list\? In System Settings > Privacy & Security > Screen Recording, turn on Google Chrome/);
 });
 
 // macOS refusing the browser the screen needs the player to change a setting. Fails if it reads as
@@ -69,9 +69,9 @@ test("a Mac that won't let the browser record says how to allow it", async () =>
   const { flow } = sharing({ answers: [refused("Permission denied by system")], mac: true });
   await flow.start();
   const help = flow.help();
-  assert.equal(help.text, "Your browser isn't allowed to record the screen.");
+  assert.equal(help.title, "Allow screen recording");
   assert.equal(help.tone, "danger");
-  assert.match(help.body[0], /turn on Google Chrome, then quit and reopen it\.$/);
+  assert.match(help.body[0], /turn on Google Chrome, then reopen it\.$/);
 });
 
 // The readers need the game window's own pixels. Fails if a screen or tab share is kept running.
@@ -79,7 +79,7 @@ test("a screen or a tab is refused and its share stopped", async () => {
   const screen = stream("monitor");
   const { flow, log } = sharing({ answers: [screen] });
   await flow.start();
-  assert.equal(flow.help().text, "Share the MapleStory Classic window itself, not the whole screen or a tab.");
+  assert.deepEqual([flow.help().title, ...flow.help().body], ["Share the game window itself", "Not the whole screen or a tab."]);
   assert.equal(screen.track.stopped, true);
   assert.deepEqual(log, [], "the engine never got it");
 });
@@ -101,8 +101,8 @@ test("a share without the status bar for 10 seconds says what to do, and stops s
   assert.equal(told(), null);
   at(1_000 + WAIT_MS);
   flow.status("no_game");
-  assert.equal(told()?.text, "Waiting for the game's status bar.");
-  assert.equal(told().actions[0].label, "Share a different window");
+  assert.equal(told()?.title, "Log in and enter the game");
+  assert.equal(told().actions[0].label, "Share another window");
   const count = helps.length;
   flow.status("no_game");
   assert.equal(helps.length, count, "told once, not every tick");
@@ -113,7 +113,7 @@ test("a share without the status bar for 10 seconds says what to do, and stops s
   assert.equal(told(), null, "a minimized game was found");
   at(30_000 + WAIT_MS);
   flow.status("no_game");
-  assert.equal(told()?.text, "Waiting for the game's status bar.", "back at the login screen");
+  assert.equal(told()?.title, "Log in and enter the game", "back at the login screen");
 });
 
 // Picking another window must replace the share without saying it stopped. Fails if the old
@@ -132,7 +132,7 @@ test("sharing a different window replaces the share; cancelling keeps the one ru
   assert.deepEqual(log.map(([what]) => what), ["shared", "shared"], "the old share's end isn't the share's end");
   second.track.end();
   assert.equal(log.at(-1)[0], "ended");
-  assert.equal(flow.help().text, "Sharing stopped. Your session is saved.");
+  assert.deepEqual([flow.help().text, ...flow.help().body], ["Sharing stopped", "Your session is saved."]);
 });
 
 // Fails if reading stopped by errors offers no Retry, or Retry leaves the strip saying it stopped.
@@ -141,7 +141,7 @@ test("reading stopped after errors offers Retry, which goes back to reading", as
   await flow.start();
   flow.stopped("Reading stopped after an error.");
   const help = flow.help();
-  assert.equal(help.text, "Reading stopped after an error.");
+  assert.deepEqual([help.text, ...help.body], ["Reading stopped", "Reading stopped after an error."]);
   help.actions[0].act();
   assert.equal(log.at(-1)[0], "retry");
   assert.equal(flow.state.kind, "sharing");
@@ -161,7 +161,7 @@ test("a browser that keeps nothing says so under the status line", async () => {
 // Fails if a phone or old browser gets a share button that can't work.
 test("a browser that can't share a window says what's needed", () => {
   const { flow } = sharing({ supported: false });
-  assert.equal(flow.help().text, "MesoVibe in the browser needs a computer with Chrome, Edge, Firefox or Safari.");
+  assert.deepEqual([flow.help().title, ...flow.help().body], ["Open this on a computer", "In Chrome, Edge, Firefox or Safari."]);
   assert.deepEqual(flow.help().actions, []);
 });
 
