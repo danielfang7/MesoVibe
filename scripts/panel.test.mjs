@@ -597,6 +597,39 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     page.close();
   });
 
+  // History redraws every second and What MesoVibe sees with every reading, and a click has to land
+  // on the button its press began on. Fails if a redraw during the press swaps the button and the
+  // press does nothing, or if redraws don't come back after it.
+  await t.test("a press still counts when the view redraws under it", async () => {
+    const button = (label) => `[...document.querySelectorAll(".view button")].find((b) => b.textContent === ${JSON.stringify(label)})`;
+    const details = `document.querySelector('[data-key="fold-Every detail"]')`;
+    const presses = [
+      ["history", "History", button("Show more"), `${button("Show fewer")} !== undefined`],
+      ["grind", "What MesoVibe sees", details, `${details}?.parentElement.open`],
+    ];
+    for (const [scenario, tab, control, worked] of presses) {
+      const page = await browser.open(at(scenario));
+      const rail = `document.querySelector('.rail [aria-label="${tab}"]')`;
+      await page.until(rail, "the rail");
+      await page.evaluate(`${rail}.click()`);
+      await page.until(`${control} != null`, tab);
+      // The next redraw is a full interval away, so the press surely spans one.
+      await page.evaluate(redrawsCounted);
+      await page.until(`window.__redraws >= 1`, `a redraw of ${tab}`);
+      const middle = `(() => { const r = ${control}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`;
+      await page.evaluate(`${control}.scrollIntoView({ block: "center" })`);
+      await page.send("Input.dispatchMouseEvent", { type: "mousePressed", ...(await page.evaluate(middle)), button: "left", clickCount: 1 });
+      await new Promise((resolve) => setTimeout(resolve, 1_500));
+      // Released on the control where it is now: the strip above may have grown a row meanwhile.
+      await page.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...(await page.evaluate(middle)), button: "left", clickCount: 1 });
+      await page.until(worked, `${tab}: the press to count`);
+      await page.evaluate(redrawsCounted);
+      await page.until(`window.__redraws >= 2`, `${tab} to redraw again after the press`);
+      assert.deepEqual(page.errors, []);
+      page.close();
+    }
+  });
+
   // A view taller than the panel scrolls inside itself, under a strip and beside a rail that stay
   // put. Fails if the page grows with the view instead, which pushes the rail's last icons below
   // the window.

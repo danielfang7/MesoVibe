@@ -16,6 +16,7 @@ import type { AppInfo, ChatChannel, ChatChannels, ChatColors, ChatLine, ChatPosi
 import { applyLook, shownLook } from "./look.js";
 import { PluginHost, confirmDialog, fill, namePicture, renderView } from "./plugins.js";
 import type { Folds } from "./plugins.js";
+import { redrawsBetweenPresses } from "./press.js";
 import { PricesTab, WORLDS } from "./prices.js";
 import { readersOf } from "./readers.js";
 
@@ -567,6 +568,18 @@ function shell(initial: Settings): void {
   );
   replace(root, h("div", { class: "app" }, h("div", { class: "main" }, strip, view), rail));
 
+  // Redraws that come on their own, from readings and the tracker, wait for a press to finish: a
+  // view redrawn under the pointer would lose the click.
+  const betweenPresses = redrawsBetweenPresses();
+  const redrawView = () => betweenPresses(paintView);
+  const redrawSettings = () => {
+    if (panel.view === "settings") redrawView();
+  };
+  const chatIfShown = () => {
+    if (panel.view === "chat") paintChat();
+  };
+  const redrawChat = () => betweenPresses(chatIfShown);
+
   const tracker = new PluginHost(
     "session-tracker",
     "Session Tracker",
@@ -574,14 +587,14 @@ function shell(initial: Settings): void {
     {
       render: (page) => {
         const shown = page === null ? panel.view === "session" || panel.view === "loot" : panel.view === (page ?? "session");
-        if (shown) paintView();
+        if (shown) redrawView();
       },
       summary: (summary) => {
         const turned = panel.summary?.autoPause !== summary?.autoPause;
         panel.summary = summary;
         paintStrip();
         // Settings shows the tracker's own setting, so it follows a change the tracker made.
-        if (turned && panel.view === "settings") paintView();
+        if (turned) redrawSettings();
         void host.shareSummary(summary);
       },
       notice: (text, undo) => {
@@ -783,7 +796,7 @@ function shell(initial: Settings): void {
       for (const line of redrawn) panel.chat[known.get(line.id) as number] = line;
     }
     if (lines.length === 0) {
-      if (redrawn.length > 0 && panel.view === "chat") paintChat();
+      if (redrawn.length > 0) redrawChat();
       return;
     }
     panel.chat = [...panel.chat, ...lines].slice(-KEEP_LINES);
@@ -792,7 +805,7 @@ function shell(initial: Settings): void {
       if (panel.view !== "chat" || panel.chatTab !== line.channel) panel.unread[line.channel] += 1;
     }
     paintRail();
-    if (panel.view === "chat") paintChat();
+    redrawChat();
   }
 
   /** Repaints the Chat view, staying at the newest line if the player was there. */
@@ -1048,6 +1061,8 @@ function shell(initial: Settings): void {
     replace(bookRows, ...rows);
   }
 
+  const paintMesos = () => paintBooks(panel.summary?.books ?? null, started());
+
   /** "46m 44s", "1h 05m", "12s": the session's play time, ticking with it. */
   function playClock(ms: number): string {
     const seconds = Math.max(0, Math.floor(ms / 1000));
@@ -1123,7 +1138,7 @@ function shell(initial: Settings): void {
     );
     overallExtra.textContent = extra.join(" · ");
     overallExtra.hidden = !running || extra.length === 0;
-    paintBooks(summary?.books ?? null, running);
+    betweenPresses(paintMesos);
   }
 
   /** One of the Session Tracker's views, or, when it has crashed, why and a way to restart it. */
@@ -1377,7 +1392,11 @@ function shell(initial: Settings): void {
 
   /** A closed section the player opens for more, kept open through redraws. */
   function fold(title: string, ...children: (Node | null)[]): HTMLElement {
-    const details = h("details", { class: "fold" }, h("summary", { attrs: { "data-key": `fold-${title}` } }, title, icon("chevron")), h("div", { class: "fold-body" }, ...children));
+    // Kept from the click itself: "toggle" comes a moment later, and a redraw between the two would
+    // close what the player just opened.
+    const kept = () => panel.folds.set(title, !details.open);
+    const summary = h("summary", { attrs: { "data-key": `fold-${title}` }, on: { click: kept } }, title, icon("chevron"));
+    const details = h("details", { class: "fold" }, summary, h("div", { class: "fold-body" }, ...children));
     details.open = panel.folds.get(title) ?? false;
     details.addEventListener("toggle", () => panel.folds.set(title, details.open));
     return details;
@@ -1726,11 +1745,11 @@ function shell(initial: Settings): void {
       const note = chatNote();
       if (note !== paintedChatNote) {
         paintedChatNote = note;
-        paintChat();
+        redrawChat();
       }
       // Of the other views, only What MesoVibe sees shows the status. Settings isn't rebuilt
       // under the pointer four times a second, which would drop the hint it's showing.
-    } else if (panel.view === "sees") paintView();
+    } else if (panel.view === "sees") redrawView();
   });
   void host.onChat(addChat);
   host.share?.onHelp((help) => {
@@ -1741,7 +1760,7 @@ function shell(initial: Settings): void {
     // Lines that came in meanwhile are already kept; the history goes before them.
     const known = new Set(panel.chat.map((line) => line.id));
     panel.chat = [...lines.filter((line) => !known.has(line.id)), ...panel.chat].slice(-KEEP_LINES);
-    if (panel.view === "chat") paintChat();
+    redrawChat();
   });
   void host.onGameEvent((event, atMs) => {
     if (event.type === "ExpChanged") trackerHasBar = true;
@@ -1750,7 +1769,7 @@ function shell(initial: Settings): void {
   });
   void host.onSnapshot((png) => {
     panel.snapshot = png;
-    if (panel.view === "sees") paintView();
+    if (panel.view === "sees") redrawView();
   });
   window.setInterval(() => {
     if (panel.notice !== null && Date.now() > panel.notice.until) {
@@ -1766,16 +1785,16 @@ function shell(initial: Settings): void {
   void host.appInfo().then((info) => {
     panel.info = info;
     paintStrip();
-    if (panel.view === "settings") paintView();
+    redrawSettings();
   });
   void host.startup().then((startup) => {
     panel.startup = startup;
-    if (panel.view === "settings") paintView();
+    redrawSettings();
   });
   const setUpdate = (update: UpdateStatus) => {
     panel.update = update;
     paintStrip();
-    if (panel.view === "settings") paintView();
+    redrawSettings();
   };
   void host.onUpdateStatus(setUpdate);
   void host.updateStatus().then(setUpdate);
