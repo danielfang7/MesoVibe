@@ -23,6 +23,12 @@ const redrawsCounted = `(() => {
   return true;
 })()`;
 
+/**
+ * The strip once its session's buttons are in. It changes height as a session starts, which moves the
+ * view under it, so a press aimed before then can land beside its button.
+ */
+const stripSettled = `[...document.querySelectorAll(".strip button")].some((b) => b.textContent === "End" && b.offsetParent !== null)`;
+
 test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME)", timeout: 180_000 }, async (t) => {
   // The panel loads the Session Tracker's bundle from /plugins; the dev server builds it from source.
   const ui = await serveUi();
@@ -584,6 +590,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
     await page.evaluate(`document.querySelector('.rail [aria-label="History"]').click()`);
     const more = (label) => `[...document.querySelectorAll(".view button")].find((b) => b.textContent === ${JSON.stringify(label)})`;
     await page.until(`${more("Show more")} !== undefined`, "Show more");
+    await page.until(stripSettled, "the session's buttons");
     // A real press of the mouse, which focuses the button as it does in the Windows panel.
     const { x, y } = await page.evaluate(`(() => { const b = ${more("Show more")}; b.scrollIntoView({ block: "center" }); const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
     for (const type of ["mousePressed", "mouseReleased"]) await page.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
@@ -613,6 +620,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
       await page.until(rail, "the rail");
       await page.evaluate(`${rail}.click()`);
       await page.until(`${control} != null`, tab);
+      await page.until(stripSettled, "the session's buttons");
       // The next redraw is a full interval away, so the press surely spans one.
       await page.evaluate(redrawsCounted);
       await page.until(`window.__redraws >= 1`, `a redraw of ${tab}`);
@@ -620,7 +628,7 @@ test("the panel", { skip: CHROME ? false : "no Chrome found (set MESOVIBE_CHROME
       await page.evaluate(`${control}.scrollIntoView({ block: "center" })`);
       await page.send("Input.dispatchMouseEvent", { type: "mousePressed", ...(await page.evaluate(middle)), button: "left", clickCount: 1 });
       await new Promise((resolve) => setTimeout(resolve, 1_500));
-      // Released on the control where it is now: the strip above may have grown a row meanwhile.
+      // Released on the control where it is now, in case anything above it moved meanwhile.
       await page.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...(await page.evaluate(middle)), button: "left", clickCount: 1 });
       await page.until(worked, `${tab}: the press to count`);
       await page.evaluate(redrawsCounted);
