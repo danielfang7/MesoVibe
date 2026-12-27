@@ -24,7 +24,7 @@ body:
     attributes:
       label: MesoVibe version
       description: Shown in Settings.
-      placeholder: "0.14.0"
+      placeholder: "0.15.0"
     validations:
       required: true
   - type: dropdown
