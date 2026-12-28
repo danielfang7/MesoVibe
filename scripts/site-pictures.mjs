@@ -119,18 +119,18 @@ async function panelPictures(browser, origin, look) {
     await page.send("Emulation.setDeviceMetricsOverride", { ...PANEL, deviceScaleFactor: 3, mobile: false });
     await settle(page);
     await step(`exp-overview${suffix}.webp`, async () => {
-      // From the map's name through the session's own rate and EXP, with the view's side margins: the
-      // recent pace, the time to level and the level's progress.
+      // From the map's name through the session's own rate and EXP, with the view's margins and 16px
+      // under them: the recent pace, the time to level and the level's progress.
       const view = await box(page, `document.querySelector(".view")`, "Session view");
-      const overview = await box(page, `document.querySelector(".overview")`, "EXP figures");
       const overall = await box(page, `document.querySelector(".overall")`, "session's own rate");
-      save(`exp-overview${suffix}.webp`, await shoot(clip(view.left, overview.top, view.left + view.clientWidth, overall.bottom)));
+      save(`exp-overview${suffix}.webp`, await shoot(clip(view.left, view.top, view.left + view.clientWidth, overall.bottom + 16)));
     });
     await step(`loot-block${suffix}.webp`, async () => {
-      // The mesos from their rate through the net, with the view's side margins and 14px under them.
+      // The mesos from their rate through the net, under the line that parts them from the EXP, with
+      // the view's side margins and 14px under them.
       const view = await box(page, `document.querySelector(".view")`, "Session view");
       const books = await box(page, `document.querySelector(".books")`, "mesos");
-      save(`loot-block${suffix}.webp`, await shoot(clip(view.left, books.top, view.left + view.clientWidth, books.bottom + 14)));
+      save(`loot-block${suffix}.webp`, await shoot(clip(view.left, books.top + 1, view.left + view.clientWidth, books.bottom + 14)));
     });
     await step(`panel-360${suffix}.webp`, async () => {
       await page.send("Emulation.setDeviceMetricsOverride", { ...PANEL, deviceScaleFactor: 1, mobile: false });

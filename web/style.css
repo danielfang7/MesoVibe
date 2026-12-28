@@ -1002,13 +1002,13 @@ h1 {
 }
 
 /* On a phone the panel would be too small beside the game, so it goes under it at its own size,
-   showing the strip and the top of the Session view. */
+   showing the strip and the Session view down to its net mesos. */
 @media (max-width: 720px) {
   .beside {
     grid-template-columns: minmax(0, 1fr);
   }
   .beside-panel {
-    aspect-ratio: 360 / 470;
+    aspect-ratio: 360 / 530;
     border-left: 0;
     border-top: 1px solid var(--line);
   }
