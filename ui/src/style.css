@@ -1946,6 +1946,37 @@ html.pop-out .hud-edge {
   padding: 0;
 }
 
+/* The price of the item the player points at, along the pop-out's bottom: the app's price label in
+   its own navy, with the item's name first. */
+.pop-price {
+  position: fixed;
+  inset: auto 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 11px 7px;
+  background: var(--label-surface);
+  border-top: 1px solid var(--label-edge);
+  cursor: default;
+  user-select: none;
+}
+
+.pop-price-name {
+  color: var(--label-text);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 17px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A taller card (a tip, the potion hint) leaves no room for the price in the window's first size. */
+html.covered .hud-rule,
+html.covered .hud-box.quiet {
+  visibility: hidden;
+}
+
 /* As tall as what it shows: the window is sized for the tallest state, and the rest of it is
    see-through and click-through. */
 .hud {
@@ -2578,7 +2609,9 @@ html.label-page body {
 
 /* Old prices: every figure muted, never re-colored. */
 .label-frame.stale .label-price,
-.label-frame.stale .label-move {
+.label-frame.stale .label-move,
+.pop-price.stale .label-price,
+.pop-price.stale .label-move {
   color: var(--label-muted);
 }
 

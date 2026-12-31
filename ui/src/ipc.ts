@@ -136,8 +136,10 @@ export interface Settings {
 /** What an equip's tooltip shows of its copy (engine/src/recognizers/tooltip.rs, `Stats`). */
 export type CopyStats = "plain" | "scrolled" | "above" | "below" | "mixed";
 
-/** What the price label over the game says (app/src/label.rs). */
-export interface LabelShown {
+/** What the price label says of the item the player points at (host/src/prices.rs, `LabelView`). */
+export interface LabelSays {
+  /** The item's name, for the pop-out: over the game, the label is under the tooltip that says it. */
+  name?: string;
   /** The usual Free Market price, or none: then `npc` stands in, with "No Free Market price".
    * Absent, with the rest of the price, while the card says the name is being learned. */
   usual?: number | null;
@@ -154,6 +156,10 @@ export interface LabelShown {
   stats?: CopyStats;
   /** The name's letters are still being learned; `pick`: the Prices tab can teach it. */
   learning: { pick: boolean } | null;
+}
+
+/** What the price label over the game is told: what it says, and its place (app/src/label.rs). */
+export interface LabelShown extends LabelSays {
   /** The card's width and the room left of it in the window, in pixels. */
   cardWidth: number;
   cardLeft: number;

@@ -529,6 +529,9 @@ const TOO_OLD_MS: u64 = 7 * 24 * 60 * 60 * 1000;
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LabelView {
+    /// The item's name, for the browser version's pop-out: over the game, the label sits under the
+    /// tooltip that says it.
+    pub name: String,
     /// The usual Free Market price, or none: then `npc` stands in, with "No Free Market price".
     pub usual: Option<f64>,
     pub change: Option<f64>,
@@ -562,19 +565,21 @@ pub fn label(prices: Option<&Prices>, world: World, ids: &[u32], now_ms: u64) ->
         .filter_map(|&id| row(prices, world, id))
         .collect();
     let priced: Vec<&Row> = rows.iter().filter(|r| r.usual.is_some()).collect();
-    let (usual, change, npc) = match priced.as_slice() {
-        [one] => (one.usual, one.change, one.npc),
+    let (name, usual, change, npc) = match priced.as_slice() {
+        [one] => (&one.name, one.usual, one.change, one.npc),
         [] => {
             // No Free Market price: what an NPC shop pays, when every item named so pays the same.
-            let npc = rows.first()?.npc?;
+            let first = rows.first()?;
+            let npc = first.npc?;
             if rows.iter().any(|r| r.npc != Some(npc)) {
                 return None;
             }
-            (None, None, Some(npc))
+            (&first.name, None, None, Some(npc))
         }
         _ => return None,
     };
     Some(LabelView {
+        name: name.clone(),
         usual,
         change,
         npc,
@@ -864,6 +869,7 @@ mod tests {
             (fresh.usual, fresh.change, fresh.world, fresh.old_since_ms),
             (Some(21_000_000.0), Some(0.08), "Windia", None)
         );
+        assert_eq!(fresh.name, "Ilbi Throwing Stars");
         let zenith = label(Some(&file), World::Zenith, &[2070006], updated + HOUR).unwrap();
         assert_eq!((zenith.usual, zenith.world), (Some(10_500_000.0), "Zenith"));
         let old = label(Some(&file), World::Windia, &[2070006], updated + 13 * HOUR).unwrap();
@@ -890,6 +896,7 @@ mod tests {
             (None, game_item(2000000).and_then(|i| i.sell))
         );
         assert!(npc.npc.is_some());
+        assert_eq!(npc.name, "Red Potion");
         // Two items named alike, both priced: which one is a guess.
         assert_eq!(
             label(Some(&file), World::Windia, &[1060008, 1061009], updated),

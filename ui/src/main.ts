@@ -358,8 +358,8 @@ function shell(initial: Settings): void {
   const actionButton = (key: string, title: string | null, onClick: () => void) =>
     h("button", { class: "action", attrs: { type: "button", title, "data-key": key }, on: { click: onClick } });
   /**
-   * In a browser that can: the mini-HUD in a small window that stays on top of the game, opened
-   * and closed here. The same button says what a press does next.
+   * In a browser that can: the mini-HUD in a small window of its own (web/pip.ts), opened and
+   * closed here. The same button says what a press does next.
    */
   const popOutButton = (popOut: PopOutHost) => {
     let open = false;
@@ -367,7 +367,7 @@ function shell(initial: Settings): void {
       popOutAction.replaceChildren(icon("pop-out"), open ? "Pop in" : "Pop out");
       popOutAction.title = open
         ? "Close the mini-HUD window"
-        : "Your EXP/hr, mesos/hr and time to level in a small window that stays on top of the game";
+        : "Your EXP/hr, mesos/hr and time to level, and the price of the item you point at, in a small window";
     };
     const popOutAction = actionButton("strip-pop-out", null, () => {
       if (open) return popOut.close();
@@ -1521,7 +1521,7 @@ function shell(initial: Settings): void {
     const s = panel.settings;
     const prices = hinted(
       toggle(can(panel, "overlays") ? "Item prices" : "Show the item I point at in Prices", s.priceLabel, (on) => void setPriceLabel(on), "settings-price-label"),
-      can(panel, "overlays") ? "The Free Market price of the item you point at, under its tooltip. Clicks go through it." : "With your inventory, equipment, a shop or storage open.",
+      can(panel, "overlays") ? "The Free Market price of the item you point at, under its tooltip. Clicks go through it." : `${host.popOut ? "In the pop-out too. " : ""}With your inventory, equipment, a shop or storage open.`,
       "settings-price-label-hint",
     );
     if (!can(panel, "overlays")) return prices;
