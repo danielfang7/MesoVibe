@@ -9,7 +9,8 @@
 //! the HUD shows where that area puts it ([`exp_bar::hud_row`]): on that very row if any candidate
 //! has it there, else a row off, as when Wine draws the game a point lower inside its window. A
 //! window in Full Screen is all game area, with black bars the readers already cut
-//! ([`letterbox`]).
+//! ([`letterbox`]). Bars are Full Screen's alone, so a picture with them is taken for that before
+//! any other: a title bar's worth of black can make a stretched area pass by chance.
 //!
 //! At a backing scale of 2 the HUD is looked for with each 2x2 block averaged into one pixel
 //! ([`unstretch::average_from`]), the way the browser then reads the area: a browser shares a
@@ -71,6 +72,11 @@ impl Area {
 /// The game area in `window`, a picture of the whole game window at scale 1 (as captured), or
 /// `None` while the HUD doesn't show in any area a game window could have.
 pub fn locate(window: &Frame) -> Option<Area> {
+    if barred(window)
+        && let Some(area) = full_screen(window)
+    {
+        return Some(area);
+    }
     let mut row_off = None;
     for scale in SCALES {
         for area in candidates(window.width(), window.height(), scale) {
@@ -151,6 +157,17 @@ fn candidates(width: u32, height: u32, scale: u32) -> impl Iterator<Item = Area>
             height: h,
             scale,
             blocks: (0, 0),
+        })
+    })
+}
+
+/// Whether the window's picture has the black bars Full Screen leaves around the game's: below it, or
+/// at its sides.
+fn barred(window: &Frame) -> bool {
+    SCALES.into_iter().any(|scale| {
+        window.with_scale(scale).is_some_and(|frame| {
+            letterbox::bottom_bar(&frame).is_some_and(|bar| bar > 0)
+                || letterbox::between_side_bars(&frame)
         })
     })
 }
@@ -375,6 +392,47 @@ mod tests {
             height: 982,
             bgra,
         };
+        assert_eq!(
+            locate(&doubled(&screen, 2).frame()),
+            Some(Area {
+                left: 0,
+                top: 0,
+                width: 1512,
+                height: 982,
+                scale: 2,
+                blocks: (0, 0)
+            })
+        );
+    }
+
+    // The game's 4:3 sizes in Full Screen on a wider Mac display fill its height, between black bars
+    // at the sides. The window is the game area whole. Fails if a smaller area stretched to fit
+    // inside the bars is taken instead: its HUD passes for one, but nothing in it can be read.
+    #[test]
+    fn takes_a_full_screen_window_with_bars_at_its_sides_whole() {
+        let hud = Hud::new();
+        let mut picture = hud.draw(1024, 768, &exp_text(1_234_567, 4_321), "41");
+        // The HUD's light bottom line, across the game's whole width.
+        picture.fill(0, 767, 1024, 1, [200, 200, 200]);
+        let rgb: Vec<[u8; 3]> = picture
+            .bgra
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| [p[2], p[1], p[0]])
+            .collect();
+        let scaled = Canvas {
+            width: 1312,
+            height: 982,
+            bgra: unstretch::stretch(&rgb, 1024, 1312, 982, 0),
+        };
+        let mut screen = Canvas::new(1512, 982);
+        screen.fill(0, 0, 1512, 982, BORDER);
+        for y in 0..982 {
+            for x in 0..1312 {
+                screen.set(100 + x, y, scaled.get(x, y));
+            }
+        }
         assert_eq!(
             locate(&doubled(&screen, 2).frame()),
             Some(Area {
