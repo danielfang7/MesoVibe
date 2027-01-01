@@ -12,6 +12,11 @@
 //! which is never black all the way across. Nor is the row of black Wine can leave under a game
 //! it places a point off ([`MIN_BAR`]), or black that leaves a picture of another shape, like a
 //! loading screen's band ([`PICTURE`]).
+//!
+//! The game's 4:3 sizes (1024x768, 800x600) fill such a display's height instead, with black bars at
+//! the picture's sides: on the same screen, 100 points on each side of a 1312-point picture. The
+//! readers look from the middle, so those bars can stay; [`between_side_bars`] only says they're
+//! there.
 
 use crate::capture::{GameWindow, Placement, ScreenRect};
 use crate::frame::Frame;
@@ -33,6 +38,14 @@ const PICTURE: (u32, u32) = (1366, 768);
 /// How far, in game pixels, the picture between the bars may be from [`PICTURE`]'s shape: the game
 /// rounds the picture's height, and the bar above it may be a point taller than the one below.
 const SHAPE_SLACK: f64 = 2.0;
+
+/// The shape of the game's 4:3 sizes, which Full Screen puts between bars at the sides.
+const NARROW_PICTURE: (u32, u32) = (4, 3);
+
+/// How far, in game pixels, the picture between side bars may be from [`NARROW_PICTURE`]'s shape:
+/// the game rounds each bar to a few points (measured: a 1312-point picture where the shape alone
+/// gives 1309).
+const NARROW_SLACK: f64 = 4.0;
 
 /// The shortest bar, in game pixels. Wine can place a windowed game up to a point off where its
 /// window puts it, which can leave a row of black under it; a Full Screen bar is tens of points
@@ -66,6 +79,24 @@ pub fn bottom_bar(frame: &Frame) -> Option<u32> {
     let shaped = f64::from(width / scale) * f64::from(PICTURE.1) / f64::from(PICTURE.0);
     let letterboxed = bar >= MIN_BAR && (picture - shaped).abs() <= SHAPE_SLACK;
     (bar == 0 || letterboxed).then_some(bar)
+}
+
+/// Whether the frame's picture stands between black bars at its sides, as the game's 4:3 sizes do in
+/// Full Screen on a wider display: pure black down every row the frame holds, as wide on the left as
+/// on the right, with a 4:3 picture as tall as the frame between them. A windowed game never does:
+/// its title bar reaches both sides.
+pub fn between_side_bars(frame: &Frame) -> bool {
+    let (width, scale) = (frame.width(), frame.scale());
+    let black = |x: u32| (frame.first_row()..frame.height()).all(|y| frame.rgb(x, y) == [0, 0, 0]);
+    let left = (0..width / 2).take_while(|&x| black(x)).count() as u32;
+    if left < MIN_BAR * scale {
+        return false;
+    }
+    let right = (width / 2..width).rev().take_while(|&x| black(x)).count() as u32;
+    let picture = f64::from(width.saturating_sub(left + right)) / f64::from(scale);
+    let shaped = f64::from(frame.height() / scale) * f64::from(NARROW_PICTURE.0)
+        / f64::from(NARROW_PICTURE.1);
+    left.abs_diff(right) <= scale && (picture - shaped).abs() <= NARROW_SLACK
 }
 
 /// The game's picture inside a frame with bars `bar` game pixels tall above and below it: the
@@ -160,6 +191,33 @@ mod tests {
             bottom_bar(&self::frame(&bgra, width, height, rows, 2)),
             Some(66)
         );
+    }
+
+    // The measured case: 1024x768 in Full Screen on a 1512x982 Retina screen, 100 points of black on
+    // each side. Fails if those bars aren't seen, or if black that isn't a pair of them is taken for
+    // one: under a title bar that reaches both sides, on one side only, around a picture of another
+    // shape, or a window's 8-pixel borders.
+    #[test]
+    fn sees_the_bars_beside_a_4_to_3_picture() {
+        let sides = |left: usize, right: usize, title: usize| {
+            let (width, height) = (3024, 1964);
+            let mut bgra = vec![0u8; width * height * 4];
+            for (y, row) in bgra.chunks_mut(width * 4).enumerate() {
+                let lit = if y < title {
+                    0..width
+                } else {
+                    left..width - right
+                };
+                row[lit.start * 4..lit.end * 4].fill(90);
+            }
+            between_side_bars(&frame(&bgra, width as u32, height as u32, height as u32, 2))
+        };
+        assert!(sides(200, 200, 0));
+        assert!(!sides(200, 200, 56), "a title bar");
+        assert!(!sides(400, 0, 0), "one side");
+        assert!(!sides(400, 400, 0), "another shape");
+        assert!(!sides(0, 0, 0), "no bars");
+        assert!(!sides(8, 8, 0), "borders");
     }
 
     // A windowed game's bottom row is the HUD. Fails if a picture that reaches the bottom is

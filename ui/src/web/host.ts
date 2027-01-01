@@ -101,6 +101,7 @@ function webHost(store: Store): Host {
     sharing.status(out.status.state);
     for (const handler of statusHandlers) handler(out.status);
     popOut?.heardStatus(out.status);
+    popOut?.heardLabel(out.label, out.status.atMs);
     for (const { atMs, event } of out.events) for (const handler of eventHandlers) handler(event, atMs);
     if (out.chat.length > 0) for (const handler of chatHandlers) handler(out.chat);
     if (out.pointed !== null) for (const handler of pointedHandlers) handler(out.pointed);

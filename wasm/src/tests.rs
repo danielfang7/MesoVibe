@@ -289,10 +289,41 @@ fn the_price_setting_switches_the_tooltip_reader() {
         tick["host"]
     );
     assert!(tick["host"].get("pointed").is_some());
+    assert_eq!(tick["host"]["label"], Value::Null, "no item pointed at");
     engine.set_price_settings(false, "zenith");
     shared.tick(&mut engine, 2);
     let (tick, _) = shared.tick(&mut engine, 3);
     assert_eq!(tick["host"]["status"]["tooltips"], Value::Null);
+}
+
+// The pop-out is told what the price label says for as long as the player points at an item: also on
+// ticks that didn't look for the tooltip, and no longer once it's gone. Fails if the price blinks
+// off between looks, stays after the tooltip, or comes without the item's name.
+#[test]
+fn the_pop_out_is_told_the_label_while_the_player_points() {
+    use mesovibe_host::prices::{parse, test_support::sample_file};
+    let file = parse(sample_file().as_bytes()).unwrap();
+    // An hour after the sample file's prices were updated.
+    let at_ms = 1_795_633_739_000;
+    let view = prices::label(Some(&file), World::Windia, &[2070006], at_ms);
+    assert!(view.is_some());
+    let show = Decision::Show {
+        rect: mesovibe_engine::glyph::Rect {
+            x: 400,
+            y: 150,
+            width: 288,
+            height: 113,
+        },
+        view,
+        learning: None,
+    };
+    let shown = label_after(None, show);
+    let told = json!(shown);
+    assert_eq!(told["name"], "Ilbi Throwing Stars", "{told}");
+    assert_eq!(told["usual"], json!(21_000_000.0), "{told}");
+    assert_eq!(label_after(shown.clone(), Decision::Stay), shown);
+    assert_eq!(label_after(shown, Decision::Hide), None);
+    assert_eq!(label_after(None, Decision::Stay), None);
 }
 
 // "What MesoVibe sees" gets the rows the engine read while the panel shows it, once a second at

@@ -31,9 +31,9 @@ use mesovibe_engine::locate::{self, Area};
 use mesovibe_engine::runner::Tick;
 use mesovibe_engine::unstretch;
 use mesovibe_host::chat::ChatLog;
-use mesovibe_host::label::{Decision, Learned, TooltipFollower, TooltipKnowledge};
+use mesovibe_host::label::{Decision, Learned, LearningCard, TooltipFollower, TooltipKnowledge};
 use mesovibe_host::names::{NamePictures, Saved};
-use mesovibe_host::prices::{self, Prices, World};
+use mesovibe_host::prices::{self, LabelView, Prices, World};
 use mesovibe_host::snapshot::Snapshots;
 use mesovibe_host::{HostCore, Kept, Shapes};
 use serde_json::{Value, json};
@@ -400,6 +400,8 @@ pub struct Engine {
     names: NamePictures,
     /// The item tooltip reader, while the player wants the item they point at in Prices.
     tooltips: TooltipFollower,
+    /// What the price label says of the item the player points at now, for the pop-out window.
+    label: Option<LabelSays>,
     /// What the tooltip reader learned in earlier sessions, read when it starts.
     tooltip_kept: TooltipKnowledge,
     /// The price file, once the page has handed one over.
@@ -697,6 +699,7 @@ impl Engine {
             chat: ChatLog::default(),
             names,
             tooltips: TooltipFollower::default(),
+            label: None,
             tooltip_kept: tooltips,
             prices: None,
             price_label: true,
@@ -709,8 +712,9 @@ impl Engine {
     /// the panel, the game events stamped with `at_ms`, the new chat lines, the map name pictures
     /// to save when a map settled (`names`, the whole text to keep), and the readers' shapes to
     /// keep (`keep`, then [`Engine::kept`]), with the item the player points at for the Prices tab
-    /// (`pointed`, when it changed) and the "What MesoVibe sees" picture (`snapshot`, when one is
-    /// due). A browser has no Full Screen to dock to and no price label over the game.
+    /// (`pointed`, when it changed), what the price label says of it for the pop-out (`label`, while
+    /// the player points at it) and the "What MesoVibe sees" picture (`snapshot`, when one is due).
+    /// A browser has no Full Screen to dock to and can't put the label over the game.
     fn host_out(
         &mut self,
         tick: &Tick,
@@ -735,6 +739,7 @@ impl Engine {
         if let Decision::Show { view, .. } = &decision {
             self.tooltips.shown(view.is_some());
         }
+        self.label = label_after(self.label.take(), decision);
         let learned = self.tooltips.to_keep(self.host.runner_mut());
         let events: Vec<Value> = tick
             .events
@@ -777,8 +782,28 @@ impl Engine {
             "names": names,
             "keep": keep,
             "pointed": pointed,
+            "label": self.label,
             "snapshot": snapshot,
         })
+    }
+}
+
+/// What the price label says of the item the player points at: its price, or that its name's letters
+/// are being learned.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+struct LabelSays {
+    #[serde(flatten)]
+    view: Option<LabelView>,
+    learning: Option<LearningCard>,
+}
+
+/// What the label says after `decision`, when it said `before`. The app's label window keeps what it
+/// shows until it's told otherwise; the page is told the whole of it each tick.
+fn label_after(before: Option<LabelSays>, decision: Decision) -> Option<LabelSays> {
+    match decision {
+        Decision::Show { view, learning, .. } => Some(LabelSays { view, learning }),
+        Decision::Stay => before,
+        Decision::Hide => None,
     }
 }
 

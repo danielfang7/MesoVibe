@@ -1,8 +1,9 @@
 //! The price label's decisions, from tick to tick: what it shows over an item tooltip, when it
 //! holds and hides, what the Prices tab is told the player points at, and which name is being
 //! learned; and the item tooltip reader around them ([`TooltipFollower`]). The app and the browser
-//! version each keep what the reader learned, and place and draw the label, their own way: the
-//! browser version has no label over the game, only the item pointed at in its Prices tab.
+//! version each keep what the reader learned, and place and draw the label, their own way: a
+//! browser page can't put one over the game, so the browser version shows it in its pop-out window,
+//! and the item pointed at in its Prices tab.
 
 use std::sync::Arc;
 
@@ -460,6 +461,7 @@ mod tests {
 
     fn view() -> LabelView {
         LabelView {
+            name: "Ilbi Throwing Stars".into(),
             usual: Some(1_200_000.0),
             change: None,
             npc: Some(100),

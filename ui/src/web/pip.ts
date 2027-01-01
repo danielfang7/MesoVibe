@@ -1,13 +1,20 @@
 // The browser version's mini-HUD: the app's card (../hudcard.ts) in a small window that stays on top
 // of the game, through the browser's Document Picture-in-Picture. The browser frames the window,
-// keeps it above other windows and lets the player move and close it; it closes with the tab.
+// keeps it above most other windows and lets the player move and close it; it closes with the tab.
+// On a Mac the game in front is above it, so there it's for beside the game (app/src/dock.rs says
+// how the app's own windows get over it, which no page can ask for). A page can't move it either, so
+// the price of the item the player points at is along its bottom, not under the game's tooltip.
 // Chrome and Edge have it, and Firefox from version 151. Safari doesn't, and there the panel offers
 // no pop-out.
+import { h, replace } from "../dom.js";
 import { HudCard } from "../hudcard.js";
-import type { HudSummary, Status } from "../ipc.js";
+import type { HudSummary, LabelSays, Status } from "../ipc.js";
+import { labelRows } from "../labelcard.js";
+import { labelStays } from "./label-stays.js";
 
-/** The card's width, and its height at its tallest (a tip and the potion hint). */
-export const POP_OUT_SIZE = { width: 288, height: 202 };
+/** The card's width, and its height while all is well with a price under it. That's taller than the
+ * card at its tallest (a tip and the potion hint) without one. */
+export const POP_OUT_SIZE = { width: 288, height: 220 };
 
 /** What the page uses of the browser's Document Picture-in-Picture. */
 export interface PictureInPicture {
@@ -18,6 +25,10 @@ export interface PictureInPicture {
 export class PopOut {
   private readonly pip: PictureInPicture;
   private readonly card = new HudCard();
+  private readonly stays = labelStays();
+  /** The price shown along the bottom, and where it's drawn while the window is open. */
+  private price: LabelSays | null = null;
+  private priceRoot: HTMLElement | null = null;
   private window: Window | null = null;
   private opening: Promise<void> | null = null;
   private readonly listeners: ((open: boolean) => void)[] = [];
@@ -48,10 +59,41 @@ export class PopOut {
 
   heardStatus(status: Status): void {
     this.card.heardStatus(status);
+    this.fit();
   }
 
   heardSummary(summary: HudSummary | null): void {
     this.card.heardSummary(summary);
+    this.fit();
+  }
+
+  /** What the price label says of the item the player points at, or null for none, each tick. */
+  heardLabel(label: LabelSays | null, atMs: number): void {
+    const price = this.stays(label, atMs);
+    if (JSON.stringify(price) === JSON.stringify(this.price)) return;
+    this.price = price;
+    this.paintPrice();
+  }
+
+  /** The app's price label with the item's name over it: no tooltip here says which item it is. */
+  private paintPrice(): void {
+    if (this.priceRoot === null) return;
+    if (this.price === null) replace(this.priceRoot);
+    else {
+      const { rows, muted } = labelRows(this.price);
+      const name = this.price.name === undefined ? null : h("div", { class: "pop-price-name", attrs: { "data-key": "label-name" } }, this.price.name);
+      replace(this.priceRoot, h("div", { class: `pop-price${muted ? " stale" : ""}` }, name, ...rows));
+    }
+    this.fit();
+  }
+
+  /** While a price would cover part of the card's last row, the row makes way whole. */
+  private fit(): void {
+    if (this.priceRoot === null) return;
+    const page = this.priceRoot.ownerDocument;
+    const price = this.priceRoot.firstElementChild?.getBoundingClientRect();
+    const figures = page.querySelector(".hud-grid")?.getBoundingClientRect();
+    page.documentElement.classList.toggle("covered", price !== undefined && figures !== undefined && figures.bottom > price.top);
   }
 
   private async show(): Promise<void> {
@@ -71,13 +113,18 @@ export class PopOut {
     page.head.append(...styles);
     const root = page.createElement("div");
     root.id = "hud";
-    page.body.append(root);
+    // Outside the card, which is a live region: a price isn't announced as the player points
+    // around. The Prices tab is the accessible way in.
+    const price = page.createElement("div");
+    price.id = "price";
+    page.body.append(root, price);
     this.window = win;
     win.addEventListener(
       "pagehide",
       () => {
         lookWatch.disconnect();
         this.card.mount(null);
+        this.priceRoot = null;
         this.window = null;
         this.tell(false);
       },
@@ -87,6 +134,8 @@ export class PopOut {
     await Promise.all(styles.filter((node): node is HTMLLinkElement => node.tagName === "LINK").map(loaded));
     if (this.window !== win) return;
     this.card.mount(root);
+    this.priceRoot = price;
+    this.paintPrice();
     this.tell(true);
   }
 

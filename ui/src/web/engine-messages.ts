@@ -2,7 +2,7 @@
 
 import type { Event as GameEvent } from "@mesovibe/sdk";
 
-import type { ChatLine, Pointed, Status, World } from "../ipc.js";
+import type { ChatLine, LabelSays, Pointed, Status, World } from "../ipc.js";
 
 /** The readers' shapes and the map name pictures kept from earlier sessions, as the engine handed them over to keep. */
 export interface Kept {
@@ -42,6 +42,8 @@ export interface HostOut {
   keep: { reader: Reader; text: string | null }[];
   /** The item the player points at, for the Prices tab, when that changed; else null. */
   pointed: Pointed | null;
+  /** What the price label says of the item the player points at now, for the pop-out; else null. */
+  label: LabelSays | null;
   /** While "What MesoVibe sees" is open, the rows the engine read as a PNG data URL, at most once a second; else null. */
   snapshot: string | null;
 }
